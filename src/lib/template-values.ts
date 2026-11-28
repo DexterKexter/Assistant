@@ -14,7 +14,8 @@ export function templateValues(clientName: string, shipment: StatusShipment | nu
     client_name: clientName,
     container: shipment?.container_number,
     status: shipment && shipmentStatusLabel(shipment, isRussia),
-    route: shipment && [shipment.origin, shipment.destination_city].filter(Boolean).join(' → '),
+    // A missing route must not block a weight or departure message.
+    route: shipment && ([shipment.origin, shipment.destination_city].filter(Boolean).join(' → ') || 'уточняется'),
     arrival_date: shipment?.arrival_date && ruDate(shipment.arrival_date),
     city: shipment?.destination_city,
     days: shipment && daysInTransit(shipment, now)?.toString(),

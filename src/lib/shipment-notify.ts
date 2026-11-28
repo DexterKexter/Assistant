@@ -6,7 +6,7 @@ export type NotifyEvent = 'created' | 'weighed' | 'departed' | 'border' | 'deliv
 
 // created = the carrier provided the container (the Telegram bot creates the shipment then).
 const EVENT_TEMPLATE: Partial<Record<NotifyEvent, TemplateName>> = {
-  created: 'container_provided', weighed: 'shipment_weighed', departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
+  created: 'container_provided', weighed: 'shipment_weighed_v2', departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
 }
 
 export const EVENT_LABELS: Record<NotifyEvent, string> = {
