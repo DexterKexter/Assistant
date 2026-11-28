@@ -38,6 +38,8 @@ begin
   return new;
 end $$;
 
+revoke all on function public.queue_shipment_notification() from public, anon, authenticated;
+
 drop trigger if exists shipments_queue_notification on public.shipments;
 create trigger shipments_queue_notification
 after insert or update of departure_date, arrival_date, delivery_date, is_completed, weight_tons on public.shipments
