@@ -16,4 +16,6 @@ assert.equal(fillTemplate(body, ['Айдар', '05.12.2026', '40 футов, В�
   '📝 *Заявка на перевозку оформлена*\n\nЗдравствуйте, Айдар!\n\n📅 Дата загрузки: *05.12.2026*\n📦 Контейнер: *40 футов, Выкупной*\n🗺 Маршрут: *Дубай → Алматы*\n\nМы сообщим, когда начнётся загрузка 🚛')
 const c = compileTemplate(TEMPLATES.find(t => t.name === 'container_provided')!.text)
 assert.deepEqual(c.fields, ['client_name', 'container', 'route'])
+const pl = compileTemplate(TEMPLATES.find(t => t.name === 'packing_list_request')!.text)
+assert.deepEqual(pl.fields, ['client_name', 'container', 'link'])
 console.log('ok')

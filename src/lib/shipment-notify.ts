@@ -2,15 +2,15 @@ import { TEMPLATES, compileTemplate, fillTemplate, type TemplateName } from '@/l
 import { templateValues } from '@/lib/template-values'
 import type { StatusShipment } from '@/lib/shipment-status'
 
-export type NotifyEvent = 'created' | 'weighed' | 'departed' | 'border' | 'delivered'
+export type NotifyEvent = 'created' | 'weighed' | 'packing_list' | 'departed' | 'border' | 'delivered'
 
 // created = the carrier provided the container (the Telegram bot creates the shipment then).
 const EVENT_TEMPLATE: Partial<Record<NotifyEvent, TemplateName>> = {
-  created: 'container_provided', weighed: 'shipment_weighed_v2', departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
+  created: 'container_provided', weighed: 'shipment_weighed_v2', packing_list: 'packing_list_request', departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
 }
 
 export const EVENT_LABELS: Record<NotifyEvent, string> = {
-  created: 'Контейнер под загрузкой', weighed: 'Контейнер взвешен', departed: 'Контейнер отправлен', border: 'Контейнер на границе', delivered: 'Контейнер доставлен',
+  created: 'Контейнер под загрузкой', weighed: 'Контейнер взвешен', packing_list: 'Упаковочный лист', departed: 'Контейнер отправлен', border: 'Контейнер на границе', delivered: 'Контейнер доставлен',
 }
 
 // The furthest stage the shipment has reached: what a manual "notify" announces.

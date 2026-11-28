@@ -6,9 +6,35 @@ import { ruDate } from '@/lib/shipment-status'
 type Result = { ok: true } | { ok: false; status: 'failed' | 'cancelled'; error: string }
 const fail = (error: string, status: 'failed' | 'cancelled' = 'failed'): Result => ({ ok: false, status, error })
 
+// Client already sent the packing list: the list itself, or any of the shipment's loading links was submitted.
+export async function packingListReceivedAt(shipmentId: string): Promise<string | null> {
+  const db = createServiceClient()
+  const [{ data: s }, { data: link }] = await Promise.all([
+    db.from('shipments').select('packing_list, updated_at').eq('id', shipmentId).maybeSingle(),
+    db.from('loading_links').select('submitted_at').eq('shipment_id', shipmentId).not('submitted_at', 'is', null)
+      .order('submitted_at', { ascending: false }).limit(1).maybeSingle(),
+  ])
+  return link?.submitted_at ?? (s?.packing_list?.length ? s.updated_at : null)
+}
+
+// A link valid for at least 2 more days is reused; otherwise a new 14-day one (expires_at default).
+async function loadingLink(shipmentId: string) {
+  const db = createServiceClient()
+  const { data: fresh } = await db.from('loading_links').select('token').eq('shipment_id', shipmentId)
+    .gt('expires_at', new Date(Date.now() + 2 * 86400e3).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  let token = fresh?.token as string | undefined
+  if (!token) {
+    token = crypto.randomUUID().replace(/-/g, '')
+    const { error } = await db.from('loading_links').insert({ token, shipment_id: shipmentId })
+    if (error) throw new Error(`ссылка: ${error.message}`)
+  }
+  return `https://sti-cargo.com/load/${token}`
+}
+
 // Sends one shipment-status message to the shipment's client and records it in their chat.
 // requireOptIn: the automatic queue respects the client's switch; a manager pressing the button does not need it.
-export async function deliverNotification(shipmentId: string, event: NotifyEvent, requireOptIn: boolean): Promise<Result> {
+// force: send the packing-list link even if the list was already received (manager confirmed).
+export async function deliverNotification(shipmentId: string, event: NotifyEvent, requireOptIn: boolean, force = false): Promise<Result> {
   const supabase = createServiceClient()
   try {
     const { data: s } = await supabase.from('shipments')
@@ -21,6 +47,14 @@ export async function deliverNotification(shipmentId: string, event: NotifyEvent
     if (requireOptIn && !client.wa_notify) return fail('уведомления для клиента выключены', 'cancelled')
     if (!eventStillTrue(event, s)) return fail('дата убрана до отправки', 'cancelled')
 
+    if (event === 'packing_list') {
+      if (!force && await packingListReceivedAt(shipmentId)) return fail('упаковочный лист уже получен', 'cancelled')
+      if (!s.container_number) return fail('у перевозки нет номера контейнера')
+      const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'packing_list_request')!.text)
+      const values: Record<string, string> = { client_name: client.name, container: s.container_number, link: await loadingLink(shipmentId) }
+      const params = fields.map(f => values[f])
+      return await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'packing_list_request', params } }, shipmentId)
+    }
     const built = buildNotification(event, s, client.name, !!client.is_russia, Date.now())
     if ('error' in built) return fail(built.error)
     return await sendToClient(s.client_id, client, built, shipmentId)

@@ -23,5 +23,6 @@ export function templateValues(clientName: string, shipment: StatusShipment | nu
     // Request-only fields: filled by requestParams, not from a shipment.
     loading_date: null,
     container_kind: null,
+    link: null, // packing-list link: made at send time (crm-notify)
   }
 }
