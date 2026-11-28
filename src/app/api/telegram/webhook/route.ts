@@ -27,11 +27,13 @@ type TgMessage = {
 const TALK_MS = 2 * 60 * 60 * 1000
 const NEW_TALK = /^(\/new|новый разговор|забудь)/i
 
-// Staff groups where the assistant answers when called. Never add a carrier group: answers carry internal numbers.
-// ponytail: hardcoded; move to a table if staff groups multiply. Telegram changes the id when a group becomes a supergroup.
+// Staff groups (/income works there). Telegram changes the id when a group becomes a supergroup.
 const STAFF_GROUPS = [-1005608470219] // STI | FinOp
+// In groups the assistant answers only the director — in any group, carrier groups included (his call:
+// carriers then see the answer). ponytail: hardcoded Telegram id (Нуржан); a profile flag if it's ever more than one person.
+const DIRECTOR = 72964163
 // \b is ASCII-only in JS, hence the Unicode lookahead for «бот».
-// In a staff group: "/ai …", "бот, …", "@sti_log_bot …" or a reply to the bot's own message.
+// In a group: "/ai …", "бот, …", "@sti_log_bot …" or (staff group only) a reply to the bot's own message.
 const CALL = /^\/(ai|ии)(@\w+)?(?![\p{L}\p{N}_])|(^|\s)(бот|@sti_log_bot)(?![\p{L}\p{N}_])[,:]?/iu
 
 // Runs after the 200: the model can think for a minute, and Telegram would resend the update meanwhile.
@@ -183,12 +185,14 @@ export async function POST(req: Request) {
       // The model reads the text, so it runs after the 200 like the assistant.
       after(() => income(m.chat.id, m.from!.id, m.text!.trim()))
     } else await assistant(m, m.text.trim())
-  } else if (STAFF_GROUPS.includes(m.chat.id)) {
-    // Shared memory per group: a follow-up from a colleague continues the same conversation.
-    const botId = Number(process.env.TELEGRAM_BOT_TOKEN?.split(':')[0])
-    if (INCOME.test(m.text.trim())) after(() => income(m.chat.id, m.from!.id, m.text!.trim(), m.message_id))
-    else if (CALL.test(m.text) || m.reply_to_message?.from?.id === botId) await assistant(m, m.text.replace(CALL, ' ').replace(/\s+/g, ' ').trim())
-  } else if (m.reply_to_message) {
+  } else if (STAFF_GROUPS.includes(m.chat.id) && INCOME.test(m.text.trim())) {
+    after(() => income(m.chat.id, m.from!.id, m.text!.trim(), m.message_id))
+  } else if (m.from.id === DIRECTOR && (CALL.test(m.text) ||
+    // In a carrier group a reply to the bot is usually a reply to a request it posted, not to an answer.
+    (STAFF_GROUPS.includes(m.chat.id) && m.reply_to_message?.from?.id === Number(process.env.TELEGRAM_BOT_TOKEN?.split(':')[0])))) {
+    // Shared memory per group: the conversation continues from the last answers in this chat.
+    await assistant(m, m.text.replace(CALL, ' ').replace(/\s+/g, ' ').trim())
+  } else if (!STAFF_GROUPS.includes(m.chat.id) && m.reply_to_message) {
     // Carrier group: keep replies to a request the bot posted there. Everything else in groups is ignored.
     // ponytail: text replies only; photos/files in the thread are not stored.
     const { data: request } = await db.from('cargo_requests').select('id')
