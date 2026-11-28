@@ -2,6 +2,7 @@ import { after } from 'next/server'
 import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
+import { INCOME, income, incomeButton } from '@/lib/telegram-income'
 
 export const maxDuration = 300
 
@@ -103,6 +104,11 @@ export async function POST(req: Request) {
   // "Accepted" button under a request the bot posted to a carrier group.
   // Two steps so a stray tap confirms nothing: accept -> "Yes, confirm" / "Cancel", and only the same person can confirm.
   const cb: { id: string; data?: string; from: { id: number; first_name?: string; last_name?: string }; message?: { message_id: number; chat: { id: number } } } | undefined = update.callback_query
+  // «Записать» / «Отмена» under an /income card.
+  if (cb?.message && cb.data?.startsWith('inc:')) {
+    await incomeButton({ ...cb, data: cb.data, message: cb.message })
+    return Response.json({ ok: true })
+  }
   if (cb?.message) {
     const at = { chat_id: cb.message.chat.id, message_id: cb.message.message_id }
     const buttons = (...row: [string, string][]) => ({ inline_keyboard: [row.map(([text, callback_data]) => ({ text, callback_data }))] })
@@ -149,6 +155,9 @@ export async function POST(req: Request) {
     const start = m.text.match(/^\/start (\S+)$/)
     if (start) {
       await linkAccount(m, start[1])
+    } else if (INCOME.test(m.text.trim())) {
+      // The model reads the text, so it runs after the 200 like the assistant.
+      after(() => income(m.chat.id, m.from!.id, m.text!.trim()))
     } else await assistant(m, m.text.trim())
   } else if (STAFF_GROUPS.includes(m.chat.id)) {
     // Shared memory per group: a follow-up from a colleague continues the same conversation.

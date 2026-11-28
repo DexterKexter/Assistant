@@ -7,7 +7,7 @@ import { ACCOUNT_ICONS, accountIcon, type AccountIcon } from '@/lib/account-icon
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import { FinanceTabs } from '@/components/finance-tabs'
-import { CURRENCIES, maskNumber, money, totalsByCurrency, type Account } from '@/lib/accounts'
+import { CURRENCIES, maskNumber, money, totalsByCurrency, withMovements, type Account } from '@/lib/accounts'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 
@@ -51,15 +51,23 @@ export default function AccountsPage() {
   }
 
 
-  const load = () => createClient().from('accounts').select('*').order('name').then(({ data, error }) => {
+  // Opening balances as typed (for the edit form) and current balances (opening + money booked onto the account).
+  const [opening, setOpening] = useState<Record<string, number>>({})
+  const load = () => Promise.all([
+    createClient().from('accounts').select('*').order('name'),
+    createClient().from('transactions').select('account_id, type, amount, account_amount').not('account_id', 'is', null),
+  ]).then(([{ data, error }, { data: txs }]) => {
     if (error) setError('Не удалось загрузить счета.')
-    else setAccounts((data ?? []) as Account[])
+    else {
+      setOpening(Object.fromEntries((data ?? []).map(a => [a.id, Number(a.balance)])))
+      setAccounts(withMovements((data ?? []) as Account[], txs ?? []))
+    }
     setLoading(false)
   })
   useEffect(() => { load() }, [])
 
   const open = (a?: Account) => {
-    setForm(a ? { name: a.name, kind: a.kind, currency: a.currency, bank: a.bank ?? '', number: a.number ?? '', balance: String(Number(a.balance)), notes: a.notes } : emptyForm)
+    setForm(a ? { name: a.name, kind: a.kind, currency: a.currency, bank: a.bank ?? '', number: a.number ?? '', balance: String(opening[a.id] ?? 0), notes: a.notes } : emptyForm)
     setFormError('')
     setNewType(null)
     setEditing({ id: a?.id ?? null })
@@ -71,7 +79,7 @@ export default function AccountsPage() {
     if (!editing) return
     if (!form.name.trim()) { setFormError('Укажите название счёта.'); return }
     const balance = form.balance.trim() === '' ? 0 : Number(form.balance.replace(',', '.'))
-    if (!Number.isFinite(balance)) { setFormError('Остаток должен быть числом.'); return }
+    if (!Number.isFinite(balance)) { setFormError('Начальный остаток должен быть числом.'); return }
     setSaving(true); setFormError('')
     const row = { name: form.name.trim(), kind: form.kind, currency: form.currency, bank: form.bank.trim() || null, number: form.number.trim() || null, balance, notes: form.notes.trim() }
     const supabase = createClient()
@@ -214,9 +222,9 @@ export default function AccountsPage() {
               </label>
 
               {/* Balance with its currency as one field: the number never shows without its unit. */}
-              <div><span className={labelCls}>Остаток</span>
+              <div><span className={labelCls}>Начальный остаток</span>
                 <div className="flex h-9 overflow-hidden rounded-lg border border-slate-200 bg-white focus-within:border-indigo-300 focus-within:ring-1 focus-within:ring-indigo-500/30">
-                  <input inputMode="decimal" placeholder="0" aria-label="Остаток" className="min-w-0 flex-1 bg-transparent px-2.5 text-[13px] tabular-nums text-slate-700 outline-none placeholder:text-slate-400"
+                  <input inputMode="decimal" placeholder="0" aria-label="Начальный остаток" className="min-w-0 flex-1 bg-transparent px-2.5 text-[13px] tabular-nums text-slate-700 outline-none placeholder:text-slate-400"
                     value={form.balance} onChange={e => setForm(f => ({ ...f, balance: e.target.value }))} />
                   <select aria-label="Валюта" value={form.currency} onChange={e => setForm(f => ({ ...f, currency: e.target.value as Account['currency'] }))}
                     className="border-l border-slate-200 bg-slate-50 px-2.5 text-[13px] font-medium text-slate-700 outline-none">

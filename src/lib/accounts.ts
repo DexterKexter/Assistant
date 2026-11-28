@@ -18,3 +18,15 @@ export const money = (value: number | string, currency: string) =>
 
 // Only the tail of an account number is shown in lists.
 export const maskNumber = (n: string | null) => (n && n.replace(/\s/g, '').length > 4 ? `•• ${n.replace(/\s/g, '').slice(-4)}` : n || '')
+
+// Current balance: the opening balance typed on the account plus incomes minus expenses booked onto it.
+// `account_amount` is what reached the account (already in its currency); old rows without it use `amount`.
+export function withMovements<A extends Pick<Account, 'id' | 'balance'>>(accounts: A[], txs: { account_id: string | null; type: string; amount: number; account_amount: number | string | null }[]): A[] {
+  const delta = new Map<string, number>()
+  for (const t of txs) {
+    if (!t.account_id) continue
+    const v = Number(t.account_amount ?? t.amount) * (t.type === 'expense' ? -1 : 1)
+    delta.set(t.account_id, (delta.get(t.account_id) ?? 0) + v)
+  }
+  return accounts.map(a => ({ ...a, balance: Number(a.balance) + (delta.get(a.id) ?? 0) }))
+}
