@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { parseProvided, provided, providedButton } from '@/lib/telegram-carrier'
+import { isProvided, provided, providedButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
@@ -160,8 +160,8 @@ export async function POST(req: Request) {
   // or a photo replying to that command. Photo reading takes a while, so after the 200.
   if (m.chat.type !== 'private' && !STAFF_GROUPS.includes(m.chat.id)) {
     const own = m.text ?? m.caption ?? ''
-    const cmd = parseProvided(own) ? own : m.photo ? (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') : ''
-    if (parseProvided(cmd)) {
+    const cmd = isProvided(own, !!m.photo) ? own : m.photo ? (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') : ''
+    if (isProvided(cmd, !!m.photo)) {
       after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, m.photo?.at(-1)?.file_id))
       return Response.json({ ok: true })
     }

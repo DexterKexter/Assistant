@@ -10,16 +10,23 @@ import { tg } from '@/lib/telegram'
 
 // Reading one number off a photo: the small model is enough; the check digit and the confirm button catch misreads.
 const MODEL = 'anthropic/claude-haiku-5.5'
-// "request 0022 …" anywhere, or the bare number at the very start ("0022 container provided"),
+// "request 0022" or "#0022" anywhere, or the bare number at the very start ("0022 MSKU1234567"),
 // so digits of a container number are never taken for the request number.
-const PROVIDED = /(?:request\s*#?\s*|^\s*#?)(\d{1,6})(?!\d)[\s\S]*?provided/i
+const REQUEST = /(?:request\s*#?\s*|#\s*|^\s*)(\d{1,6})(?!\d)/i
 const CONTAINER = /\b([A-Z]{4})\s?(\d{6})\s?(\d)\b/
 
 export function parseProvided(text: string) {
-  const m = text.match(PROVIDED)
+  const m = text.match(REQUEST)
   if (!m) return null
   const c = text.toUpperCase().match(CONTAINER)
-  return { number: Number(m[1]), container: c ? c[1] + c[2] + c[3] : null }
+  return { number: Number(m[1]), container: c ? c[1] + c[2] + c[3] : null, said: /provided/i.test(text) }
+}
+
+// "provided" is optional: a request number plus a container number or a photo is enough.
+// A bare "request 0022 …" question without either is ordinary chat, not a command.
+export const isProvided = (text: string, photo: boolean) => {
+  const p = parseProvided(text)
+  return !!p && (!!p.container || p.said || photo)
 }
 
 // ISO 6346 check digit: catches a misread letter or digit on a photo.
@@ -46,7 +53,7 @@ async function readPhoto(fileId: string): Promise<string | null> {
       { type: 'text', text: 'Read the shipping container number (ISO 6346: owner code 4 letters, 6 digits, check digit) on this photo. Do not guess.' },
     ] }],
   })
-  return output.container ? parseProvided(`request 0 provided ${output.container}`)?.container ?? null : null
+  return output.container ? parseProvided(`request 0 ${output.container}`)?.container ?? null : null
 }
 
 const pad = (n: number) => n.toString().padStart(4, '0')
@@ -61,6 +68,13 @@ export async function provided(chatId: number, messageId: number, fromId: number
   if (!request) return say(`Request #${pad(cmd.number)} not found in this group.`)
 
   let container = cmd.container
+  // Photo first, "provided #0022" after: take this person's photo from the last 15 minutes (the group archive).
+  if (!container && !photoId) {
+    const { data: recent } = await db.from('telegram_messages').select('file_id')
+      .eq('chat_id', chatId).eq('from_id', fromId).not('file_id', 'is', null)
+      .gte('sent_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).order('sent_at', { ascending: false }).limit(1).maybeSingle()
+    photoId = recent?.file_id ?? undefined
+  }
   if (!container && photoId) {
     await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
     try {
@@ -68,9 +82,9 @@ export async function provided(chatId: number, messageId: number, fromId: number
     } catch (e) {
       console.error('container photo', e)
     }
-    if (!container) return say(`Couldn't read the container number on the photo. Please type it: request ${pad(cmd.number)} container provided MSKU1234567`)
+    if (!container) return say(`Couldn't read the container number on the photo. Please type it: ${pad(cmd.number)} MSKU1234567`)
   }
-  if (!container) return say(`📷 Send a photo of the container number as a reply to your message, or type it: request ${pad(cmd.number)} container provided MSKU1234567`)
+  if (!container) return say(`📷 Send a photo of the container number as a reply to your message, or type it: ${pad(cmd.number)} MSKU1234567`)
 
   return say([
     `📦 Request #${pad(cmd.number)} — container provided`,
