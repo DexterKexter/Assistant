@@ -110,7 +110,7 @@ export default function AccountsPage() {
       </PageHeader>
 
       {/* Dashboard: one card per currency (never converted), plus counts. */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {totalsByCurrency(accounts).map(([currency, total]) => (
           <StatCard key={currency} icon={Coins} label={`Остаток · ${currency}`} value={money(total, currency)} />
         ))}
