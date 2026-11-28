@@ -8,7 +8,8 @@ import { tg } from '@/lib/telegram'
 // The number comes typed, or on a photo (caption = the command, or the photo replies to the command).
 // Nothing is saved until the same person presses "Yes, confirm".
 
-const MODEL = 'anthropic/claude-sonnet-5.5'
+// Reading one number off a photo: the small model is enough; the check digit and the confirm button catch misreads.
+const MODEL = 'anthropic/claude-haiku-5.5'
 const PROVIDED = /request\s*#?\s*(\d{1,6})[\s\S]*?provided/i
 const CONTAINER = /\b([A-Z]{4})\s?(\d{6})\s?(\d)\b/
 
