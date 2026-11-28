@@ -4,12 +4,13 @@ import type { StatusShipment } from '@/lib/shipment-status'
 
 export type NotifyEvent = 'created' | 'weighed' | 'departed' | 'border' | 'delivered'
 
+// created = the carrier provided the container (the Telegram bot creates the shipment then).
 const EVENT_TEMPLATE: Partial<Record<NotifyEvent, TemplateName>> = {
-  weighed: 'shipment_weighed', departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
+  created: 'container_provided', weighed: 'shipment_weighed', departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
 }
 
 export const EVENT_LABELS: Record<NotifyEvent, string> = {
-  created: 'Перевозка оформлена', weighed: 'Контейнер взвешен', departed: 'Контейнер отправлен', border: 'Контейнер на границе', delivered: 'Контейнер доставлен',
+  created: 'Контейнер под загрузкой', weighed: 'Контейнер взвешен', departed: 'Контейнер отправлен', border: 'Контейнер на границе', delivered: 'Контейнер доставлен',
 }
 
 // The furthest stage the shipment has reached: what a manual "notify" announces.
@@ -33,7 +34,8 @@ export function eventStillTrue(event: NotifyEvent, s: StatusShipment) {
 // `template` is set when an approved-template fallback exists for use outside it.
 export function buildNotification(event: NotifyEvent, s: StatusShipment, clientName: string, isRussia: boolean, now: number):
   { text: string; template?: { name: TemplateName; params: string[] } } | { error: string } {
-  if (event === 'created') {
+  // A shipment typed in without a container yet: the old free-text note (no template, so only inside the 24h window).
+  if (event === 'created' && !s.container_number) {
     const route = [s.origin, s.destination_city].filter(Boolean).join(' → ')
     return {
       text: `📋 *Перевозка оформлена*\n\nЗдравствуйте, ${clientName}!\n\n`
