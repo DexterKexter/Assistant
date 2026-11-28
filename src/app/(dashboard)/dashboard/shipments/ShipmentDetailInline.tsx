@@ -2,6 +2,7 @@
 
 import { confirmDialog } from '@/components/confirm-dialog'
 import { NotifyButton } from '@/components/notify-button'
+import { LoadingSheetButton } from '@/components/loading-sheet-button'
 import { ShipmentTimeline, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
@@ -480,6 +481,9 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             </span>
           )}
         </div>
+        {canEdit && !editing && !isCreateMode && (
+          <LoadingSheetButton shipmentId={id} className="px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-60" />
+        )}
         {canEdit && !editing && !isCreateMode && shipment.client_id && (
           <NotifyButton shipmentId={id} shipment={shipment} className="px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-60" />
         )}
