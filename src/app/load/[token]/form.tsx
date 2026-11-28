@@ -113,7 +113,7 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
           <div className="space-y-3 sm:space-y-2">
             {rows.map((r, i) => (
               // Phone: name on its own line, quantity and weight under it. Desktop: one line.
-              <div key={i} className="grid grid-cols-[1fr_1fr_36px] gap-2 sm:grid-cols-[1fr_88px_104px_36px]">
+              <div key={i} className="grid grid-cols-[1fr_1fr_36px] gap-2 rounded-2xl bg-slate-50 p-2 sm:grid-cols-[1fr_88px_104px_36px] sm:bg-transparent sm:p-0">
                 <input data-name className={`${cell} col-span-3 sm:col-span-1`} value={r.name} onChange={e => setCell(i, 'name', e.target.value)} placeholder={`${i + 1}. Наименование · Item`} aria-label={`Строка ${i + 1}: наименование`} />
                 <input className={cell} inputMode="decimal" value={r.qty} onChange={e => setCell(i, 'qty', e.target.value)} placeholder="Кол-во · Qty" aria-label={`Строка ${i + 1}: количество`} />
                 <input className={cell} inputMode="decimal" value={r.weight_kg} onChange={e => setCell(i, 'weight_kg', e.target.value)} placeholder="кг · kg" aria-label={`Строка ${i + 1}: вес`}
