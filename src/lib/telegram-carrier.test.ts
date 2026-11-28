@@ -1,6 +1,6 @@
 // Run: OPENROUTER_API_KEY=x npx tsx src/lib/telegram-carrier.test.ts
 import assert from 'node:assert/strict'
-import { containerValid, isProvided, parseProvided } from './telegram-carrier'
+import { cargoWeight, containerValid, isProvided, parseProvided } from './telegram-carrier'
 
 assert.deepEqual(parseProvided('request 0022 container provided'), { number: 22, container: null, said: true })
 assert.deepEqual(parseProvided('Request #0022 container provided msku 123456 5'), { number: 22, container: 'MSKU1234565', said: true })
@@ -19,4 +19,7 @@ assert.deepEqual(parseProvided('Provided #0022'), { number: 22, container: null,
 
 assert.equal(containerValid('CSQU3054383'), true) // ISO 6346 reference example
 assert.equal(containerValid('CSQU3054384'), false)
+// Weighbridge ticket from the group: NET 31450 on a 40ft → 27650 cargo.
+assert.equal(cargoWeight(31450, 40), 27650)
+assert.equal(cargoWeight(31450, null), 27650)
 console.log('ok')

@@ -78,6 +78,11 @@ const TICKET = z.object({
   ticket: z.string().nullable().describe('ticket / waybill / document number'),
 })
 
+// Ticket NET (2nd − 1st weighing) is cargo + empty container, so cargo = NET − tare.
+// ponytail: typical tares, not the one painted on the door; read that off the photo if precision matters.
+const TARE: Record<number, number> = { 20: 2200, 40: 3800 }
+export const cargoWeight = (net: number, size: number | null) => Math.max(0, net - (TARE[size ?? 40] ?? TARE[40]))
+
 const pad = (n: number) => n.toString().padStart(4, '0')
 const kg = (n: number) => `${n.toLocaleString('ru-RU')} kg`
 
@@ -114,11 +119,11 @@ export async function provided(chatId: number, messageId: number, fromId: number
   const cmd = parseProvided(text)!
   const db = createServiceClient()
   // Only requests the bot posted to this group: a carrier can't touch another carrier's request.
-  const { data: request } = await db.from('cargo_requests').select('id, carrier_provided_at, container_number')
+  const { data: request } = await db.from('cargo_requests').select('id, carrier_provided_at, container_number, container_size')
     .eq('request_number', cmd.number).eq('carrier_chat_id', chatId).maybeSingle()
   if (!request) return say(`Request #${pad(cmd.number)} not found in this group.`)
   // Container already provided: a file now is the port waybill.
-  if (request.carrier_provided_at && file) return waybill(chatId, messageId, fromId, cmd.number, request.container_number, file)
+  if (request.carrier_provided_at && file) return waybill(chatId, messageId, fromId, cmd.number, request.container_number, request.container_size, file)
 
   let container = cmd.container
   // Photo first, "provided #0022" after: take this person's photo from the last 15 minutes (the group archive).
@@ -152,7 +157,7 @@ export async function provided(chatId: number, messageId: number, fromId: number
   ]] } })
 }
 
-async function waybill(chatId: number, messageId: number, fromId: number, number: number, provided: string | null, file: TgFile) {
+async function waybill(chatId: number, messageId: number, fromId: number, number: number, provided: string | null, size: number | null, file: TgFile) {
   const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
   await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
   let t: z.infer<typeof TICKET>
@@ -163,16 +168,18 @@ async function waybill(chatId: number, messageId: number, fromId: number, number
     return say('⚠️ Could not read the document. Please send it again (photo or PDF).')
   }
   const container = normContainer(t.container) ?? provided
+  const net = t.netWeightKg && t.netWeightKg > 0 ? Math.round(t.netWeightKg) : null
+  const cargo = net ? cargoWeight(net, size) : null
   if (!container) return say(`Couldn't read the container number. Please resend with caption: #${pad(number)} MSKU1234567`)
   const { data: draft } = await createServiceClient().from('telegram_carrier_drafts')
-    .insert({ from_id: fromId, data: { number, container, netWeightKg: t.netWeightKg, seal: t.seal, ticket: t.ticket, file } }).select('id').single()
+    .insert({ from_id: fromId, data: { number, container, grossKg: net, netWeightKg: cargo, seal: t.seal, ticket: t.ticket, file } }).select('id').single()
   if (!draft) return say('⚠️ Could not save the draft. Please try again.')
   return say([
     `📄 Request #${pad(number)} — loaded, at port`,
     `🔢 Container: ${container}`,
     ...(provided && provided !== container ? [`⚠️ Differs from the provided container ${provided}`] : []),
     ...(containerValid(container) ? [] : ['⚠️ Check digit does not match — please verify the number.']),
-    `⚖️ Net weight: ${t.netWeightKg ? kg(t.netWeightKg) : '— (not found)'}`,
+    net && cargo !== null ? `⚖️ Gross (with container): ${kg(net)}\n📦 Cargo: ${kg(cargo)} (minus empty container ~${kg(net - cargo)})` : '⚖️ Weight: — (not found)',
     ...(t.seal ? [`🔒 Seal: ${t.seal}`] : []),
     ...(t.ticket ? [`🧾 Ticket: ${t.ticket}`] : []),
     '',
@@ -221,7 +228,7 @@ export async function waybillButton(cb: Cb) {
   await db.from('telegram_carrier_drafts').delete().eq('id', draftId)
   if (action !== 'ok') return Promise.all([stamp(cb, '✖ Cancelled'), notice('Cancelled')])
 
-  const d = draft.data as { number: number; container: string; netWeightKg: number | null; seal: string | null; ticket: string | null; file: TgFile }
+  const d = draft.data as { number: number; container: string; grossKg?: number | null; netWeightKg: number | null; seal: string | null; ticket: string | null; file: TgFile }
   const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
   try {
     const { data: request } = await db.from('cargo_requests').select(REQUEST_COLS)
@@ -235,7 +242,7 @@ export async function waybillButton(cb: Cb) {
     const url = db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
     const { data: s } = await db.from('shipments').select('photos, excel_files, notes').eq('id', shipmentId).single()
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date())
-    const line = [`Накладная из порта (${by}, ${today.split('-').reverse().join('.')})`, d.ticket && `№${d.ticket}`, d.netWeightKg && `нетто ${kg(d.netWeightKg)}`, d.seal && `пломба ${d.seal}`].filter(Boolean).join(', ')
+    const line = [`Накладная из порта (${by}, ${today.split('-').reverse().join('.')})`, d.ticket && `№${d.ticket}`, d.grossKg && `брутто с контейнером ${kg(d.grossKg)}`, d.netWeightKg && `груз ≈ ${kg(d.netWeightKg)}`, d.seal && `пломба ${d.seal}`].filter(Boolean).join(', ')
     const { error } = await db.from('shipments').update({
       container_number: d.container, export_date: today,
       ...(d.netWeightKg ? { weight_tons: d.netWeightKg / 1000 } : {}),
