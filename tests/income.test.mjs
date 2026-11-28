@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-const { resolveIncome, findAccount, incomeCard } = await import('../src/lib/income.ts')
+const { resolveIncome, findAccount, incomeCard, bookedAmount } = await import('../src/lib/income.ts')
 
 const accounts = [
   { id: 'a1', name: 'Касса Шарджа', currency: 'AED' },
@@ -32,4 +32,12 @@ test('missing pieces come back as questions, not guesses', () => {
   assert.match(resolveIncome({ ...base, account: 'Дубай' }, accounts).error, /не найден.*Касса Шарджа/)
   assert.match(resolveIncome({ ...base, amount: null }, accounts).error, /сумму/)
   assert.equal(findAccount('freedom', accounts), null, 'two accounts match — ambiguous')
+})
+
+test('bookedAmount: same currency, rate, explicit account amount, missing rate', () => {
+  assert.deepEqual(bookedAmount(500, 'AED', 'AED', 3.6, null), { accountAmount: 500, rate: null })
+  assert.deepEqual(bookedAmount(10000, 'USD', 'AED', 3.67, null), { accountAmount: 36700, rate: 3.67 })
+  assert.deepEqual(bookedAmount(7000, 'USD', 'AED', null, 26000), { accountAmount: 26000, rate: 3.7143 })
+  assert.ok('error' in bookedAmount(7000, 'USD', 'AED', null, null))
+  assert.ok('error' in bookedAmount(0, 'AED', 'AED', null, null))
 })

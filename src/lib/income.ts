@@ -46,7 +46,7 @@ export function resolveIncome(p: ParsedIncome, accounts: AccountRef[]): { draft:
   return {
     draft: {
       counterparty: p.counterparty.trim(), accountId: account.id, accountName: account.name, accountCurrency: account.currency,
-      amount: p.amount, currency, rate: currency === account.currency ? null : (p.rate ?? round2(accountAmount / p.amount * 10000) / 10000), accountAmount,
+      amount: p.amount, currency, rate: currency === account.currency ? null : (p.rate ?? Math.round(accountAmount / p.amount * 10000) / 10000), accountAmount,
     },
   }
 }
@@ -70,4 +70,14 @@ export function incomeCard(d: IncomeDraft, clientFound: boolean): string {
     `🏦 ${esc(d.accountName)}`,
     `💵 ${sum}`,
   ].join('\n')
+}
+
+// Edit form: what reaches the account. Same currency → the amount itself; otherwise the typed account amount wins, else amount × rate.
+export function bookedAmount(amount: number, currency: string, accountCurrency: string, rate: number | null, accountAmount: number | null):
+  { accountAmount: number; rate: number | null } | { error: string } {
+  if (!(amount > 0)) return { error: 'Укажите сумму' }
+  if (currency === accountCurrency) return { accountAmount: amount, rate: null }
+  if (accountAmount && accountAmount > 0) return { accountAmount, rate: rate && rate > 0 ? rate : Math.round(accountAmount / amount * 10000) / 10000 }
+  if (rate && rate > 0) return { accountAmount: round2(amount * rate), rate }
+  return { error: `Счёт в ${accountCurrency}, сумма в ${currency}: укажите курс или сумму на счёт` }
 }

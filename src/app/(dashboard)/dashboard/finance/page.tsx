@@ -186,7 +186,7 @@ export default function FinancePage() {
           </ul>
         )}
       </div>
-      {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onDeleted={load} />}
+      {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onChanged={load} />}
     </div>
   )
 }

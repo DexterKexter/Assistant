@@ -2,14 +2,16 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { ArrowDownLeft, ArrowUpRight, Trash2, Send, PenLine, X } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Trash2, Send, PenLine, X, Pencil } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { money } from '@/lib/accounts'
+import { CURRENCIES, money } from '@/lib/accounts'
+import { bookedAmount } from '@/lib/income'
+import { TRANSACTION_CATEGORIES } from '@/types/database'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Op = {
-  id: string; type: string; amount: number; currency: string; rate: number | string | null; account_amount: number | string | null
+  id: string; account_id: string | null; client_id: string | null; type: string; amount: number; currency: string; rate: number | string | null; account_amount: number | string | null
   counterparty: string | null; category: string | null; description: string | null; date: string; created_at: string; source: string | null
   client: { id: string; name: string } | null; account: { name: string; currency: string } | null
   shipment: { id: string; container_number: string | null } | null; author: { full_name: string | null } | null
@@ -25,29 +27,33 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // Operation details as a popup over the list (Операции, Контрагенты). `onDeleted` lets the list reload.
-export function OperationModal({ id, onClose, onDeleted }: { id: string; onClose: () => void; onDeleted: () => void }) {
+export function OperationModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { openShipment } = useShipmentModal()
   const [op, setOp] = useState<Op | null | undefined>(undefined)
   const [deleting, setDeleting] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     createClient().from('transactions')
-      .select('id, type, amount, currency, rate, account_amount, counterparty, category, description, date, created_at, source, client:clients(id, name), account:accounts(name, currency), shipment:shipments(id, container_number), author:profiles(full_name)')
+      .select('id, account_id, client_id, type, amount, currency, rate, account_amount, counterparty, category, description, date, created_at, source, client:clients(id, name), account:accounts(name, currency), shipment:shipments(id, container_number), author:profiles(full_name)')
       .eq('id', id).maybeSingle()
       .then(({ data }) => setOp((data as unknown as Op) ?? null))
-  }, [id])
+  }, [id, reload])
 
   const remove = async () => {
     if (!op || !confirm('Удалить операцию? Остаток счёта пересчитается. Это нельзя отменить.')) return
     setDeleting(true)
     const { error } = await createClient().from('transactions').delete().eq('id', op.id)
     if (error) { setDeleting(false); alert('Не удалось удалить: ' + error.message); return }
-    onDeleted()
+    onChanged()
     onClose()
   }
 
   if (op === undefined) return <div className="p-5"><div className="skeleton h-40 w-full rounded-2xl" /></div>
   if (op === null) return <p className="px-5 py-14 text-center text-[14px] text-slate-500">Операция не найдена</p>
+
+  if (editing) return <OperationEdit op={op} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); setReload(r => r + 1); onChanged() }} />
 
   const expense = op.type === 'expense'
   const Icon = expense ? ArrowUpRight : ArrowDownLeft
@@ -106,7 +112,11 @@ export function OperationModal({ id, onClose, onDeleted }: { id: string; onClose
         </div>
       )}
       </div>
-      <div className="border-t border-white/60 px-5 pt-3">
+      <div className="flex gap-2 border-t border-white/60 px-5 pt-3">
+        <button type="button" onClick={() => setEditing(true)}
+          className="inline-flex h-9 items-center gap-2 rounded-lg bg-slate-900 px-3 text-[13px] font-medium text-white hover:bg-slate-800">
+          <Pencil className="h-4 w-4" /> Изменить
+        </button>
         <button type="button" onClick={remove} disabled={deleting}
           className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
           <Trash2 className="h-4 w-4" /> Удалить
@@ -117,7 +127,7 @@ export function OperationModal({ id, onClose, onDeleted }: { id: string; onClose
 }
 
 // Shell: same glass sheet as the account window; bottom sheet on phones.
-export function OperationPopup(props: { id: string; onClose: () => void; onDeleted: () => void }) {
+export function OperationPopup(props: { id: string; onClose: () => void; onChanged: () => void }) {
   return (
     <div data-overlay className="fixed inset-0 z-[100] flex items-end justify-center md:items-center md:p-4" onClick={props.onClose}
       onKeyDown={e => { if (e.key === 'Escape') props.onClose() }}>
@@ -127,5 +137,115 @@ export function OperationPopup(props: { id: string; onClose: () => void; onDelet
         <OperationModal {...props} />
       </div>
     </div>
+  )
+}
+
+const labelCls = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
+const inputCls = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] text-slate-900 outline-none focus:border-slate-400'
+
+// Edit form inside the same popup. Account amount follows the same rule as the bot (bookedAmount).
+function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void; onSaved: () => void }) {
+  const [accounts, setAccounts] = useState<{ id: string; name: string; currency: string }[]>([])
+  const [clients, setClients] = useState<{ id: string; name: string }[]>([])
+  const [f, setF] = useState({
+    type: op.type, date: op.date, counterparty: op.counterparty ?? '', client_id: op.client_id ?? '', account_id: op.account_id ?? '',
+    amount: String(op.amount), currency: op.currency, rate: op.rate == null ? '' : String(Number(op.rate)),
+    account_amount: op.account_amount == null ? '' : String(Number(op.account_amount)), category: op.category ?? '', description: op.description ?? '',
+  })
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  // Changing the amount or the rate recomputes the account amount, so a stale one never wins over the new rate.
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF(x => {
+    const y = { ...x, [k]: e.target.value }
+    if ((k === 'amount' || k === 'rate') && Number(y.amount) > 0 && Number(y.rate) > 0) y.account_amount = String(Math.round(Number(y.amount) * Number(y.rate) * 100) / 100)
+    return y
+  })
+
+  useEffect(() => {
+    const db = createClient()
+    Promise.all([
+      db.from('accounts').select('id, name, currency').is('archived_at', null).order('name'),
+      db.from('clients').select('id, name').order('name').limit(1000),
+    ]).then(([a, c]) => { setAccounts(a.data ?? []); setClients(c.data ?? []) })
+  }, [])
+
+  const account = accounts.find(a => a.id === f.account_id)
+  const converted = !!account && account.currency !== f.currency
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!account) return setError('Выберите счёт')
+    const r = bookedAmount(Number(f.amount), f.currency, account.currency, f.rate ? Number(f.rate) : null, converted && f.account_amount ? Number(f.account_amount) : null)
+    if ('error' in r) return setError(r.error)
+    setSaving(true)
+    const { error } = await createClient().from('transactions').update({
+      type: f.type, date: f.date, counterparty: f.counterparty.trim() || null, client_id: f.client_id || null, account_id: f.account_id,
+      amount: Number(f.amount), currency: f.currency, rate: r.rate, account_amount: r.accountAmount, category: f.category || null, description: f.description || null,
+    }).eq('id', op.id)
+    setSaving(false)
+    if (error) return setError('Не удалось сохранить: ' + error.message)
+    onSaved()
+  }
+
+  return (
+    <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center justify-between border-b border-white/60 px-5 pb-3 pt-3">
+        <p className="font-heading text-[15px] font-bold text-slate-900">Изменить операцию</p>
+        <button type="button" onClick={onCancel} aria-label="Отмена" className="flex h-8 w-8 items-center justify-center rounded-full bg-white/50 active:bg-white/80"><X className="h-4 w-4 text-slate-500" /></button>
+      </div>
+      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+          {[['income', 'Приход'], ['expense', 'Расход']].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setF(x => ({ ...x, type: k }))} aria-pressed={f.type === k}
+              className={cn('h-9 rounded-lg text-[13px] font-medium', f.type === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500')}>{l}</button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block"><span className={labelCls}>Контрагент</span><input className={inputCls} value={f.counterparty} onChange={set('counterparty')} /></label>
+          <label className="block"><span className={labelCls}>Клиент в базе</span>
+            <select className={inputCls} value={f.client_id} onChange={set('client_id')}>
+              <option value="">— не привязан —</option>
+              {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="block"><span className={labelCls}>Счёт *</span>
+          <select className={inputCls} value={f.account_id} onChange={set('account_id')} required>
+            <option value="">Выберите счёт</option>
+            {accounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
+          </select>
+        </label>
+        <div className="grid grid-cols-[1fr_110px] gap-3">
+          <label className="block"><span className={labelCls}>Сумма *</span><input className={inputCls} type="number" step="any" min="0" required value={f.amount} onChange={set('amount')} /></label>
+          <label className="block"><span className={labelCls}>Валюта</span>
+            <select className={inputCls} value={f.currency} onChange={set('currency')}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select>
+          </label>
+        </div>
+        {converted && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block"><span className={labelCls}>Курс</span><input className={inputCls} type="number" step="any" min="0" value={f.rate} onChange={set('rate')} placeholder={`${account!.currency} за 1 ${f.currency}`} /></label>
+            <label className="block"><span className={labelCls}>На счёт, {account!.currency}</span><input className={inputCls} type="number" step="any" min="0" value={f.account_amount} onChange={set('account_amount')}
+              placeholder={f.rate && f.amount ? String(Math.round(Number(f.amount) * Number(f.rate) * 100) / 100) : 'по курсу'} /></label>
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block"><span className={labelCls}>Дата</span><input className={inputCls} type="date" required value={f.date} onChange={set('date')} /></label>
+          <label className="block"><span className={labelCls}>Категория</span>
+            <select className={inputCls} value={f.category} onChange={set('category')}>
+              <option value="">—</option>
+              {[...new Set([...TRANSACTION_CATEGORIES, ...(f.category ? [f.category] : [])])].map(c => <option key={c}>{c}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="block"><span className={labelCls}>Описание</span>
+          <textarea className={cn(inputCls, 'h-20 py-2')} value={f.description} onChange={set('description')} />
+        </label>
+        {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
+      </div>
+      <div className="flex gap-2 border-t border-white/60 px-5 pt-3">
+        <button type="submit" disabled={saving} className="inline-flex h-9 items-center rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-50">{saving ? 'Сохраняю…' : 'Сохранить'}</button>
+        <button type="button" onClick={onCancel} className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700">Отмена</button>
+      </div>
+    </form>
   )
 }

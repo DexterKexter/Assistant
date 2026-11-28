@@ -106,7 +106,7 @@ export default function CounterpartiesPage() {
           </ul>
         )}
       </div>
-      {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onDeleted={() => setReload(r => r + 1)} />}
+      {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onChanged={() => setReload(r => r + 1)} />}
     </div>
   )
 }
