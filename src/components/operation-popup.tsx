@@ -9,6 +9,7 @@ import { CURRENCIES, money } from '@/lib/accounts'
 import { bookedAmount } from '@/lib/income'
 import { TRANSACTION_CATEGORIES } from '@/types/database'
 import { SearchableSelect } from '@/components/searchable-select'
+import { useProfile } from '@/lib/useProfile'
 import { FilterTabs } from '@/components/filter-bar'
 import { cn, fmtDate } from '@/lib/utils'
 
@@ -41,6 +42,9 @@ export function OperationModal({ id, onClose, onChanged }: { id: string; onClose
   const [deleting, setDeleting] = useState(false)
   const [editing, setEditing] = useState(false)
   const [reload, setReload] = useState(0)
+  // Same rule as RLS on transactions: only the accountant and admins change operations.
+  const { profile } = useProfile()
+  const canEdit = profile?.role === 'accountant' || profile?.role === 'admin'
 
   useEffect(() => {
     createClient().from('transactions')
@@ -120,7 +124,7 @@ export function OperationModal({ id, onClose, onChanged }: { id: string; onClose
         </div>
       )}
       </div>
-      <div className="flex gap-2 border-t border-white/60 px-5 pt-3">
+      {canEdit && <div className="flex gap-2 border-t border-white/60 px-5 pt-3">
         <button type="button" onClick={() => setEditing(true)}
           className="inline-flex h-9 items-center gap-2 rounded-lg bg-slate-900 px-3 text-[13px] font-medium text-white hover:bg-slate-800">
           <Pencil className="h-4 w-4" /> Изменить
@@ -129,7 +133,7 @@ export function OperationModal({ id, onClose, onChanged }: { id: string; onClose
           className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
           <Trash2 className="h-4 w-4" /> Удалить
         </button>
-      </div>
+      </div>}
     </>
   )
 }
