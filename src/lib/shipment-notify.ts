@@ -2,14 +2,14 @@ import { TEMPLATES, compileTemplate, fillTemplate, type TemplateName } from '@/l
 import { templateValues } from '@/lib/template-values'
 import type { StatusShipment } from '@/lib/shipment-status'
 
-export type NotifyEvent = 'created' | 'departed' | 'border' | 'delivered'
+export type NotifyEvent = 'created' | 'weighed' | 'departed' | 'border' | 'delivered'
 
 const EVENT_TEMPLATE: Partial<Record<NotifyEvent, TemplateName>> = {
-  departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
+  weighed: 'shipment_weighed', departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
 }
 
 export const EVENT_LABELS: Record<NotifyEvent, string> = {
-  created: 'Перевозка оформлена', departed: 'Контейнер отправлен', border: 'Контейнер на границе', delivered: 'Контейнер доставлен',
+  created: 'Перевозка оформлена', weighed: 'Контейнер взвешен', departed: 'Контейнер отправлен', border: 'Контейнер на границе', delivered: 'Контейнер доставлен',
 }
 
 // The furthest stage the shipment has reached: what a manual "notify" announces.
@@ -22,6 +22,7 @@ export function currentEvent(s: Pick<StatusShipment, 'departure_date' | 'arrival
 
 // The date may have been cleared during the 10-minute delay: then there is nothing to announce.
 export function eventStillTrue(event: NotifyEvent, s: StatusShipment) {
+  if (event === 'weighed') return !!s.weight_tons
   if (event === 'departed') return !!s.departure_date
   if (event === 'border') return !!s.arrival_date
   if (event === 'delivered') return !!s.delivery_date || !!s.is_completed

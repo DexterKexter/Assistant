@@ -11,7 +11,7 @@ export async function deliverNotification(shipmentId: string, event: NotifyEvent
   const fail = (error: string, status: 'failed' | 'cancelled' = 'failed'): Result => ({ ok: false, status, error })
   try {
     const { data: s } = await supabase.from('shipments')
-      .select('container_number, origin, destination_city, destination_station, departure_date, arrival_date, delivery_date, is_completed, client_id')
+      .select('container_number, weight_tons, origin, destination_city, destination_station, departure_date, arrival_date, delivery_date, is_completed, client_id')
       .eq('id', shipmentId).maybeSingle()
     if (!s) return fail('перевозка не найдена', 'cancelled')
     if (!s.client_id) return fail('у перевозки не указан клиент')

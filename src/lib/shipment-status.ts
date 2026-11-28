@@ -7,6 +7,7 @@ export type StatusShipment = {
   arrival_date: string | null
   delivery_date: string | null
   is_completed: boolean | null
+  weight_tons?: number | null
 }
 
 export const ruDate = (d: string) => d.split('-').reverse().join('.')

@@ -23,3 +23,10 @@ assert.equal(containerValid('CSQU3054384'), false)
 assert.equal(cargoWeight(31450, 40), 27650)
 assert.equal(cargoWeight(31450, null), 27650)
 console.log('ok')
+
+// WhatsApp "weighed" message gets the cargo weight in kg.
+import('./shipment-notify').then(({ buildNotification }) => {
+  const n = buildNotification('weighed', { container_number: 'TCNU7647099', weight_tons: 27.65, origin: null, destination_city: null, destination_station: null, departure_date: null, arrival_date: null, delivery_date: null, is_completed: false }, 'Димаш', false, 0)
+  assert.ok('template' in n && n.template?.params[2] === (27650).toLocaleString('ru-RU') + ' кг')
+  console.log('ok notify')
+})

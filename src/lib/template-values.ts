@@ -18,5 +18,6 @@ export function templateValues(clientName: string, shipment: StatusShipment | nu
     arrival_date: shipment?.arrival_date && ruDate(shipment.arrival_date),
     city: shipment?.destination_city,
     days: shipment && daysInTransit(shipment, now)?.toString(),
+    weight: shipment?.weight_tons ? `${Math.round(shipment.weight_tons * 1000).toLocaleString('ru-RU')} кг` : null,
   }
 }

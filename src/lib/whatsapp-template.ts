@@ -8,6 +8,7 @@ export const TEMPLATE_FIELDS = {
   arrival_date: { label: 'Дата прибытия', sample: '15.11.2026', needsShipment: true },
   city: { label: 'Город доставки', sample: 'Алматы', needsShipment: true },
   days: { label: 'Дней в пути', sample: '21', needsShipment: true },
+  weight: { label: 'Вес груза', sample: '27 650 кг', needsShipment: true },
 } as const
 export type TemplateField = keyof typeof TEMPLATE_FIELDS
 
@@ -26,6 +27,8 @@ export const TEMPLATES = [
     text: '🚢 *Контейнер отправлен*\n\nЗдравствуйте, {Имя клиента}!\n\n📦 Контейнер: *{Номер контейнера}*\n🗺 Маршрут: *{Маршрут}*\n\nСообщим, когда он прибудет на границу ✅' },
   { name: 'shipment_at_border', title: 'Контейнер на границе',
     text: '📍 *Контейнер на границе*\n\nЗдравствуйте, {Имя клиента}!\n\n📦 Контейнер: *{Номер контейнера}*\n📅 Дата прибытия: *{Дата прибытия}*\n⏱ Дней в пути: *{Дней в пути}*\n\nСообщим о дальнейшем движении 🚛' },
+  { name: 'shipment_weighed', title: 'Контейнер взвешен',
+    text: '⚖️ *Контейнер загружен и взвешен*\n\nЗдравствуйте, {Имя клиента}!\n\n📦 Контейнер: *{Номер контейнера}*\n⚖️ Вес груза: *{Вес груза}*\n\nКонтейнер в порту, сообщим об отправке 🚢' },
   { name: 'shipment_delivered_v2', title: 'Контейнер доставлен',
     text: '✅ *Контейнер доставлен*\n\nЗдравствуйте, {Имя клиента}!\n\n📦 Контейнер: *{Номер контейнера}*\n🏙 Город: *{Город доставки}*\n⏱ Доставка заняла дней: *{Дней в пути}*\n\nСпасибо, что выбрали *STI Logistics* 🤝' },
 ] as const
