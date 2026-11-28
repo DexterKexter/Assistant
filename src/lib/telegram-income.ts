@@ -2,7 +2,7 @@ import { generateText, Output } from 'ai'
 import { z } from 'zod'
 import { openrouter } from '@/lib/agent-tools'
 import { createServiceClient } from '@/lib/crm'
-import { tg, tgSend } from '@/lib/telegram'
+import { tg } from '@/lib/telegram'
 import { incomeCard, resolveIncome, type IncomeDraft, type ParsedIncome } from '@/lib/income'
 
 // `/income <text>` (or a message starting with «приход»): the model only reads the text into fields;
@@ -38,13 +38,16 @@ export async function parseIncome(text: string, accounts: { name: string; curren
 
 const buttons = (id: string) => ({ inline_keyboard: [[{ text: '✅ Записать', callback_data: `inc:ok:${id}` }, { text: '✖ Отмена', callback_data: `inc:no:${id}` }]] })
 
-// Private chat only; the caller already knows the text is an income command.
-export async function income(chatId: number, telegramId: number, text: string) {
+// Private chat or a staff group (FinOp); the caller already knows the text is an income command.
+// In a group `replyTo` hangs the answer off the command, so it is clear whose receipt it is.
+export async function income(chatId: number, telegramId: number, text: string, replyTo?: number) {
+  const reply = replyTo ? { reply_parameters: { message_id: replyTo } } : {}
+  const say = (t: string) => tg('sendMessage', { chat_id: chatId, text: t, ...reply })
   const db = createServiceClient()
   const { data: profile } = await db.from('profiles').select('id, role').eq('telegram_id', telegramId).maybeSingle()
-  if (!profile || !['admin', 'manager', 'accountant'].includes(profile.role)) return tgSend(chatId, 'Приходы записывают сотрудники STI Logistics. Привяжите Telegram в профиле на сайте.')
+  if (!profile || !['admin', 'manager', 'accountant'].includes(profile.role)) return say('Приходы записывают сотрудники STI Logistics. Привяжите Telegram в профиле на сайте.')
   const body = text.replace(INCOME, '').trim()
-  if (!body) return tg('sendMessage', { chat_id: chatId, text: HELP, parse_mode: 'HTML' })
+  if (!body) return tg('sendMessage', { chat_id: chatId, text: HELP, parse_mode: 'HTML', ...reply })
 
   await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
   const { data: accounts } = await db.from('accounts').select('id, name, currency').is('archived_at', null).order('name')
@@ -53,18 +56,18 @@ export async function income(chatId: number, telegramId: number, text: string) {
     parsed = await parseIncome(body, accounts ?? [])
   } catch (e) {
     console.error('income parse', e)
-    return tgSend(chatId, '⚠️ Не получилось разобрать запись. Попробуйте ещё раз.')
+    return say('⚠️ Не получилось разобрать запись. Попробуйте ещё раз.')
   }
   const r = resolveIncome(parsed, accounts ?? [])
-  if ('error' in r) return tgSend(chatId, `⚠️ ${r.error}`)
+  if ('error' in r) return say(`⚠️ ${r.error}`)
 
   // Link to a client when the name matches exactly one.
   const { data: clients } = await db.from('clients').select('id').ilike('name', r.draft.counterparty).limit(2)
   const clientId = clients?.length === 1 ? clients[0].id : null
   const { data: draft, error } = await db.from('telegram_income_drafts')
     .insert({ telegram_id: telegramId, data: { ...r.draft, clientId, profileId: profile.id, text: body } }).select('id').single()
-  if (error || !draft) return tgSend(chatId, '⚠️ Не удалось сохранить черновик. Попробуйте ещё раз.')
-  return tg('sendMessage', { chat_id: chatId, text: incomeCard(r.draft, !!clientId), parse_mode: 'HTML', reply_markup: buttons(draft.id) })
+  if (error || !draft) return say('⚠️ Не удалось сохранить черновик. Попробуйте ещё раз.')
+  return tg('sendMessage', { chat_id: chatId, text: incomeCard(r.draft, !!clientId), parse_mode: 'HTML', reply_markup: buttons(draft.id), ...reply })
 }
 
 // «Записать» / «Отмена» under the card. Only the author can press them; a draft is used once.

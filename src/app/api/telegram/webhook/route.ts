@@ -162,7 +162,8 @@ export async function POST(req: Request) {
   } else if (STAFF_GROUPS.includes(m.chat.id)) {
     // Shared memory per group: a follow-up from a colleague continues the same conversation.
     const botId = Number(process.env.TELEGRAM_BOT_TOKEN?.split(':')[0])
-    if (CALL.test(m.text) || m.reply_to_message?.from?.id === botId) await assistant(m, m.text.replace(CALL, ' ').replace(/\s+/g, ' ').trim())
+    if (INCOME.test(m.text.trim())) after(() => income(m.chat.id, m.from!.id, m.text!.trim(), m.message_id))
+    else if (CALL.test(m.text) || m.reply_to_message?.from?.id === botId) await assistant(m, m.text.replace(CALL, ' ').replace(/\s+/g, ' ').trim())
   } else if (m.reply_to_message) {
     // Carrier group: keep replies to a request the bot posted there. Everything else in groups is ignored.
     // ponytail: text replies only; photos/files in the thread are not stored.
