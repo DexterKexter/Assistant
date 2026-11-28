@@ -5,7 +5,7 @@ import { ShipmentTimeline, type TimelineField } from '@/components/shipment-time
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare } from 'lucide-react'
+import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Ticket, Weight } from 'lucide-react'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { DetailIcon } from '@/components/detail-icon'
 import { useProfile } from '@/lib/useProfile'
@@ -546,10 +546,6 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Тип" field="container_type" type="select"
                 options={CONTAINER_TYPES.map(t => ({ value: t, label: t }))} />
               <EditField icon={<Package className="w-3.5 h-3.5" />} label="Груз" field="cargo_description" type="ref" refCategory="cargo" />
-              <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Пломба" field="seal_number" />
-              <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Тикет весов" field="weighbridge_ticket" />
-              <EditField icon={<Package className="w-3.5 h-3.5" />} label="Брутто, кг" field="gross_kg" type="number"
-                displayValue={shipment.gross_kg ? `${Number(shipment.gross_kg).toLocaleString('ru-RU')} кг` : '—'} />
             </div>
           </div>
           <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
@@ -665,6 +661,35 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       )}
 
       {/* === DOCUMENTS TAB === */}
+      {/* Loading paperwork: seal, weighbridge ticket and gross weight — what the documents are checked against. */}
+      {tab === 'documents' && !isCreateMode && (
+        <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
+          <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Пломба и взвешивание</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {([
+              { field: 'seal_number', label: 'Пломба', Icon: Lock, value: shipment.seal_number, type: 'text' as const },
+              { field: 'weighbridge_ticket', label: 'Тикет весов', Icon: Ticket, value: shipment.weighbridge_ticket, type: 'text' as const },
+              { field: 'gross_kg', label: 'Брутто', Icon: Weight, value: shipment.gross_kg ? `${Number(shipment.gross_kg).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
+            ]).map(({ field, label, Icon, value, type }) => (editing || inlineField === field) ? (
+              // Editing: the usual field input inside the same tile.
+              <div key={field} className="rounded-2xl bg-slate-100 p-3"><EditField icon={<Icon className="w-3.5 h-3.5" />} label={label} field={field} type={type} /></div>
+            ) : (
+              // StatCard look: white icon square, value over label; empty tiles invite to fill.
+              <button key={field} type="button" disabled={!canEdit} onClick={() => startInlineEdit(field)}
+                className="flex min-w-0 items-center gap-3 rounded-2xl bg-slate-100 p-4 text-left transition-colors enabled:hover:bg-slate-200/70">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><Icon className="h-[18px] w-[18px]" /></div>
+                <div className="min-w-0">
+                  {value
+                    ? <p className="truncate font-mono text-[18px] font-bold leading-tight tracking-tight text-slate-900">{value}</p>
+                    : <p className="text-[14px] font-medium leading-tight text-indigo-500">{canEdit ? '+ добавить' : '—'}</p>}
+                  <p className="mt-0.5 truncate text-[12px] text-slate-500">{label}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {tab === 'documents' && (() => {
         const photos = shipment.photos || []
         const excelFiles = shipment.excel_files || []
