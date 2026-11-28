@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 
 // Sub-pages of "Финансы".
-const TABS = [{ href: '/dashboard/finance', label: 'Операции' }, { href: '/dashboard/finance/accounts', label: 'Счета' }]
+const TABS = [{ href: '/dashboard/finance', label: 'Операции' }, { href: '/dashboard/finance/accounts', label: 'Счета' }, { href: '/dashboard/finance/counterparties', label: 'Контрагенты' }]
 
 export function FinanceTabs() {
   const pathname = usePathname()
