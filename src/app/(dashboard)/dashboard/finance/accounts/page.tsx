@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Archive, ArchiveRestore, Coins, Pencil, Plus, Save, Wallet, X } from 'lucide-react'
 import { StatCard } from '@/components/stat-card'
@@ -140,12 +141,15 @@ export default function AccountsPage() {
               const Icon = iconOf(a.kind)
               return (
                 <li key={a.id} className="group flex items-center gap-3 px-4 py-3 hover:bg-slate-50/70">
+                  {/* Icon, name and balance open the account page; edit/archive stay as buttons. */}
+                  <Link href={`/dashboard/finance/accounts/${a.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100"><Icon className="h-4 w-4 text-slate-600" /></div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-semibold text-slate-900">{a.name}</p>
                     <p className="truncate text-[12px] text-slate-400">{[a.kind, a.bank, maskNumber(a.number)].filter(Boolean).join(' · ')}</p>
                   </div>
                   <p className={cn('shrink-0 text-right text-[14px] font-semibold tabular-nums', Number(a.balance) < 0 ? 'text-red-600' : 'text-slate-900')}>{money(a.balance, a.currency)}</p>
+                  </Link>
                   <div className="flex shrink-0 gap-0.5">
                     <button onClick={() => open(a)} title="Редактировать" aria-label={`Редактировать ${a.name}`} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"><Pencil className="h-3.5 w-3.5" /></button>
                     <button onClick={() => setArchived(a, !a.archived_at)} title={a.archived_at ? 'Вернуть из архива' : 'Архивировать'} aria-label={`${a.archived_at ? 'Вернуть из архива' : 'Архивировать'} ${a.name}`}
