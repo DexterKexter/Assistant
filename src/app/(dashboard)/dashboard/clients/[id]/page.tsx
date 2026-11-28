@@ -11,7 +11,7 @@ import { fmtDate } from '@/lib/utils'
 import {
   ArrowLeft, Phone, MapPin, Globe, Ship, Package, TrendingUp, Calendar,
   DollarSign, Clock, ChevronRight, Container, Truck, CheckCircle2, Search,
-  Pencil, X as XIcon, Save, MessageSquare, User
+  Pencil, X as XIcon, Save, MessageSquare, User, Bell, BellOff
 } from 'lucide-react'
 import { useProfile } from '@/lib/useProfile'
 import { StatCard } from '@/components/stat-card'
@@ -50,6 +50,14 @@ export default function ClientDetailPage() {
     const { error } = await createClient().from('clients').update({ manager_id }).eq('id', client.id)
     if (error) { alert(`Не удалось сохранить: ${error.message}`); return }
     setClient({ ...client, manager_id })
+  }
+  // Automatic WhatsApp status messages (request created, container provided, weighed, departed, border, delivered).
+  const toggleNotify = async () => {
+    if (!client) return
+    const wa_notify = !client.wa_notify
+    const { error } = await createClient().from('clients').update({ wa_notify }).eq('id', client.id)
+    if (error) { alert(`Не удалось сохранить: ${error.message}`); return }
+    setClient({ ...client, wa_notify })
   }
 
   const openEdit = () => {
@@ -240,6 +248,18 @@ export default function ClientDetailPage() {
             >
               <MessageSquare className="w-4 h-4" strokeWidth={1.8} />
               Чат
+            </button>
+          )}
+          {canEdit && (
+            <button
+              onClick={toggleNotify}
+              aria-pressed={!!client.wa_notify}
+              title={client.wa_notify ? 'WhatsApp-уведомления о перевозках включены — нажмите, чтобы выключить' : 'WhatsApp-уведомления о перевозках выключены — нажмите, чтобы включить'}
+              aria-label="WhatsApp-уведомления"
+              className={`shrink-0 h-9 px-3 rounded-xl border flex items-center gap-2 text-[13px] font-medium active:scale-95 transition-all ${client.wa_notify ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+            >
+              {client.wa_notify ? <Bell className="w-4 h-4" strokeWidth={1.8} /> : <BellOff className="w-4 h-4" strokeWidth={1.8} />}
+              <span className="hidden sm:inline">{client.wa_notify ? 'Уведомления вкл.' : 'Уведомления выкл.'}</span>
             </button>
           )}
           {canEdit && (

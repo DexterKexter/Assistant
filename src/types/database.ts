@@ -42,6 +42,7 @@ export interface Client {
   address: string | null
   phone: string | null
   manager_id?: string | null
+  wa_notify?: boolean
   created_at: string
   updated_at: string
 }
