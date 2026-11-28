@@ -10,7 +10,9 @@ import { tg } from '@/lib/telegram'
 
 // Reading one number off a photo: the small model is enough; the check digit and the confirm button catch misreads.
 const MODEL = 'anthropic/claude-haiku-5.5'
-const PROVIDED = /request\s*#?\s*(\d{1,6})[\s\S]*?provided/i
+// "request 0022 …" anywhere, or the bare number at the very start ("0022 container provided"),
+// so digits of a container number are never taken for the request number.
+const PROVIDED = /(?:request\s*#?\s*|^\s*#?)(\d{1,6})(?!\d)[\s\S]*?provided/i
 const CONTAINER = /\b([A-Z]{4})\s?(\d{6})\s?(\d)\b/
 
 export function parseProvided(text: string) {
