@@ -42,7 +42,7 @@ const PLAYBOOK = [
   '• Маршруты: origin → destination_city через destination_station; объёмы и сроки по месяцам.',
   '• Деньги: поля shipments price, delivery_cost, invoice_amount, client_payment, customs_cost, additional_cost и таблица transactions.',
   '  Считая выручку, расходы или прибыль, одной строкой скажи, какие поля взял — трактовку директор должен видеть.',
-  '• Заявки на груз: cargo_requests (статус, перевозчик carrier_id, принял ли перевозчик — carrier_accepted_at) и cargo_request_replies.',
+  '• Заявки на груз: cargo_requests (статус, перевозчик carrier_id, принял ли перевозчик — carrier_accepted_at, предоставил контейнер — carrier_provided_at + container_number) и cargo_request_replies.',
   '• Переписка с перевозчиками в Telegram: telegram_messages (chat_id = carriers.telegram_chat_id); переписка с клиентами: crm_chats, crm_messages.',
   '• Сравнение периодов: абсолютная разница и %, назови, что дало основное изменение.',
   'На «как дела / что важного» — короткая сводка: сколько в загрузке, в пути, на границе, доставлено за месяц, что зависло, новые заявки.',

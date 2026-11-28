@@ -38,6 +38,8 @@ export interface CargoRequest {
   carrier_message_id?: number | null
   carrier_accepted_at?: string | null
   carrier_accepted_by?: string | null
+  carrier_provided_at?: string | null
+  carrier_provided_by?: string | null
   cargo_request_replies?: { id: string; author: string; text: string; created_at: string }[]
 }
 

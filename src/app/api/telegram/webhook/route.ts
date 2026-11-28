@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
+import { parseProvided, provided, providedButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
@@ -19,7 +20,7 @@ type TgMessage = {
   video?: TgFile
   voice?: TgFile
   audio?: TgFile
-  reply_to_message?: { message_id: number; from?: { id: number } }
+  reply_to_message?: { message_id: number; from?: { id: number }; text?: string; caption?: string }
 }
 
 // The assistant remembers the last 10 turns of the last 2 hours; "/new" starts over.
@@ -109,6 +110,11 @@ export async function POST(req: Request) {
     await incomeButton({ ...cb, data: cb.data, message: cb.message })
     return Response.json({ ok: true })
   }
+  // "Yes, confirm" / "Cancel" under a "container provided" card.
+  if (cb?.message && cb.data?.startsWith('prov:')) {
+    await providedButton({ ...cb, data: cb.data, message: cb.message })
+    return Response.json({ ok: true })
+  }
   if (cb?.message) {
     const at = { chat_id: cb.message.chat.id, message_id: cb.message.message_id }
     const buttons = (...row: [string, string][]) => ({ inline_keyboard: [row.map(([text, callback_data]) => ({ text, callback_data }))] })
@@ -148,6 +154,17 @@ export async function POST(req: Request) {
       reply_to_message_id: m.reply_to_message?.message_id ?? null,
       sent_at: new Date(m.date * 1000).toISOString(),
     }, { onConflict: 'chat_id,message_id', ignoreDuplicates: true })
+  }
+
+  // Carrier group: "request 0022 container provided …" as text, as a photo caption,
+  // or a photo replying to that command. Photo reading takes a while, so after the 200.
+  if (m.chat.type !== 'private' && !STAFF_GROUPS.includes(m.chat.id)) {
+    const own = m.text ?? m.caption ?? ''
+    const cmd = parseProvided(own) ? own : m.photo ? (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') : ''
+    if (parseProvided(cmd)) {
+      after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, m.photo?.at(-1)?.file_id))
+      return Response.json({ ok: true })
+    }
   }
   if (!m.text) return Response.json({ ok: true })
 
