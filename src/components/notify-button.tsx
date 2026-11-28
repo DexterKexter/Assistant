@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '@/components/confirm-dialog'
 import { useState } from 'react'
 import { Send } from 'lucide-react'
 import { currentEvent, EVENT_LABELS } from '@/lib/shipment-notify'
@@ -11,7 +12,7 @@ export function NotifyButton({ shipmentId, shipment, className }: { shipmentId: 
   const label = EVENT_LABELS[currentEvent(shipment)]
 
   async function send() {
-    if (!confirm(`Отправить клиенту в WhatsApp уведомление «${label}»?\n\nОтозвать сообщение будет нельзя.`)) return
+    if (!(await confirmDialog(`Отправить клиенту в WhatsApp уведомление «${label}»?\n\nОтозвать сообщение будет нельзя.`))) return
     setState('sending')
     const res = await fetch('/api/crm/notify-shipment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shipmentId }) }).catch(() => null)
     if (res?.ok) { setState('sent'); return }

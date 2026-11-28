@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '@/components/confirm-dialog'
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { ArrowDownLeft, ArrowUpRight, Trash2, Send, PenLine, X, Pencil } from 'lucide-react'
@@ -54,7 +55,7 @@ export function OperationModal({ id, onClose, onChanged }: { id: string; onClose
   }, [id, reload])
 
   const remove = async () => {
-    if (!op || !confirm('Удалить операцию? Остаток счёта пересчитается. Это нельзя отменить.')) return
+    if (!op || !(await confirmDialog('Удалить операцию? Остаток счёта пересчитается. Это нельзя отменить.'))) return
     setDeleting(true)
     const error = await opRequest({ action: 'delete', id: op.id })
     if (error) { setDeleting(false); alert('Не удалось удалить: ' + error); return }

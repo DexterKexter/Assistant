@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '@/components/confirm-dialog'
 import { NotifyButton } from '@/components/notify-button'
 import { ShipmentTimeline, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
@@ -791,7 +792,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                   </button>
                   {canUploadDocs && (
                     <button onClick={async () => {
-                      if (!confirm('Удалить договор?')) return
+                      if (!(await confirmDialog('Удалить договор?'))) return
                       const supabase = createClient()
                       await supabase.from('shipments').update({ contract_pdf: null }).eq('id', shipment.id)
                       setShipment({ ...shipment, contract_pdf: null })
@@ -828,7 +829,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                   )}
                   {canUploadDocs && (
                     <button onClick={async () => {
-                      if (!confirm(`Удалить документ ${i + 1}?`)) return
+                      if (!(await confirmDialog(`Удалить документ ${i + 1}?`))) return
                       const supabase = createClient()
                       const newFiles = excelFiles.filter((_, j) => j !== i)
                       await supabase.from('shipments').update({ excel_files: newFiles.length ? newFiles : null }).eq('id', shipment.id)

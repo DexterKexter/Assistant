@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '@/components/confirm-dialog'
 import Link from 'next/link'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Archive, ArchiveRestore, Coins, Pencil, Plus, Save, Wallet, X } from 'lucide-react'
@@ -92,7 +93,7 @@ export default function AccountsPage() {
   }
 
   const setArchived = async (a: Account, archived: boolean) => {
-    if (archived && !confirm(`Архивировать счёт «${a.name}»? Он пропадёт из списка и итогов, вернуть можно из архива.`)) return
+    if (archived && !(await confirmDialog(`Архивировать счёт «${a.name}»? Он пропадёт из списка и итогов, вернуть можно из архива.`))) return
     const { error } = await createClient().from('accounts').update({ archived_at: archived ? new Date().toISOString() : null }).eq('id', a.id)
     if (error) alert('Не удалось изменить счёт.')
     else load()

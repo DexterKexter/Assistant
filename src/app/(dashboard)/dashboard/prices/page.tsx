@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '@/components/confirm-dialog'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Clock, MapPin, Pencil, Plane, Plus, Ship, TrainFront, Trash2, Truck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -78,7 +79,7 @@ export default function PricesPage() {
   }
 
   async function remove(p: Price) {
-    if (!confirm(`Удалить цену ${p.origin} → ${p.destination}? Вернуть её будет нельзя.`)) return
+    if (!(await confirmDialog(`Удалить цену ${p.origin} → ${p.destination}? Вернуть её будет нельзя.`))) return
     const { error } = await createClient().from('prices').delete().eq('id', p.id)
     if (error) { setError('Не удалось удалить.'); return }
     setView(null); setVersion(v => v + 1)

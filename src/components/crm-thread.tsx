@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '@/components/confirm-dialog'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CHAT_CATEGORIES, type ChatCategory } from '@/lib/chat-category'
@@ -499,7 +500,7 @@ function ClientLink({ chat, clients, client, onClientCreated }: {
           <span className="truncate">{client ? `${client.is_russia ? '🇷🇺' : '🇰🇿'} ${client.name}` : 'Клиент'}</span>
           <ExternalLink className="size-3.5 shrink-0 text-slate-500" />
         </Link>
-        <button onClick={() => { if (confirm('Отвязать чат от клиента?')) link(null) }} title="Отвязать от клиента" aria-label="Отвязать от клиента"
+        <button onClick={async () => { if (await confirmDialog('Отвязать чат от клиента?')) link(null) }} title="Отвязать от клиента" aria-label="Отвязать от клиента"
           className="flex size-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-white/10 hover:text-white">
           <Unlink className="size-3.5" />
         </button>

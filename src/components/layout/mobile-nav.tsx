@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '@/components/confirm-dialog'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
@@ -66,7 +67,7 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
     loadTelegram(profile.id)
   }
   const unlinkTelegram = async () => {
-    if (!profile || !confirm('Отвязать Telegram от аккаунта? Бот перестанет вам отвечать.')) return
+    if (!profile || !(await confirmDialog('Отвязать Telegram от аккаунта? Бот перестанет вам отвечать.'))) return
     const { error } = await createClient().from('profiles').update({ telegram_id: null }).eq('id', profile.id)
     if (!error) setTgLinked(false)
   }

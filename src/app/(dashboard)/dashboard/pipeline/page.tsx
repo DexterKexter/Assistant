@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmDialog } from '@/components/confirm-dialog'
 import { createElement, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ClipboardList, Package, Anchor, Ship, Flag, Stamp, ArrowRight, Warehouse, Truck, Building2, MapPin, CalendarDays, Clock, Container, Flame, TriangleAlert, BellRing, Hourglass, CircleCheck } from 'lucide-react'
@@ -131,7 +132,7 @@ export default function PipelinePage() {
     setDrag(null); setOver('')
     if (!card?.stage || to === 'request' || to === card.stage) return
     const back = STAGES.indexOf(to as Stage) < STAGES.indexOf(card.stage)
-    if (back && !confirm('Вернуть перевозку на этап назад? Даты следующих этапов будут очищены.')) return
+    if (back && !(await confirmDialog('Вернуть перевозку на этап назад? Даты следующих этапов будут очищены.'))) return
     const { error } = await createClient().from('shipments').update(movePatch(card.stage, to as Stage, new Date().toLocaleDateString('sv-SE'))).eq('id', card.id)
     if (error) setError('Не удалось переместить. Попробуйте ещё раз.')
     else setTick(t => t + 1)
