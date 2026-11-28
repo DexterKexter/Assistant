@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 
 // Our own confirmation window instead of window.confirm(): embedded browsers (the app pane, some PWAs)
 // answer confirm() with «no» without showing it, so deletes silently did nothing.
+// z-[3000]: above every modal and popover in the app (they go up to 2000).
 // Usage: if (!(await confirmDialog('Удалить договор?'))) return
 export function confirmDialog(message: string, confirmLabel = 'Подтвердить'): Promise<boolean> {
   return new Promise(resolve => {
@@ -12,7 +13,7 @@ export function confirmDialog(message: string, confirmLabel = 'Подтверд�
     const root = createRoot(host)
     const done = (ok: boolean) => { root.unmount(); host.remove(); resolve(ok) }
     root.render(
-      <div data-overlay className="fixed inset-0 z-[200] flex items-end justify-center md:items-center md:p-4" onClick={() => done(false)}
+      <div data-overlay className="fixed inset-0 z-[3000] flex items-end justify-center md:items-center md:p-4" onClick={() => done(false)}
         onKeyDown={e => { if (e.key === 'Escape') done(false) }}>
         <div className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-in fade-in duration-150" />
         <div role="alertdialog" aria-modal="true" aria-label={message} onClick={e => e.stopPropagation()}
