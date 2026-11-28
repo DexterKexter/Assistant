@@ -3,6 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
 import { Button } from '@/components/ui/button'
@@ -165,7 +166,7 @@ export default function FinancePage() {
               const expense = t.type === 'expense'
               const Icon = expense ? ArrowUpRight : ArrowDownLeft
               return (
-                <li key={t.id} title={t.description || undefined} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50/70">
+                <li key={t.id}><Link href={`/dashboard/finance/${t.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50/70">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100"><Icon className="h-4 w-4 text-slate-600" aria-label={expense ? 'Расход' : 'Приход'} /></div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-semibold text-slate-900">{t.counterparty || t.client?.name || '—'}</p>
@@ -178,7 +179,7 @@ export default function FinancePage() {
                     <p className={cn('text-[14px] font-semibold tabular-nums', expense ? 'text-red-600' : 'text-emerald-600')}>{expense ? '−' : '+'}{money(value, currency)}</p>
                     {currency !== t.currency && <p className="text-[12px] tabular-nums text-slate-400">{money(t.amount, t.currency)}{t.rate ? ` × ${Number(t.rate)}` : ''}</p>}
                   </div>
-                </li>
+                </Link></li>
               )
             })}
           </ul>

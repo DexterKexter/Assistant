@@ -6,12 +6,16 @@ export type CpTx = {
 }
 export type Counterparty = { name: string; count: number; last: string; client: boolean; totals: [string, number][] }
 
+// Grouping key: the written name, or the linked client's; case and spacing do not matter.
+export const cpKey = (t: Pick<CpTx, 'counterparty' | 'client'>) =>
+  (t.counterparty || t.client?.name || '').trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')
+
 export function groupCounterparties(txs: CpTx[]): Counterparty[] {
   const by = new Map<string, Counterparty & { sums: Map<string, number> }>()
   for (const t of txs) {
     const name = (t.counterparty || t.client?.name || '').trim()
     if (!name) continue
-    const key = name.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')
+    const key = cpKey(t)
     const g = by.get(key) ?? { name, count: 0, last: '', client: false, totals: [], sums: new Map() }
     const cur = t.account?.currency ?? t.currency
     const v = Number(t.account_amount ?? t.amount) * (t.type === 'expense' ? -1 : 1)
