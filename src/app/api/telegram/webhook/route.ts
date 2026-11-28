@@ -34,7 +34,7 @@ const STAFF_GROUPS = [-1005608470219] // STI | FinOp
 const DIRECTOR = 72964163
 // \b is ASCII-only in JS, hence the Unicode lookahead for «бот».
 // In a group: "/ai …", "бот, …", "@sti_log_bot …" or (staff group only) a reply to the bot's own message.
-const CALL = /^\/(ai|ии)(@\w+)?(?![\p{L}\p{N}_])|(^|\s)(бот|@sti_log_bot)(?![\p{L}\p{N}_])[,:]?/iu
+const CALL = /^\/(ai|ии)(@\w+)?(?![\p{L}\p{N}_])|(^|\s)(бот|bot|@sti_log_bot)(?![\p{L}\p{N}_])[,:]?/iu
 
 // Runs after the 200: the model can think for a minute, and Telegram would resend the update meanwhile.
 async function answer(m: TgMessage, question: string, profile: { full_name: string | null; role: string; boss?: boolean }) {
