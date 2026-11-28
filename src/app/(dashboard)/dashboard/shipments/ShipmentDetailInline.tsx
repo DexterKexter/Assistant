@@ -698,7 +698,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
         return (
           <div className="flex flex-col md:flex-row gap-3 md:h-[calc(90vh-165px)]">
             {photos.length > 0 ? (
-              <div className="flex-[4] flex flex-col bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] overflow-hidden h-[340px] md:h-auto">
+              <div className="flex-[3] min-w-0 flex flex-col bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] overflow-hidden h-[340px] md:h-auto">
                 <div className="flex-1 relative overflow-hidden cursor-zoom-in bg-slate-50" onClick={() => setLightbox(true)}>
                   <img src={curPhoto!} alt="" className="w-full h-full object-contain" />
                 </div>
@@ -749,7 +749,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                 </div>
               </div>
             ) : (
-              <div className="flex-[4] flex flex-col items-center justify-center bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] gap-3 py-10 md:py-0">
+              <div className="flex-[3] min-w-0 flex flex-col items-center justify-center bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] gap-3 py-10 md:py-0">
                 <Image className="w-8 h-8 text-slate-200" strokeWidth={1.5} />
                 <p className="text-[13px] text-slate-400">Нет фотографий</p>
                 {canUploadDocs && (
@@ -777,7 +777,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                 )}
               </div>
             )}
-            <div className="flex-1 flex flex-col bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-3 overflow-y-auto">
+            <div className="flex-[2] min-w-0 flex flex-col bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-3 overflow-y-auto">
               <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Файлы</p>
               {shipment.contract_pdf && (
                 <div className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2">
