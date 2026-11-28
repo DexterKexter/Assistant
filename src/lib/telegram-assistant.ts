@@ -12,7 +12,10 @@ import { openrouter } from '@/lib/agent-tools'
 const MODEL = 'anthropic/claude-sonnet-5.5'
 
 export type Turn = { role: 'user' | 'assistant'; content: string }
-export type FileOut = { name: string; bytes: Uint8Array }
+export type FileOut = { name: string; bytes: Uint8Array } | { name: string; url: string }
+
+// Files the bot may forward: our storage bucket and the old Google Storage contract links. Nothing else from the model.
+const SENDABLE = /^https:\/\/(xkrxmtjxicdiyawldeyp\.supabase\.co\/storage\/v1\/object\/public\/|storage\.googleapis\.com\/)/
 
 const SCHEMA_SQL =
   "select table_name, string_agg(column_name || ' ' || data_type, ', ' order by ordinal_position) cols from information_schema.columns " +
@@ -75,7 +78,7 @@ function csv(rows: Record<string, unknown>[]) {
   return '﻿' + [cols, ...rows.map(r => cols.map(c => r[c]))].map(line => line.map(cell).join(';')).join('\r\n')
 }
 
-export async function ask(db: SupabaseClient, asker: { full_name: string | null; role: string }, turns: Turn[]) {
+export async function ask(db: SupabaseClient, asker: { full_name: string | null; role: string; boss?: boolean }, turns: Turn[]) {
   const [cols, dict] = await Promise.all([run(db, SCHEMA_SQL), run(db, DICT_SQL)])
   const schema = (cols as { table_name: string; cols: string }[]).map(r => `${r.table_name}(${r.cols})`).join('\n')
   const d = (dict[0] ?? {}) as Record<string, string | null>
@@ -84,6 +87,7 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
   const system = [
     `Ты ассистент логистической компании STI Logistics (контейнерные перевозки из Дубая и Китая в Казахстан и Россию). Сегодня ${today}, часовой пояс Asia/Almaty.`,
     `Спрашивает ${asker.full_name ?? 'сотрудник'}, роль ${asker.role}.`,
+    ...(asker.boss ? ['Это директор. Когда он поручает что-то сделать или отправить и ты это сделал — первая строка ответа «Окей, босс 👌».'] : []),
     'У тебя есть инструмент sql — доступ на чтение ко всей базе: перевозки (shipments), клиенты, перевозчики, отправители, получатели,',
     'заявки на груз, финансы (transactions, prices), задачи, документы, переписка. Данные бери только запросами, ничего не выдумывай.',
     'Агрегируй в SQL (count, sum, avg, group by), а не тащи сырые строки. Если запрос упал — исправь и повтори. Изменять данные нельзя.',
@@ -101,6 +105,10 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
     `• куда: shipments.destination_city: ${d.cities ?? '—'}`,
     '• клиент: shipments.client_id → clients.name; РФ или КЗ — clients.is_russia',
     'Если условие можно понять двояко, посчитай очевидное и одной строкой скажи, как понял.',
+    '',
+    'Готовые файлы (инвойс, договор, накладная, фото): documents (title, type, file_name, file_url, shipment_id) и поля shipments.contract_pdf, excel_files[], photos[].',
+    'По номеру заявки: cargo_requests.request_number → shipment_id. Инвойс ищи по слову invoice/инвойс в имени, названии, типе или ссылке.',
+    'Просят прислать файл — найди ссылку SQL-ом и вызови send_file; в тексте одной строкой, что отправил. Не нашёл — так и скажи, не выдумывай.',
     '',
     'Схема public:',
     schema,
@@ -123,6 +131,15 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
           } catch (e) {
             return `Ошибка: ${(e as Error).message}`
           }
+        },
+      }),
+      send_file: tool({
+        description: 'Отправить в чат готовый файл из базы по ссылке (documents.file_url, shipments.contract_pdf/excel_files/photos). Придёт отдельным сообщением под ответом.',
+        inputSchema: z.object({ url: z.string().describe('ссылка ровно как в базе'), name: z.string().describe('короткое имя, например «Инвойс 0022»') }),
+        execute: async ({ url, name }) => {
+          if (!SENDABLE.test(url)) return 'Эту ссылку отправить нельзя — только файлы из хранилища компании.'
+          files.push({ name, url })
+          return 'Файл будет отправлен под ответом.'
         },
       }),
       file: tool({

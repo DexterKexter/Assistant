@@ -37,7 +37,7 @@ const DIRECTOR = 72964163
 const CALL = /^\/(ai|ии)(@\w+)?(?![\p{L}\p{N}_])|(^|\s)(бот|@sti_log_bot)(?![\p{L}\p{N}_])[,:]?/iu
 
 // Runs after the 200: the model can think for a minute, and Telegram would resend the update meanwhile.
-async function answer(m: TgMessage, question: string, profile: { full_name: string | null; role: string }) {
+async function answer(m: TgMessage, question: string, profile: { full_name: string | null; role: string; boss?: boolean }) {
   const db = createServiceClient()
   const chat = m.chat.id
   // In a group the answer hangs off the question, so it's clear whose it is.
@@ -61,7 +61,8 @@ async function answer(m: TgMessage, question: string, profile: { full_name: stri
       { chat_id: chat, role: 'user', content: question },
       { chat_id: chat, role: 'assistant', content: res.answer },
     ])
-    for (const f of res.files) await tgSendFile(chat, f.name, f.bytes)
+    // Telegram downloads a file by URL itself.
+    for (const f of res.files) await ('url' in f ? tg('sendDocument', { chat_id: chat, document: f.url, caption: f.name }) : tgSendFile(chat, f.name, f.bytes))
   } catch (e) {
     console.error('telegram assistant', e)
     await say('⚠️ Ассистент сейчас не ответил. Попробуйте ещё раз.')
@@ -80,7 +81,7 @@ async function assistant(m: TgMessage, question: string) {
     await db.from('telegram_assistant_turns').delete().eq('chat_id', m.chat.id)
     return tgSend(m.chat.id, '🆕 Начали разговор заново — прошлые вопросы забыл.')
   }
-  after(() => answer(m, question, profile))
+  after(() => answer(m, question, { ...profile, boss: m.from!.id === DIRECTOR }))
 }
 
 // `/start <token>` from the dashboard's "link Telegram" button.
