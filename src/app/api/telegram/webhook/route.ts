@@ -3,11 +3,11 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { isProvided, provided, providedButton } from '@/lib/telegram-carrier'
+import { isProvided, provided, providedButton, waybillButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
-type TgFile = { file_id: string }
+type TgFile = { file_id: string; mime_type?: string }
 type TgMessage = {
   message_id: number
   date: number
@@ -115,6 +115,11 @@ export async function POST(req: Request) {
     await providedButton({ ...cb, data: cb.data, message: cb.message })
     return Response.json({ ok: true })
   }
+  // … and under a port waybill card.
+  if (cb?.message && cb.data?.startsWith('wb:')) {
+    await waybillButton({ ...cb, data: cb.data, message: cb.message })
+    return Response.json({ ok: true })
+  }
   if (cb?.message) {
     const at = { chat_id: cb.message.chat.id, message_id: cb.message.message_id }
     const buttons = (...row: [string, string][]) => ({ inline_keyboard: [row.map(([text, callback_data]) => ({ text, callback_data }))] })
@@ -160,9 +165,11 @@ export async function POST(req: Request) {
   // or a photo replying to that command. Photo reading takes a while, so after the 200.
   if (m.chat.type !== 'private' && !STAFF_GROUPS.includes(m.chat.id)) {
     const own = m.text ?? m.caption ?? ''
-    const cmd = isProvided(own, !!m.photo) ? own : m.photo ? (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') : ''
-    if (isProvided(cmd, !!m.photo)) {
-      after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, m.photo?.at(-1)?.file_id))
+    // A photo, or a PDF/image sent as a file (port waybills often come as PDF).
+    const file = m.photo?.at(-1) ?? (m.document?.mime_type?.match(/^(image\/|application\/pdf)/) ? m.document : undefined)
+    const cmd = isProvided(own, !!file) ? own : file ? (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') : ''
+    if (isProvided(cmd, !!file)) {
+      after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, file))
       return Response.json({ ok: true })
     }
   }

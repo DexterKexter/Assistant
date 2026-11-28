@@ -1,19 +1,24 @@
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { openrouter } from '@/lib/agent-tools'
 import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
 
-// Carrier group command: "request 0022 container provided [MSKU1234567]".
-// The number comes typed, or on a photo (caption = the command, or the photo replies to the command).
-// Nothing is saved until the same person presses "Yes, confirm".
+// Carrier group, two steps per request, each confirmed by the same person before anything is saved:
+// 1. "#0022 container provided [MSKU1234567]" (number typed or on a photo) → request gets the container,
+//    a shipment is created from the request (pipeline: «Загрузка»).
+// 2. Port waybill / weighbridge ticket (photo or PDF) captioned "#0022" → container, net weight, seal and
+//    ticket number are read off it, the file goes to the shipment, export_date = today (pipeline: «Экспорт»).
 
-// Reading one number off a photo: the small model is enough; the check digit and the confirm button catch misreads.
+// Reading a few fields off a photo: the small model is enough; the check digit and the confirm button catch misreads.
 const MODEL = 'anthropic/claude-haiku-5.5'
 // "request 0022" or "#0022" anywhere, or the bare number at the very start ("0022 MSKU1234567"),
 // so digits of a container number are never taken for the request number.
 const REQUEST = /(?:request\s*#?\s*|#\s*|^\s*)(\d{1,6})(?!\d)/i
 const CONTAINER = /\b([A-Z]{4})\s?(\d{6})\s?(\d)\b/
+
+export type TgFile = { file_id: string; mime_type?: string }
 
 export function parseProvided(text: string) {
   const m = text.match(REQUEST)
@@ -22,11 +27,11 @@ export function parseProvided(text: string) {
   return { number: Number(m[1]), container: c ? c[1] + c[2] + c[3] : null, said: /provided/i.test(text) }
 }
 
-// "provided" is optional: a request number plus a container number or a photo is enough.
+// "provided" is optional: a request number plus a container number or a file is enough.
 // A bare "request 0022 …" question without either is ordinary chat, not a command.
-export const isProvided = (text: string, photo: boolean) => {
+export const isProvided = (text: string, file: boolean) => {
   const p = parseProvided(text)
-  return !!p && (!!p.container || p.said || photo)
+  return !!p && (!!p.container || p.said || file)
 }
 
 // ISO 6346 check digit: catches a misread letter or digit on a photo.
@@ -41,54 +46,103 @@ export function containerValid(c: string) {
   return (sum % 11) % 10 === Number(c[10])
 }
 
-async function readPhoto(fileId: string): Promise<string | null> {
-  const file = await (await tg('getFile', { file_id: fileId })).json()
-  if (!file.result?.file_path) return null
-  const image = new Uint8Array(await (await fetch(`https://api.telegram.org/file/bot${process.env.TELEGRAM_BOT_TOKEN}/${file.result.file_path}`)).arrayBuffer())
-  const { output } = await generateText({
-    model: openrouter.chat(MODEL),
-    output: Output.object({ schema: z.object({ container: z.string().nullable().describe('4 letters + 7 digits, e.g. MSKU1234567; null if not readable') }) }),
-    messages: [{ role: 'user', content: [
-      { type: 'image', image },
-      { type: 'text', text: 'Read the shipping container number (ISO 6346: owner code 4 letters, 6 digits, check digit) on this photo. Do not guess.' },
-    ] }],
-  })
-  return output.container ? parseProvided(`request 0 ${output.container}`)?.container ?? null : null
+const normContainer = (c: string | null | undefined) => (c ? parseProvided(`#0 ${c}`)?.container ?? null : null)
+
+async function download(file: TgFile) {
+  const info = await (await tg('getFile', { file_id: file.file_id })).json()
+  if (!info.result?.file_path) throw new Error('getFile failed')
+  const path: string = info.result.file_path
+  const bytes = new Uint8Array(await (await fetch(`https://api.telegram.org/file/bot${process.env.TELEGRAM_BOT_TOKEN}/${path}`)).arrayBuffer())
+  const mime = file.mime_type ?? (path.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
+  return { bytes, mime, ext: path.split('.').pop() ?? 'jpg' }
 }
 
-const pad = (n: number) => n.toString().padStart(4, '0')
+async function read<T extends z.ZodType>(file: TgFile, schema: T, prompt: string): Promise<z.infer<T>> {
+  const { bytes, mime } = await download(file)
+  const { output } = await generateText({
+    model: openrouter.chat(MODEL),
+    output: Output.object({ schema }),
+    messages: [{ role: 'user', content: [
+      mime === 'application/pdf' ? { type: 'file', data: bytes, mediaType: mime } : { type: 'image', image: bytes },
+      { type: 'text', text: prompt },
+    ] }],
+  })
+  return output as z.infer<T>
+}
 
-export async function provided(chatId: number, messageId: number, fromId: number, text: string, photoId?: string) {
+const CONTAINER_FIELD = z.string().nullable().describe('container number, 4 letters + 7 digits, e.g. MSKU1234567; null if not readable')
+const TICKET = z.object({
+  container: CONTAINER_FIELD,
+  netWeightKg: z.number().nullable().describe('NET weight in kg (gross minus tare), not the 1st/2nd weighing'),
+  seal: z.string().nullable().describe('seal number (on the document or on a seal in the photo)'),
+  ticket: z.string().nullable().describe('ticket / waybill / document number'),
+})
+
+const pad = (n: number) => n.toString().padStart(4, '0')
+const kg = (n: number) => `${n.toLocaleString('ru-RU')} kg`
+
+type Request = {
+  id: string; request_number: number; shipment_id: string | null; carrier_provided_at: string | null; container_number: string | null
+  client_id: string | null; container_size: number; container_type: string | null; origin: string | null; destination: string | null
+  carrier_id: string | null; sender_id: string | null; sender_name: string | null; loading_date: string | null; weight_kg: number | null
+  created_by: string | null; sender: { name: string } | null
+}
+
+// The request's shipment, created on first need. An open shipment with the same container is reused instead of duplicated.
+async function ensureShipment(db: SupabaseClient, r: Request, container: string) {
+  if (r.shipment_id) return r.shipment_id
+  const { data: open } = await db.from('shipments').select('id').eq('container_number', container)
+    .is('delivery_date', null).eq('is_completed', false).limit(1).maybeSingle()
+  let id = open?.id as string | undefined
+  if (!id) {
+    const { data, error } = await db.from('shipments').insert({
+      client_id: r.client_id, container_number: container, container_size: r.container_size, container_type: r.container_type,
+      origin: r.origin, destination_city: r.destination, carrier_id: r.carrier_id, sender_id: r.sender_id,
+      sender_name: r.sender_name ?? r.sender?.name ?? null, loading_date: r.loading_date, manager_id: r.created_by,
+      weight_tons: r.weight_kg ? Number(r.weight_kg) / 1000 : null,
+      notes: `Из заявки #${pad(r.request_number)}`,
+    }).select('id').single()
+    if (error || !data) throw new Error(`shipment insert: ${error?.message}`)
+    id = data.id as string
+  }
+  await db.from('cargo_requests').update({ shipment_id: id }).eq('id', r.id)
+  return id
+}
+
+export async function provided(chatId: number, messageId: number, fromId: number, text: string, file?: TgFile) {
   const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
   const cmd = parseProvided(text)!
   const db = createServiceClient()
   // Only requests the bot posted to this group: a carrier can't touch another carrier's request.
-  const { data: request } = await db.from('cargo_requests').select('id')
+  const { data: request } = await db.from('cargo_requests').select('id, carrier_provided_at, container_number')
     .eq('request_number', cmd.number).eq('carrier_chat_id', chatId).maybeSingle()
   if (!request) return say(`Request #${pad(cmd.number)} not found in this group.`)
+  // Container already provided: a file now is the port waybill.
+  if (request.carrier_provided_at && file) return waybill(chatId, messageId, fromId, cmd.number, request.container_number, file)
 
   let container = cmd.container
   // Photo first, "provided #0022" after: take this person's photo from the last 15 minutes (the group archive).
-  if (!container && !photoId) {
+  if (!container && !file) {
     const { data: recent } = await db.from('telegram_messages').select('file_id')
       .eq('chat_id', chatId).eq('from_id', fromId).not('file_id', 'is', null)
       .gte('sent_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).order('sent_at', { ascending: false }).limit(1).maybeSingle()
-    photoId = recent?.file_id ?? undefined
+    if (recent?.file_id) file = { file_id: recent.file_id }
   }
-  if (!container && photoId) {
+  if (!container && file) {
     await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
     try {
-      container = await readPhoto(photoId)
+      container = normContainer((await read(file, z.object({ container: CONTAINER_FIELD }),
+        'Read the shipping container number (ISO 6346: owner code 4 letters, 6 digits, check digit) on this photo. Do not guess.')).container)
     } catch (e) {
       console.error('container photo', e)
     }
-    if (!container) return say(`Couldn't read the container number on the photo. Please type it: ${pad(cmd.number)} MSKU1234567`)
+    if (!container) return say(`Couldn't read the container number on the photo. Please type it: #${pad(cmd.number)} MSKU1234567`)
   }
-  if (!container) return say(`📷 Send a photo of the container number as a reply to your message, or type it: ${pad(cmd.number)} MSKU1234567`)
+  if (!container) return say(`📷 Send a photo of the container number as a reply to your message, or type it: #${pad(cmd.number)} MSKU1234567`)
 
   return say([
     `📦 Request #${pad(cmd.number)} — container provided`,
-    `🔢 Container: ${container}${photoId ? ' (read from photo)' : ''}`,
+    `🔢 Container: ${container}${file ? ' (read from photo)' : ''}`,
     ...(containerValid(container) ? [] : ['⚠️ Check digit does not match — please verify the number.']),
     '',
     'Confirm?',
@@ -98,21 +152,101 @@ export async function provided(chatId: number, messageId: number, fromId: number
   ]] } })
 }
 
-export async function providedButton(cb: { id: string; data: string; from: { id: number; first_name?: string; last_name?: string }; message: { message_id: number; chat: { id: number }; text?: string } }) {
+async function waybill(chatId: number, messageId: number, fromId: number, number: number, provided: string | null, file: TgFile) {
+  const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
+  await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
+  let t: z.infer<typeof TICKET>
+  try {
+    t = await read(file, TICKET, 'This is a port waybill or weighbridge ticket for a shipping container. Read the fields. Do not guess: null if not on the document.')
+  } catch (e) {
+    console.error('waybill read', e)
+    return say('⚠️ Could not read the document. Please send it again (photo or PDF).')
+  }
+  const container = normContainer(t.container) ?? provided
+  if (!container) return say(`Couldn't read the container number. Please resend with caption: #${pad(number)} MSKU1234567`)
+  const { data: draft } = await createServiceClient().from('telegram_carrier_drafts')
+    .insert({ from_id: fromId, data: { number, container, netWeightKg: t.netWeightKg, seal: t.seal, ticket: t.ticket, file } }).select('id').single()
+  if (!draft) return say('⚠️ Could not save the draft. Please try again.')
+  return say([
+    `📄 Request #${pad(number)} — loaded, at port`,
+    `🔢 Container: ${container}`,
+    ...(provided && provided !== container ? [`⚠️ Differs from the provided container ${provided}`] : []),
+    ...(containerValid(container) ? [] : ['⚠️ Check digit does not match — please verify the number.']),
+    `⚖️ Net weight: ${t.netWeightKg ? kg(t.netWeightKg) : '— (not found)'}`,
+    ...(t.seal ? [`🔒 Seal: ${t.seal}`] : []),
+    ...(t.ticket ? [`🧾 Ticket: ${t.ticket}`] : []),
+    '',
+    'Confirm?',
+  ].join('\n'), { reply_markup: { inline_keyboard: [[
+    { text: '✅ Yes, confirm', callback_data: `wb:ok:${draft.id}` },
+    { text: '✖ Cancel', callback_data: `wb:no:${draft.id}` },
+  ]] } })
+}
+
+type Cb = { id: string; data: string; from: { id: number; first_name?: string; last_name?: string }; message: { message_id: number; chat: { id: number }; text?: string } }
+
+// Drop the buttons and stamp the outcome so a card can't be pressed twice.
+const stamp = (cb: Cb, footer: string) =>
+  tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `${(cb.message.text ?? '').replace(/\n\nConfirm\?$/, '')}\n\n${footer}` })
+
+const REQUEST_COLS = 'id, request_number, shipment_id, carrier_provided_at, container_number, client_id, container_size, container_type, origin, destination, carrier_id, sender_id, sender_name, loading_date, weight_kg, created_by, sender:senders(name)'
+
+export async function providedButton(cb: Cb) {
   const [, action, author, number, container] = cb.data.split(':')
   const notice = (text: string) => tg('answerCallbackQuery', { callback_query_id: cb.id, text })
   if (Number(author) !== cb.from.id) return notice('Only the person who sent the command can confirm')
+  if (action !== 'ok') return Promise.all([stamp(cb, '✖ Cancelled'), notice('Cancelled')])
   const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
-  const at = { chat_id: cb.message.chat.id, message_id: cb.message.message_id }
-  let footer = '✖ Cancelled'
-  if (action === 'ok') {
-    const { data } = await createServiceClient().from('cargo_requests')
-      .update({ container_number: container, carrier_provided_at: new Date().toISOString(), carrier_provided_by: by })
-      .eq('request_number', Number(number)).eq('carrier_chat_id', at.chat_id).select('id')
-    if (!data?.length) return notice('Request not found')
-    footer = `✅ Confirmed by ${by}`
+  const db = createServiceClient()
+  const { data } = await db.from('cargo_requests')
+    .update({ container_number: container, carrier_provided_at: new Date().toISOString(), carrier_provided_by: by })
+    .eq('request_number', Number(number)).eq('carrier_chat_id', cb.message.chat.id).select(REQUEST_COLS).maybeSingle()
+  if (!data) return notice('Request not found')
+  try {
+    await ensureShipment(db, data as unknown as Request, container)
+  } catch (e) {
+    console.error('provided shipment', e)
   }
-  // Drop the buttons and stamp the outcome so the card can't be pressed twice.
-  await tg('editMessageText', { ...at, text: `${(cb.message.text ?? '').replace(/\n\nConfirm\?$/, '')}\n\n${footer}` })
-  return notice(action === 'ok' ? 'Saved, thank you!' : 'Cancelled')
+  return Promise.all([stamp(cb, `✅ Confirmed by ${by}`), notice('Saved, thank you!')])
+}
+
+export async function waybillButton(cb: Cb) {
+  const [, action, draftId] = cb.data.split(':')
+  const notice = (text: string) => tg('answerCallbackQuery', { callback_query_id: cb.id, text })
+  const db = createServiceClient()
+  // Taking the draft deletes it: a second press finds nothing.
+  const { data: draft } = await db.from('telegram_carrier_drafts').select('from_id, data').eq('id', draftId).maybeSingle()
+  if (!draft) return notice('Already handled')
+  if (Number(draft.from_id) !== cb.from.id) return notice('Only the person who sent the document can confirm')
+  await db.from('telegram_carrier_drafts').delete().eq('id', draftId)
+  if (action !== 'ok') return Promise.all([stamp(cb, '✖ Cancelled'), notice('Cancelled')])
+
+  const d = draft.data as { number: number; container: string; netWeightKg: number | null; seal: string | null; ticket: string | null; file: TgFile }
+  const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
+  try {
+    const { data: request } = await db.from('cargo_requests').select(REQUEST_COLS)
+      .eq('request_number', d.number).eq('carrier_chat_id', cb.message.chat.id).single()
+    const r = request as unknown as Request
+    const shipmentId = await ensureShipment(db, r, d.container)
+    const { bytes, mime, ext } = await download(d.file)
+    const path = `${shipmentId}/${mime === 'application/pdf' ? 'files' : 'photos'}/${Date.now()}_waybill_${d.number}.${ext}`
+    const up = await db.storage.from('shipment-docs').upload(path, bytes, { contentType: mime })
+    if (up.error) throw up.error
+    const url = db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
+    const { data: s } = await db.from('shipments').select('photos, excel_files, notes').eq('id', shipmentId).single()
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date())
+    const line = [`Накладная из порта (${by}, ${today.split('-').reverse().join('.')})`, d.ticket && `№${d.ticket}`, d.netWeightKg && `нетто ${kg(d.netWeightKg)}`, d.seal && `пломба ${d.seal}`].filter(Boolean).join(', ')
+    const { error } = await db.from('shipments').update({
+      container_number: d.container, export_date: today,
+      ...(d.netWeightKg ? { weight_tons: d.netWeightKg / 1000 } : {}),
+      ...(mime === 'application/pdf' ? { excel_files: [...(s?.excel_files ?? []), url] } : { photos: [...(s?.photos ?? []), url] }),
+      notes: [s?.notes, line].filter(Boolean).join('\n'),
+    }).eq('id', shipmentId)
+    if (error) throw error
+    await db.from('cargo_requests').update({ container_number: d.container }).eq('id', r.id)
+  } catch (e) {
+    console.error('waybill save', e)
+    return Promise.all([stamp(cb, '⚠️ Not saved — please send the document again'), notice('Error, not saved')])
+  }
+  return Promise.all([stamp(cb, `✅ Confirmed by ${by}`), notice('Saved, thank you!')])
 }
