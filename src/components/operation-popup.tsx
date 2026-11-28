@@ -8,6 +8,8 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { CURRENCIES, money } from '@/lib/accounts'
 import { bookedAmount } from '@/lib/income'
 import { TRANSACTION_CATEGORIES } from '@/types/database'
+import { SearchableSelect } from '@/components/searchable-select'
+import { FilterTabs } from '@/components/filter-bar'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Op = {
@@ -15,6 +17,12 @@ type Op = {
   counterparty: string | null; category: string | null; description: string | null; date: string; created_at: string; source: string | null
   client: { id: string; name: string } | null; account: { name: string; currency: string } | null
   shipment: { id: string; container_number: string | null } | null; author: { full_name: string | null } | null
+}
+
+// Edits and deletes go through the server so the FinOp group gets told; returns an error text or null.
+async function opRequest(body: object): Promise<string | null> {
+  const res = await fetch('/api/finance/operation', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  return res.ok ? null : ((await res.json().catch(() => null))?.error ?? 'ошибка сервера')
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -44,8 +52,8 @@ export function OperationModal({ id, onClose, onChanged }: { id: string; onClose
   const remove = async () => {
     if (!op || !confirm('Удалить операцию? Остаток счёта пересчитается. Это нельзя отменить.')) return
     setDeleting(true)
-    const { error } = await createClient().from('transactions').delete().eq('id', op.id)
-    if (error) { setDeleting(false); alert('Не удалось удалить: ' + error.message); return }
+    const error = await opRequest({ action: 'delete', id: op.id })
+    if (error) { setDeleting(false); alert('Не удалось удалить: ' + error); return }
     onChanged()
     onClose()
   }
@@ -141,7 +149,8 @@ export function OperationPopup(props: { id: string; onClose: () => void; onChang
 }
 
 const labelCls = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
-const inputCls = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] text-slate-900 outline-none focus:border-slate-400'
+// Same field style as the new request window.
+const inputCls = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 
 // Edit form inside the same popup. Account amount follows the same rule as the bot (bookedAmount).
 function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void; onSaved: () => void }) {
@@ -160,6 +169,7 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
     if ((k === 'amount' || k === 'rate') && Number(y.amount) > 0 && Number(y.rate) > 0) y.account_amount = String(Math.round(Number(y.amount) * Number(y.rate) * 100) / 100)
     return y
   })
+  const pick = (k: keyof typeof f) => (value: string) => set(k)({ target: { value } })
 
   useEffect(() => {
     const db = createClient()
@@ -178,12 +188,12 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
     const r = bookedAmount(Number(f.amount), f.currency, account.currency, f.rate ? Number(f.rate) : null, converted && f.account_amount ? Number(f.account_amount) : null)
     if ('error' in r) return setError(r.error)
     setSaving(true)
-    const { error } = await createClient().from('transactions').update({
+    const error = await opRequest({ action: 'update', id: op.id, changes: {
       type: f.type, date: f.date, counterparty: f.counterparty.trim() || null, client_id: f.client_id || null, account_id: f.account_id,
       amount: Number(f.amount), currency: f.currency, rate: r.rate, account_amount: r.accountAmount, category: f.category || null, description: f.description || null,
-    }).eq('id', op.id)
+    } })
     setSaving(false)
-    if (error) return setError('Не удалось сохранить: ' + error.message)
+    if (error) return setError('Не удалось сохранить: ' + error)
     onSaved()
   }
 
@@ -194,32 +204,23 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
         <button type="button" onClick={onCancel} aria-label="Отмена" className="flex h-8 w-8 items-center justify-center rounded-full bg-white/50 active:bg-white/80"><X className="h-4 w-4 text-slate-500" /></button>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
-          {[['income', 'Приход'], ['expense', 'Расход']].map(([k, l]) => (
-            <button key={k} type="button" onClick={() => setF(x => ({ ...x, type: k }))} aria-pressed={f.type === k}
-              className={cn('h-9 rounded-lg text-[13px] font-medium', f.type === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500')}>{l}</button>
-          ))}
+        <div className="flex">{/* flex: the segmented control keeps its own width instead of stretching */}
+          <FilterTabs label="Тип операции" value={f.type} onChange={pick('type')} options={[{ key: 'income', label: 'Приход' }, { key: 'expense', label: 'Расход' }]} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label className="block"><span className={labelCls}>Контрагент</span><input className={inputCls} value={f.counterparty} onChange={set('counterparty')} /></label>
-          <label className="block"><span className={labelCls}>Клиент в базе</span>
-            <select className={inputCls} value={f.client_id} onChange={set('client_id')}>
-              <option value="">— не привязан —</option>
-              {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
+          <div><span className={labelCls}>Клиент в базе</span>
+            <SearchableSelect placeholder="Не привязан" options={clients.map(c => ({ value: c.id, label: c.name }))} value={f.client_id} onChange={pick('client_id')} />
+          </div>
         </div>
-        <label className="block"><span className={labelCls}>Счёт *</span>
-          <select className={inputCls} value={f.account_id} onChange={set('account_id')} required>
-            <option value="">Выберите счёт</option>
-            {accounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
-          </select>
-        </label>
+        <div><span className={labelCls}>Счёт *</span>
+          <SearchableSelect placeholder="Выберите счёт" options={accounts.map(a => ({ value: a.id, label: `${a.name} · ${a.currency}` }))} value={f.account_id} onChange={pick('account_id')} />
+        </div>
         <div className="grid grid-cols-[1fr_110px] gap-3">
           <label className="block"><span className={labelCls}>Сумма *</span><input className={inputCls} type="number" step="any" min="0" required value={f.amount} onChange={set('amount')} /></label>
-          <label className="block"><span className={labelCls}>Валюта</span>
-            <select className={inputCls} value={f.currency} onChange={set('currency')}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select>
-          </label>
+          <div><span className={labelCls}>Валюта</span>
+            <SearchableSelect options={CURRENCIES.map(c => ({ value: c, label: c }))} value={f.currency} onChange={pick('currency')} />
+          </div>
         </div>
         {converted && (
           <div className="grid grid-cols-2 gap-3">
@@ -230,12 +231,9 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
         )}
         <div className="grid grid-cols-2 gap-3">
           <label className="block"><span className={labelCls}>Дата</span><input className={inputCls} type="date" required value={f.date} onChange={set('date')} /></label>
-          <label className="block"><span className={labelCls}>Категория</span>
-            <select className={inputCls} value={f.category} onChange={set('category')}>
-              <option value="">—</option>
-              {[...new Set([...TRANSACTION_CATEGORIES, ...(f.category ? [f.category] : [])])].map(c => <option key={c}>{c}</option>)}
-            </select>
-          </label>
+          <div><span className={labelCls}>Категория</span>
+            <SearchableSelect options={[...new Set([...TRANSACTION_CATEGORIES, ...(f.category ? [f.category] : [])])].map(c => ({ value: c, label: c }))} value={f.category} onChange={pick('category')} />
+          </div>
         </div>
         <label className="block"><span className={labelCls}>Описание</span>
           <textarea className={cn(inputCls, 'h-20 py-2')} value={f.description} onChange={set('description')} />

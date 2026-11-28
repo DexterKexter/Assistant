@@ -1,4 +1,5 @@
 import { after } from 'next/server'
+import { FINOP_CHAT } from '@/lib/finance-notify' // STI | FinOp
 import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
@@ -28,7 +29,7 @@ const TALK_MS = 2 * 60 * 60 * 1000
 const NEW_TALK = /^(\/new|новый разговор|забудь)/i
 
 // Staff groups (/income works there). Telegram changes the id when a group becomes a supergroup.
-const STAFF_GROUPS = [-1005608470219] // STI | FinOp
+const STAFF_GROUPS = [FINOP_CHAT]
 // In groups the assistant answers only the director — in any group, carrier groups included (his call:
 // carriers then see the answer). ponytail: hardcoded Telegram id (Нуржан); a profile flag if it's ever more than one person.
 const DIRECTOR = 72964163
