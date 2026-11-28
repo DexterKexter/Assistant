@@ -663,8 +663,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       {/* === DOCUMENTS TAB === */}
       {/* Loading paperwork: seal, weighbridge ticket and gross weight — what the documents are checked against. */}
       {tab === 'documents' && !isCreateMode && (
-        <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
-          <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Пломба и взвешивание</p>
+        <div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {([
               { field: 'seal_number', label: 'Пломба', Icon: Lock, value: shipment.seal_number, type: 'text' as const },
@@ -672,17 +671,17 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               { field: 'gross_kg', label: 'Брутто', Icon: Weight, value: shipment.gross_kg ? `${Number(shipment.gross_kg).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
             ]).map(({ field, label, Icon, value, type }) => (editing || inlineField === field) ? (
               // Editing: the usual field input inside the same tile.
-              <div key={field} className="rounded-2xl bg-slate-100 p-3"><EditField icon={<Icon className="w-3.5 h-3.5" />} label={label} field={field} type={type} /></div>
+              <div key={field} className="rounded-2xl bg-white p-2.5 ring-1 ring-slate-900/[0.04]"><EditField icon={<Icon className="w-3.5 h-3.5" />} label={label} field={field} type={type} /></div>
             ) : (
               // StatCard look: white icon square, value over label; empty tiles invite to fill.
               <button key={field} type="button" disabled={!canEdit} onClick={() => startInlineEdit(field)}
-                className="flex min-w-0 items-center gap-3 rounded-2xl bg-slate-100 p-4 text-left transition-colors enabled:hover:bg-slate-200/70">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><Icon className="h-[18px] w-[18px]" /></div>
+                className="flex min-w-0 items-center gap-3 rounded-2xl bg-white px-3 py-2.5 text-left ring-1 ring-slate-900/[0.04] transition-colors enabled:hover:bg-slate-50">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Icon className="h-4 w-4" /></div>
                 <div className="min-w-0">
                   {value
-                    ? <p className="truncate font-mono text-[18px] font-bold leading-tight tracking-tight text-slate-900">{value}</p>
-                    : <p className="text-[14px] font-medium leading-tight text-indigo-500">{canEdit ? '+ добавить' : '—'}</p>}
-                  <p className="mt-0.5 truncate text-[12px] text-slate-500">{label}</p>
+                    ? <p className="truncate font-mono text-[15px] font-bold leading-tight text-slate-900">{value}</p>
+                    : <p className="text-[13px] font-medium leading-tight text-indigo-500">{canEdit ? '+ добавить' : '—'}</p>}
+                  <p className="truncate text-[11px] text-slate-500">{label}</p>
                 </div>
               </button>
             ))}
@@ -695,9 +694,9 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
         const excelFiles = shipment.excel_files || []
         const hasFiles = shipment.contract_pdf || excelFiles.length
         const curPhoto = photos[photoIdx] || null
-        // Height: the tab fits one screen with the seal tiles above and the comment box below (380px = header, tabs, tiles, comments).
+        // Height: the tab fits one screen with the seal tiles above and the comment box below (300px = header, tabs, tiles, comments).
         return (
-          <div className="flex flex-col md:flex-row gap-3 md:h-[calc(90vh-380px)] md:min-h-[260px]">
+          <div className="flex flex-col md:flex-row gap-3 md:h-[calc(90vh-300px)] md:min-h-[260px]">
             {photos.length > 0 ? (
               <div className="flex-[3] min-w-0 flex flex-col bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] overflow-hidden h-[340px] md:h-auto">
                 <div className="flex-1 relative overflow-hidden cursor-zoom-in bg-slate-50" onClick={() => setLightbox(true)}>
@@ -779,7 +778,6 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               </div>
             )}
             <div className="flex-[2] min-w-0 flex flex-col bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-3 overflow-y-auto">
-              <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Файлы</p>
               {shipment.contract_pdf && (
                 <div className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2">
                   <button onClick={() => setPreviewPdf({ url: shipment.contract_pdf!, name: 'Договор' })} className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
