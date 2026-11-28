@@ -695,8 +695,9 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
         const excelFiles = shipment.excel_files || []
         const hasFiles = shipment.contract_pdf || excelFiles.length
         const curPhoto = photos[photoIdx] || null
+        // Height: the tab fits one screen with the seal tiles above and the comment box below (380px = header, tabs, tiles, comments).
         return (
-          <div className="flex flex-col md:flex-row gap-3 md:h-[calc(90vh-165px)]">
+          <div className="flex flex-col md:flex-row gap-3 md:h-[calc(90vh-380px)] md:min-h-[260px]">
             {photos.length > 0 ? (
               <div className="flex-[3] min-w-0 flex flex-col bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] overflow-hidden h-[340px] md:h-auto">
                 <div className="flex-1 relative overflow-hidden cursor-zoom-in bg-slate-50" onClick={() => setLightbox(true)}>
