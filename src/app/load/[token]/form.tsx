@@ -78,7 +78,7 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
         </div>
 
         <div className="space-y-4 rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.04]">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-4 sm:grid-cols-2 sm:gap-3">
             <Field icon={<Lock className="h-3.5 w-3.5" />} ru="Пломба" en="Seal No."><input className={inputCls} value={f.seal_number} onChange={set('seal_number')} /></Field>
             <Field icon={<Ticket className="h-3.5 w-3.5" />} ru="Тикет весов" en="Weighbridge"><input className={inputCls} value={f.weighbridge_ticket} onChange={set('weighbridge_ticket')} /></Field>
           </div>
