@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { createServiceClient } from '@/lib/crm'
 import { LoadingSheetForm } from './form'
+import type { PackingItem } from '@/lib/loading-sheet'
 
 export const metadata: Metadata = { title: 'Загрузочный лист — STI Logistics', robots: { index: false, follow: false } }
 
@@ -9,7 +10,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const { token } = await params
   const db = createServiceClient()
   const { data: link } = /^[0-9a-f]{32}$/.test(token)
-    ? await db.from('loading_links').select('shipment_id, expires_at, shipment:shipments(container_number, container_size, container_type, origin, destination_city, destination_station, seal_number, weighbridge_ticket, gross_kg, cargo_description)').eq('token', token).maybeSingle()
+    ? await db.from('loading_links').select('shipment_id, expires_at, shipment:shipments(container_number, container_size, container_type, origin, destination_city, destination_station, packing_list)').eq('token', token).maybeSingle()
     : { data: null }
   const shipment = link?.shipment as unknown as Shipment | null
   if (!link || !shipment || new Date(link.expires_at) < new Date()) {
@@ -28,5 +29,5 @@ export default async function Page({ params }: { params: Promise<{ token: string
 export type Shipment = {
   container_number: string | null; container_size: number | null; container_type: string | null
   origin: string | null; destination_city: string | null; destination_station: string | null
-  seal_number: string | null; weighbridge_ticket: string | null; gross_kg: number | null; cargo_description: string | null
+  packing_list: PackingItem[] | null
 }

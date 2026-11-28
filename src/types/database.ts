@@ -77,6 +77,7 @@ export interface Shipment {
   seal_number: string | null
   weighbridge_ticket: string | null
   gross_kg: number | null
+  packing_list: { name: string; qty: number; weight_kg: number | null }[] | null
   days_count: number | null
   additional_cost: number | null
   is_completed: boolean

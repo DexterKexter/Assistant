@@ -4,8 +4,8 @@ import { useState } from 'react'
 import { ClipboardList, Copy, ExternalLink, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
-// «Загрузочный лист»: makes (or reuses) a link to the public page /load/<token> where the sender fills seal, weight,
-// cargo and attaches photos/documents. Sending it in WhatsApp/Telegram comes later; for now it is copied by hand.
+// «Загрузочный лист»: makes (or reuses) a link to the public page /load/<token> where the client fills the packing list
+// (rows, or scanned from a photo) and attaches photos/documents. Sending it in WhatsApp/Telegram comes later; for now it is copied by hand.
 export function LoadingSheetButton({ shipmentId, className }: { shipmentId: string; className?: string }) {
   const [url, setUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -30,15 +30,15 @@ export function LoadingSheetButton({ shipmentId, className }: { shipmentId: stri
 
   return (
     <div className="relative shrink-0">
-      <button type="button" onClick={open} disabled={busy} title="Запросить загрузочный лист у отправителя" className={className}>
+      <button type="button" onClick={open} disabled={busy} title="Запросить загрузочный лист у клиента" className={className}>
         <ClipboardList className="w-3 h-3" /><span className="hidden sm:inline">{busy ? 'Создаём…' : 'Загрузочный лист'}</span>
       </button>
       {url && (
         <>
           <div className="fixed inset-0 z-[1300]" onClick={() => setUrl(null)} />
           <div className="absolute right-0 top-full z-[1301] mt-2 w-[min(340px,calc(100vw-2rem))] rounded-2xl bg-white p-3 shadow-[0_12px_40px_-4px_rgba(15,23,42,0.25)] ring-1 ring-slate-900/[0.06]">
-            <p className="text-[13px] font-semibold text-slate-900">Ссылка для отправителя</p>
-            <p className="mt-0.5 text-[12px] text-slate-500">Отправитель заполнит пломбу, вес, груз и приложит фото и документы. Ссылка действует 14 дней.</p>
+            <p className="text-[13px] font-semibold text-slate-900">Ссылка для клиента</p>
+            <p className="mt-0.5 text-[12px] text-slate-500">Клиент впишет список груза (наименование, количество, вес) или распознает его по фото и приложит документы. Ссылка действует 14 дней.</p>
             <input readOnly value={url} onFocus={e => e.target.select()} className="mt-2.5 h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 font-mono text-[11px] text-slate-700" />
             <div className="mt-2 flex gap-2">
               <button type="button" onClick={copy} className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 text-[13px] font-medium text-white hover:bg-slate-800">

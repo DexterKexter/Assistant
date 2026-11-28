@@ -1,21 +1,33 @@
-// Loading sheet filled by the sender on the public page (/load/<token>): which fields it may set, and how.
-export const SHEET_FIELDS = ['seal_number', 'weighbridge_ticket', 'gross_kg', 'cargo_description'] as const
+// Packing list the client fills on the public page (/load/<token>): rows of name / quantity / weight.
+export type PackingItem = { name: string; qty: number; weight_kg: number | null }
 export const MAX_FILES = 20
 export const MAX_FILE_MB = 15
+export const MAX_ITEMS = 300
+export const MAX_PARSES = 20 // photo/PDF auto-parse calls per link
 
-// Only filled fields overwrite the shipment; a blank one leaves what we already have.
-export function sheetPatch(form: Record<string, string | undefined>): { patch: Record<string, string | number> } | { error: string } {
-  const patch: Record<string, string | number> = {}
-  for (const k of SHEET_FIELDS) {
-    const v = form[k]?.trim()
-    if (!v) continue
-    if (k === 'gross_kg') {
-      const n = Number(v.replace(/\s/g, '').replace(',', '.'))
-      if (!(n > 0 && n < 100000)) return { error: 'Брутто: число в кг / Gross weight: number in kg' }
-      patch[k] = n
-    } else patch[k] = v.slice(0, 200)
+const num = (v: unknown) => typeof v === 'number' ? v : Number(String(v ?? '').replace(/\s/g, '').replace(',', '.'))
+
+// Blank rows are dropped; a started row needs a name and a quantity, weight is optional.
+export function cleanItems(raw: unknown): { items: PackingItem[] } | { error: string } {
+  if (!Array.isArray(raw)) return { items: [] }
+  const items: PackingItem[] = []
+  for (const [i, r] of raw.entries()) {
+    const row = (r ?? {}) as Record<string, unknown>
+    const name = String(row.name ?? '').trim().slice(0, 200)
+    const qtyRaw = String(row.qty ?? '').trim(), wRaw = String(row.weight_kg ?? '').trim()
+    if (!name && !qtyRaw && !wRaw) continue
+    const qty = num(qtyRaw), w = wRaw ? num(wRaw) : null
+    if (!name) return { error: `Строка ${i + 1}: укажите наименование · Row ${i + 1}: name is required` }
+    if (!(qty > 0)) return { error: `Строка ${i + 1}: укажите количество · Row ${i + 1}: quantity is required` }
+    if (w !== null && !(w >= 0)) return { error: `Строка ${i + 1}: вес — число · Row ${i + 1}: weight must be a number` }
+    items.push({ name, qty, weight_kg: w })
   }
-  return { patch }
+  if (items.length > MAX_ITEMS) return { error: `Не больше ${MAX_ITEMS} строк · Max ${MAX_ITEMS} rows` }
+  return { items }
+}
+
+export function itemsTotal(items: PackingItem[]) {
+  return { rows: items.length, qty: items.reduce((s, i) => s + i.qty, 0), weight: items.reduce((s, i) => s + (i.weight_kg ?? 0), 0) }
 }
 
 // Images go to the photo carousel, everything else to documents.

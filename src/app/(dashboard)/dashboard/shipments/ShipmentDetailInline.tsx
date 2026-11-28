@@ -3,11 +3,12 @@
 import { confirmDialog } from '@/components/confirm-dialog'
 import { NotifyButton } from '@/components/notify-button'
 import { LoadingSheetButton } from '@/components/loading-sheet-button'
+import { itemsTotal } from '@/lib/loading-sheet'
 import { ShipmentTimeline, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Ticket, Weight } from 'lucide-react'
+import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Ticket, Weight, ClipboardList } from 'lucide-react'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { DetailIcon } from '@/components/detail-icon'
 import { useProfile } from '@/lib/useProfile'
@@ -163,6 +164,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [inlineField, setInlineField] = useState<string | null>(null)
+  const [showPacking, setShowPacking] = useState(false)
   const [inlineValue, setInlineValue] = useState('')
 
   const supabase = createClient()
@@ -697,7 +699,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       {tab === 'documents' && (() => {
         const photos = shipment.photos || []
         const excelFiles = shipment.excel_files || []
-        const hasFiles = shipment.contract_pdf || excelFiles.length
+        const hasFiles = shipment.contract_pdf || excelFiles.length || shipment.packing_list?.length
         const curPhoto = photos[photoIdx] || null
         // Height: the tab fits one screen with the seal tiles above and the comment box below (300px = header, tabs, tiles, comments).
         return (
@@ -783,6 +785,19 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               </div>
             )}
             <div className="flex-[2] min-w-0 flex flex-col bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-3 overflow-y-auto">
+              {/* Packing list sent by the client through the loading link; opens as a table. */}
+              {!!shipment.packing_list?.length && (() => {
+                const t = itemsTotal(shipment.packing_list)
+                return (
+                  <button type="button" onClick={() => setShowPacking(true)} className="flex w-full items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2 text-left">
+                    <div className="w-7 h-6 rounded-md bg-gradient-to-b from-indigo-50 to-indigo-100 flex items-center justify-center shrink-0"><ClipboardList className="w-3 h-3 text-indigo-600" /></div>
+                    <div className="min-w-0">
+                      <p className="text-[12px] font-medium text-slate-800 truncate">Упаковочный лист</p>
+                      <p className="text-[10px] text-slate-400">{t.rows} поз. · {t.qty.toLocaleString('ru-RU')} мест{t.weight ? ` · ${t.weight.toLocaleString('ru-RU')} кг` : ''}</p>
+                    </div>
+                  </button>
+                )
+              })()}
               {shipment.contract_pdf && (
                 <div className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2">
                   <button onClick={() => setPreviewPdf({ url: shipment.contract_pdf!, name: 'Договор' })} className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
@@ -913,6 +928,36 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
           </div>
         )
       })()}
+
+      {showPacking && shipment.packing_list && (
+        <div data-overlay className="fixed inset-0 z-[1300] flex items-end justify-center md:items-center md:p-4" onClick={() => setShowPacking(false)}>
+          <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" />
+          <div role="dialog" aria-modal="true" aria-label="Упаковочный лист" onClick={e => e.stopPropagation()}
+            className="relative mx-3 mb-3 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-[24px] bg-white shadow-[0_12px_40px_-4px_rgba(15,23,42,0.25)] md:mx-0 md:mb-0 md:max-w-[560px]">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+              <p className="font-heading text-[15px] font-bold text-slate-900">Упаковочный лист</p>
+              <button type="button" onClick={() => setShowPacking(false)} aria-label="Закрыть" className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-slate-100"><X className="h-4 w-4 text-slate-500" /></button>
+            </div>
+            <div className="overflow-y-auto">
+              <table className="w-full text-[13px]">
+                <thead className="sticky top-0 bg-white"><tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
+                  <th className="px-5 py-2 font-semibold">#</th><th className="py-2 font-semibold">Наименование</th><th className="py-2 text-right font-semibold">Кол-во</th><th className="px-5 py-2 text-right font-semibold">Вес, кг</th>
+                </tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {shipment.packing_list.map((r, i) => (
+                    <tr key={i}><td className="px-5 py-2 text-slate-400 tabular-nums">{i + 1}</td><td className="py-2 text-slate-900">{r.name}</td>
+                      <td className="py-2 text-right tabular-nums text-slate-900">{r.qty.toLocaleString('ru-RU')}</td><td className="px-5 py-2 text-right tabular-nums text-slate-600">{r.weight_kg == null ? '—' : r.weight_kg.toLocaleString('ru-RU')}</td></tr>
+                  ))}
+                </tbody>
+                <tfoot>{(() => { const t = itemsTotal(shipment.packing_list); return (
+                  <tr className="border-t border-slate-200 font-semibold"><td className="px-5 py-2.5" /><td className="py-2.5 text-slate-500">Итого · {t.rows} поз.</td>
+                    <td className="py-2.5 text-right tabular-nums text-slate-900">{t.qty.toLocaleString('ru-RU')}</td><td className="px-5 py-2.5 text-right tabular-nums text-slate-900">{t.weight ? t.weight.toLocaleString('ru-RU') : '—'}</td></tr>
+                ) })()}</tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Comments section — visible on documents tab */}
       {tab === 'documents' && !isCreateMode && (
