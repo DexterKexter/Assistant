@@ -842,10 +842,22 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                 </div>
                 )
               })}
-              {!hasFiles && <p className="text-[12px] text-slate-400 text-center py-4">Нет файлов</p>}
+              {/* Empty state: same as the photos one — icon, text, upload button that opens the document-type picker below. */}
+              {!hasFiles && !showFileUpload && (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 md:py-0">
+                  <FileText className="w-8 h-8 text-slate-200" strokeWidth={1.5} />
+                  <p className="text-[13px] text-slate-400">Нет документов</p>
+                  {canUploadDocs && (
+                    <button type="button" onClick={() => setShowFileUpload(true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 rounded-lg text-[12px] font-medium text-indigo-600 hover:bg-indigo-100 transition-colors">
+                      <Upload className="w-3.5 h-3.5" /> Загрузить документ
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Upload file */}
-              {canUploadDocs && (
+              {canUploadDocs && (hasFiles || showFileUpload) && (
                 <div className="mt-auto pt-2 border-t border-slate-100">
                   {showFileUpload ? (
                     <div className="space-y-2">
