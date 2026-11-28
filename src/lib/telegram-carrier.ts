@@ -244,6 +244,9 @@ export async function waybillButton(cb: Cb) {
     const line = [`Накладная из порта (${by}, ${today.split('-').reverse().join('.')})`, d.ticket && `№${d.ticket}`, d.grossKg && `брутто с контейнером ${kg(d.grossKg)}`, d.netWeightKg && `груз ≈ ${kg(d.netWeightKg)}`, d.seal && `пломба ${d.seal}`].filter(Boolean).join(', ')
     const { error } = await db.from('shipments').update({
       container_number: d.container, export_date: today,
+      ...(d.seal ? { seal_number: d.seal } : {}),
+      ...(d.ticket ? { weighbridge_ticket: d.ticket } : {}),
+      ...(d.grossKg ? { gross_kg: d.grossKg } : {}),
       ...(d.netWeightKg ? { weight_tons: d.netWeightKg / 1000 } : {}),
       ...(mime === 'application/pdf' ? { excel_files: [...(s?.excel_files ?? []), url] } : { photos: [...(s?.photos ?? []), url] }),
       notes: [s?.notes, line].filter(Boolean).join('\n'),

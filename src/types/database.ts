@@ -73,6 +73,9 @@ export interface Shipment {
   client_payment: number | null
   customs_cost: number | null
   weight_tons: number | null
+  seal_number: string | null
+  weighbridge_ticket: string | null
+  gross_kg: number | null
   days_count: number | null
   additional_cost: number | null
   is_completed: boolean

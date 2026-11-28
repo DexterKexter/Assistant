@@ -111,7 +111,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     const value = overrideValue !== undefined ? overrideValue : inlineValue
     const field = inlineField
 
-    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost']
+    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'gross_kg']
     const dateFields = ['departure_date', 'arrival_date', 'delivery_date']
     const fkFields = ['client_id', 'carrier_id', 'recipient_id', 'sender_id']
 
@@ -243,6 +243,9 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       client_payment: shipment.client_payment ?? '',
       customs_cost: shipment.customs_cost ?? '',
       weight_tons: shipment.weight_tons ?? '',
+      seal_number: shipment.seal_number || '',
+      weighbridge_ticket: shipment.weighbridge_ticket || '',
+      gross_kg: shipment.gross_kg ?? '',
       additional_cost: shipment.additional_cost ?? '',
       notes: shipment.notes || '',
       is_completed: shipment.is_completed || false,
@@ -282,7 +285,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const handleSave = async () => {
     setSaving(true)
 
-    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost']
+    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'gross_kg']
     const dateFields = ['departure_date', 'arrival_date', 'delivery_date']
 
     // Build clean payload
@@ -543,6 +546,10 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Тип" field="container_type" type="select"
                 options={CONTAINER_TYPES.map(t => ({ value: t, label: t }))} />
               <EditField icon={<Package className="w-3.5 h-3.5" />} label="Груз" field="cargo_description" type="ref" refCategory="cargo" />
+              <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Пломба" field="seal_number" />
+              <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Тикет весов" field="weighbridge_ticket" />
+              <EditField icon={<Package className="w-3.5 h-3.5" />} label="Брутто, кг" field="gross_kg" type="number"
+                displayValue={shipment.gross_kg ? `${Number(shipment.gross_kg).toLocaleString('ru-RU')} кг` : '—'} />
             </div>
           </div>
           <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
