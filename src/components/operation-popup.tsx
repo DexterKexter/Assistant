@@ -2,11 +2,9 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { useParams, useRouter } from 'next/navigation'
-import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Trash2, Send, PenLine } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Trash2, Send, PenLine, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { PageHeader, PageAction } from '@/components/page-header'
 import { money } from '@/lib/accounts'
 import { cn, fmtDate } from '@/lib/utils'
 
@@ -26,9 +24,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-export default function OperationPage() {
-  const { id } = useParams<{ id: string }>()
-  const router = useRouter()
+// Operation details as a popup over the list (Операции, Контрагенты). `onDeleted` lets the list reload.
+export function OperationModal({ id, onClose, onDeleted }: { id: string; onClose: () => void; onDeleted: () => void }) {
   const { openShipment } = useShipmentModal()
   const [op, setOp] = useState<Op | null | undefined>(undefined)
   const [deleting, setDeleting] = useState(false)
@@ -45,16 +42,12 @@ export default function OperationPage() {
     setDeleting(true)
     const { error } = await createClient().from('transactions').delete().eq('id', op.id)
     if (error) { setDeleting(false); alert('Не удалось удалить: ' + error.message); return }
-    router.push('/dashboard/finance')
+    onDeleted()
+    onClose()
   }
 
-  const back = (
-    <Link href="/dashboard/finance" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-500 hover:text-slate-800">
-      <ArrowLeft className="h-4 w-4" /> Операции
-    </Link>
-  )
-  if (op === undefined) return <div className="space-y-4">{back}<div className="skeleton h-40 w-full rounded-2xl" /></div>
-  if (op === null) return <div className="space-y-4">{back}<p className="py-14 text-center text-[14px] text-slate-500">Операция не найдена</p></div>
+  if (op === undefined) return <div className="p-5"><div className="skeleton h-40 w-full rounded-2xl" /></div>
+  if (op === null) return <p className="px-5 py-14 text-center text-[14px] text-slate-500">Операция не найдена</p>
 
   const expense = op.type === 'expense'
   const Icon = expense ? ArrowUpRight : ArrowDownLeft
@@ -63,11 +56,12 @@ export default function OperationPage() {
   const converted = cur !== op.currency
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 pb-6">
-      {back}
-      <PageHeader title={expense ? 'Расход' : 'Приход'} subtitle={fmtDate(op.date)}>
-        <PageAction icon={Trash2} variant="secondary" onClick={remove} disabled={deleting}>Удалить</PageAction>
-      </PageHeader>
+    <>
+      <div className="flex items-center justify-between border-b border-white/60 px-5 pb-3 pt-3">
+        <p className="font-heading text-[15px] font-bold text-slate-900">{expense ? 'Расход' : 'Приход'} · {fmtDate(op.date)}</p>
+        <button type="button" onClick={onClose} aria-label="Закрыть" className="flex h-8 w-8 items-center justify-center rounded-full bg-white/50 active:bg-white/80"><X className="h-4 w-4 text-slate-500" /></button>
+      </div>
+      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
 
       {/* Main figure: what reached the account; the original payment under it when it was in another currency. */}
       <div className="flex items-center gap-4 rounded-2xl bg-slate-100 p-5">
@@ -82,7 +76,7 @@ export default function OperationPage() {
 
       <dl className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <Field label="Контрагент">
-          {op.client ? <Link href={`/dashboard/clients/${op.client.id}`} className="text-indigo-600 hover:underline">{op.counterparty || op.client.name}</Link> : (op.counterparty || '—')}
+          {op.client ? <Link href={`/dashboard/clients/${op.client.id}`} onClick={onClose} className="text-indigo-600 hover:underline">{op.counterparty || op.client.name}</Link> : (op.counterparty || '—')}
           {!op.client && op.counterparty && <span className="block text-[12px] font-normal text-slate-400">нет в клиентах</span>}
         </Field>
         <Field label="Счёт">{op.account ? `${op.account.name} · ${op.account.currency}` : '—'}</Field>
@@ -92,7 +86,7 @@ export default function OperationPage() {
         <Field label="Категория">{op.category || '—'}</Field>
         {op.shipment && (
           <Field label="Контейнер">
-            <button type="button" onClick={() => openShipment(op.shipment!.id)} className="font-mono text-indigo-600 hover:underline">{op.shipment.container_number || 'Перевозка'}</button>
+            <button type="button" onClick={() => { onClose(); openShipment(op.shipment!.id) }} className="font-mono text-indigo-600 hover:underline">{op.shipment.container_number || 'Перевозка'}</button>
           </Field>
         )}
         <Field label="Дата">{fmtDate(op.date)}</Field>
@@ -111,6 +105,27 @@ export default function OperationPage() {
           <p className="whitespace-pre-wrap text-[13px] text-slate-800">{op.description}</p>
         </div>
       )}
+      </div>
+      <div className="border-t border-white/60 px-5 pt-3">
+        <button type="button" onClick={remove} disabled={deleting}
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
+          <Trash2 className="h-4 w-4" /> Удалить
+        </button>
+      </div>
+    </>
+  )
+}
+
+// Shell: same glass sheet as the account window; bottom sheet on phones.
+export function OperationPopup(props: { id: string; onClose: () => void; onDeleted: () => void }) {
+  return (
+    <div data-overlay className="fixed inset-0 z-[100] flex items-end justify-center md:items-center md:p-4" onClick={props.onClose}
+      onKeyDown={e => { if (e.key === 'Escape') props.onClose() }}>
+      <div className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-in fade-in duration-150" />
+      <div role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}
+        className="relative mx-3 mb-3 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[28px] border border-white/60 bg-gradient-to-br from-indigo-50/70 via-white/60 to-violet-50/70 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_12px_40px_-4px_rgba(79,70,229,0.25),0_4px_12px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_0_rgba(255,255,255,0.8)] backdrop-blur-[24px] backdrop-saturate-200 animate-in slide-in-from-bottom duration-200 md:mx-0 md:mb-0 md:max-w-[560px] md:zoom-in-95">
+        <OperationModal {...props} />
+      </div>
     </div>
   )
 }

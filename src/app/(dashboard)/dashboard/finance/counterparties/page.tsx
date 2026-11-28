@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
+import { OperationPopup } from '@/components/operation-popup'
 import { Users, UserRound, ChevronDown } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
@@ -22,6 +22,8 @@ export default function CounterpartiesPage() {
   const [rows, setRows] = useState<Counterparty[] | null>(null)
   const [txs, setTxs] = useState<Tx[]>([])
   const [open, setOpen] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
   const [filter, setFilter] = useState<'all' | 'clients' | 'other'>('all')
   const [search, setSearch] = useState('')
 
@@ -31,7 +33,7 @@ export default function CounterpartiesPage() {
       .order('date', { ascending: false })
       .limit(5000) // ponytail: grouped in the browser, move to a SQL view when history outgrows this
       .then(({ data }) => { const d = (data as unknown as Tx[]) ?? []; setTxs(d); setRows(groupCounterparties(d)) })
-  }, [])
+  }, [reload])
 
   const all = rows ?? []
   const q = search.trim().toLowerCase()
@@ -90,10 +92,10 @@ export default function CounterpartiesPage() {
                       const cur = t.account?.currency ?? t.currency, expense = t.type === 'expense'
                       return (
                         <li key={t.id}>
-                          <Link href={`/dashboard/finance/${t.id}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[12px] hover:bg-slate-100">
+                          <button type="button" onClick={() => setOpenId(t.id)} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-[12px] hover:bg-slate-100">
                             <span className="truncate text-slate-500">{[fmtDate(t.date), t.account?.name].filter(Boolean).join(' · ')}</span>
                             <span className={cn('shrink-0 font-semibold tabular-nums', expense ? 'text-red-600' : 'text-emerald-600')}>{expense ? '−' : '+'}{money(Number(t.account_amount ?? t.amount), cur)}</span>
-                          </Link>
+                          </button>
                         </li>
                       )
                     })}
@@ -104,6 +106,7 @@ export default function CounterpartiesPage() {
           </ul>
         )}
       </div>
+      {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onDeleted={() => setReload(r => r + 1)} />}
     </div>
   )
 }
