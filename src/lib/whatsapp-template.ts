@@ -9,6 +9,8 @@ export const TEMPLATE_FIELDS = {
   city: { label: 'Город доставки', sample: 'Алматы', needsShipment: true },
   days: { label: 'Дней в пути', sample: '21', needsShipment: true },
   weight: { label: 'Вес груза', sample: '27 650 кг', needsShipment: true },
+  loading_date: { label: 'Дата загрузки', sample: '05.12.2026', needsShipment: true },
+  container_kind: { label: 'Тип контейнера', sample: '40 футов, Выкупной', needsShipment: true },
 } as const
 export type TemplateField = keyof typeof TEMPLATE_FIELDS
 
@@ -21,6 +23,8 @@ export const TEMPLATES = [
     text: '👋 Здравствуйте!\n\nЭто *STI Logistics*. Чем можем помочь?' },
   { name: 'contact_request_v2', title: 'Просьба связаться',
     text: '👋 Здравствуйте, *{Имя клиента}*!\n\nЭто *STI Logistics*. Напишите нам, пожалуйста, по поводу вашей перевозки 🙏' },
+  { name: 'request_created', title: 'Заявка оформлена',
+    text: '📝 *Заявка на перевозку оформлена*\n\nЗдравствуйте, {Имя клиента}!\n\n📅 Дата загрузки: *{Дата загрузки}*\n📦 Контейнер: *{Тип контейнера}*\n🗺 Маршрут: *{Маршрут}*\n\nМы сообщим, когда начнётся загрузка 🚛' },
   { name: 'shipment_status', title: 'Статус перевозки',
     text: '👋 Здравствуйте, *{Имя клиента}*!\n\n📦 Контейнер: *{Номер контейнера}*\n📍 Статус: *{Статус перевозки}*\n⏱ Дней в пути: *{Дней в пути}*\n\nЕсли есть вопросы — напишите нам 💬' },
   { name: 'shipment_departed', title: 'Контейнер отправлен',

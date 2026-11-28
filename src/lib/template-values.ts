@@ -19,5 +19,8 @@ export function templateValues(clientName: string, shipment: StatusShipment | nu
     city: shipment?.destination_city,
     days: shipment && daysInTransit(shipment, now)?.toString(),
     weight: shipment?.weight_tons ? `${Math.round(shipment.weight_tons * 1000).toLocaleString('ru-RU')} кг` : null,
+    // Request-only fields: filled by requestParams, not from a shipment.
+    loading_date: null,
+    container_kind: null,
   }
 }
