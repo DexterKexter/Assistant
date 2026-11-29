@@ -506,7 +506,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
           </button>
           <h1 className="text-[16px] sm:text-[18px] font-bold text-slate-900 font-mono truncate">{isCreateMode ? 'Новая перевозка' : shipment.container_number}</h1>
           {!isCreateMode && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0" style={{ background: status.color + '15', color: status.color }}>
+            // Readable on the glass header: white pill, dark text, the status colour only in the dot.
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 text-[12px] font-semibold text-slate-700 shadow-sm shrink-0">
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: status.color }} />
               {status.label}
             </span>
