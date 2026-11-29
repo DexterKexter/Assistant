@@ -26,11 +26,12 @@ export async function tgHtml(chatId: number, html: string, editId?: number) {
   }
 }
 
-export async function tgSendFile(chatId: number, name: string, bytes: Uint8Array) {
+export async function tgSendFile(chatId: number, name: string, bytes: Uint8Array, caption?: string) {
   const form = new FormData()
   form.set('chat_id', String(chatId))
   form.set('document', new Blob([bytes as BlobPart]), name)
-  await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: form })
+  if (caption) form.set('caption', caption)
+  return fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: form })
 }
 
 // Account-link token for t.me/<bot>?start=<token>: user id + expiry, signed, so no table is needed.
