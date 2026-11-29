@@ -27,7 +27,7 @@ export function CargoRequestDialog({ request: r, onClose }: { request: CargoRequ
   const steps = [
     { icon: Send, label: 'Отправлена перевозчику', done: !!r.carrier_message_id, note: r.carrier_message_id ? 'в Telegram' : 'не отправлялась' },
     { icon: Check, label: 'Принял', done: !!r.carrier_accepted_at, note: r.carrier_accepted_at ? `${r.carrier_accepted_by ?? ''} · ${at(r.carrier_accepted_at)}` : 'ждём' },
-    { icon: Package, label: 'Контейнер дан', done: !!r.carrier_provided_at, note: r.carrier_provided_at ? `${r.container_number ?? ''} · ${at(r.carrier_provided_at)}` : '—' },
+    { icon: Package, label: 'Контейнер поставлен', done: !!r.carrier_provided_at, note: r.carrier_provided_at ? `${r.container_number ?? ''} · ${at(r.carrier_provided_at)}` : '—' },
   ]
 
   return (
