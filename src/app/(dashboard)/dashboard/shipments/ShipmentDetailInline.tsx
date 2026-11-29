@@ -935,8 +935,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                               const newFiles = [...(shipment.excel_files || []), publicUrl]
                               await supabase.from('shipments').update({ excel_files: newFiles }).eq('id', shipment.id)
                               setShipment({ ...shipment, excel_files: newFiles })
-                              // An invoice goes to the carrier's Telegram group as the packing list.
-                              if (fileDocName === 'invoice') fetch(`/api/shipments/${shipment.id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: publicUrl }) })
+                              // An invoice or packing list goes to the carrier's Telegram group as the packing list.
+                              if (fileDocName === 'invoice' || fileDocName === 'excel') fetch(`/api/shipments/${shipment.id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: publicUrl }) })
                             }
                             setUploading(false)
                             setShowFileUpload(false)

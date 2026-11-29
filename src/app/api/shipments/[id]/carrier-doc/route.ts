@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { tgSendFile } from '@/lib/telegram'
 
-// An invoice attached to a shipment is posted to its carrier's Telegram group as «Упаковочный лист».
+// An invoice or packing list attached to a shipment is posted to its carrier's Telegram group as «Упаковочный лист».
 // User session: RLS decides who may read the shipment and carrier.
 export async function POST(req: Request, ctx: RouteContext<'/api/shipments/[id]/carrier-doc'>) {
   const { id } = await ctx.params
