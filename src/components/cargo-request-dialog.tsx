@@ -1,9 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { useState } from 'react'
-import { Check, Package, Send, Truck, X } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { Check, Package, Send, X } from 'lucide-react'
 import { CARGO_STATUSES, type CargoRequest } from '@/lib/cargo-requests'
 import { ContainerArt, containerTypeColor } from '@/components/container-art'
 import { cn } from '@/lib/utils'
@@ -21,8 +19,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // Request details, shared by the cargo requests list and the pipeline board. Same glass sheet as the other windows.
-export function CargoRequestDialog({ request: r, onClose, onChange }: { request: CargoRequest | null; onClose: () => void; onChange: (r: CargoRequest) => void }) {
-  const [error, setError] = useState('')
+export function CargoRequestDialog({ request: r, onClose }: { request: CargoRequest | null; onClose: () => void; onChange?: (r: CargoRequest) => void }) {
   if (!r) return null
   const status = CARGO_STATUSES[r.status]
   const items = [...r.cargo_request_items].sort((a, b) => a.position - b.position)
@@ -32,14 +29,6 @@ export function CargoRequestDialog({ request: r, onClose, onChange }: { request:
     { icon: Check, label: 'Принял', done: !!r.carrier_accepted_at, note: r.carrier_accepted_at ? `${r.carrier_accepted_by ?? ''} · ${at(r.carrier_accepted_at)}` : 'ждём' },
     { icon: Package, label: 'Контейнер дан', done: !!r.carrier_provided_at, note: r.carrier_provided_at ? `${r.container_number ?? ''} · ${at(r.carrier_provided_at)}` : '—' },
   ]
-
-  const saveSupplier = async (value: string) => {
-    const supplier = value.trim() || null
-    if (supplier === (r.supplier ?? null)) return
-    const { error } = await createClient().from('cargo_requests').update({ supplier }).eq('id', r.id)
-    if (error) setError('Не удалось сохранить перевозчика.')
-    else { setError(''); onChange({ ...r, supplier }) }
-  }
 
   return (
     <div data-overlay className="fixed inset-0 z-[100] flex items-end justify-center md:items-center md:p-4" onClick={onClose}
@@ -83,17 +72,11 @@ export function CargoRequestDialog({ request: r, onClose, onChange }: { request:
           </div>
 
           <dl className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.04]">
-            <div className="flex items-center justify-between gap-4 px-4 py-1.5">
-              <dt className="flex shrink-0 items-center gap-1.5 text-[13px] text-slate-500"><Truck className="h-3.5 w-3.5" />Перевозчик</dt>
-              {/* Uncontrolled + save on blur: the carrier is often known only after the request arrives. */}
-              <dd className="min-w-0 flex-1"><input key={r.id} maxLength={120} defaultValue={r.supplier ?? ''} placeholder="Не указан" onBlur={e => saveSupplier(e.target.value)}
-                className="h-9 w-full rounded-lg border border-transparent bg-transparent px-2 text-right text-[13px] font-medium text-slate-900 placeholder:text-slate-400 hover:border-slate-200 focus:border-indigo-300 focus:bg-white focus:outline-none" /></dd>
-            </div>
+            <Row label="Перевозчик">{r.supplier || 'Не указан'}</Row>
             {r.sender_name && <Row label="Отправитель">{r.sender_name}</Row>}
             {r.weight_kg && <Row label="Вес">{Number(r.weight_kg).toLocaleString('ru-RU')} кг</Row>}
             <Row label="Создана">{day(r.created_at)}</Row>
           </dl>
-          {error && <p role="alert" className="text-[12px] text-red-600">{error}</p>}
 
           {!!r.cargo_request_replies?.length && (
             <div className="space-y-2">
