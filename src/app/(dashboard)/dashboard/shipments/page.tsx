@@ -27,13 +27,16 @@ const CHIP = 'inline-flex h-6 max-w-full items-center gap-1 rounded-md bg-white 
 const CHIP_ICON = 'size-3 shrink-0 text-slate-400'
 const STAGE: Record<string, { step: number; dot: string; text: string; since: string }> = {
   loading: { step: 0, dot: 'bg-slate-400', text: 'text-slate-700', since: 'с' },
+  export: { step: 1, dot: 'bg-indigo-400', text: 'text-indigo-700', since: 'с' },
   in_transit: { step: 1, dot: 'bg-indigo-500', text: 'text-indigo-700', since: 'с' },
   border: { step: 2, dot: 'bg-amber-500', text: 'text-amber-700', since: 'с' },
   transit_kz: { step: 2, dot: 'bg-amber-500', text: 'text-amber-700', since: 'с' },
+  customs: { step: 2, dot: 'bg-amber-500', text: 'text-amber-700', since: 'с' },
   delivered: { step: 3, dot: 'bg-emerald-500', text: 'text-emerald-700', since: '' },
 }
 const statusDate = (s: Shipment, key: string) =>
-  key === 'delivered' ? s.delivery_date : key === 'border' || key === 'transit_kz' ? s.arrival_date : s.departure_date
+  key === 'delivered' ? s.delivery_date : key === 'customs' ? s.customs_date : key === 'border' || key === 'transit_kz' ? s.arrival_date
+    : key === 'export' ? s.export_date : key === 'loading' ? s.loading_date : s.departure_date
 
 const CONTAINER_TYPE_COLORS: Record<string, { backgroundColor: string; color: string }> = {
   'Выкупной': { backgroundColor: '#fef3c7', color: '#92400e' },
