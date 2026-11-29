@@ -9,7 +9,7 @@ import { fmtDate } from '@/lib/utils'
 // «Загрузочный лист»: makes (or reuses) a link to the public page /load/<token> where the client fills the packing list
 // (rows, or scanned from a photo) and attaches photos/documents. Copy it, or send it to the client's WhatsApp
 // (also sent automatically after weighing unless the list is already in).
-export function LoadingSheetButton({ shipmentId, className }: { shipmentId: string; className?: string }) {
+export function LoadingSheetButton({ shipmentId, className, showLabel }: { shipmentId: string; className?: string; showLabel?: boolean }) {
   const [url, setUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -43,9 +43,9 @@ export function LoadingSheetButton({ shipmentId, className }: { shipmentId: stri
   const copy = async () => { await navigator.clipboard.writeText(url!); setCopied(true); setTimeout(() => setCopied(false), 1500) }
 
   return (
-    <div className="relative shrink-0">
+    <div className={showLabel ? 'relative w-full' : 'relative shrink-0'}>
       <button type="button" onClick={open} disabled={busy} title="Запросить загрузочный лист у клиента" className={className}>
-        <ClipboardList className="w-3 h-3" /><span className="hidden sm:inline">{busy ? 'Создаём…' : 'Загрузочный лист'}</span>
+        <ClipboardList className={showLabel ? 'w-4 h-4 text-slate-500' : 'w-3 h-3'} /><span className={showLabel ? '' : 'hidden sm:inline'}>{busy ? 'Создаём…' : 'Загрузочный лист'}</span>
       </button>
       {url && (
         <>

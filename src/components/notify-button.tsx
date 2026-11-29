@@ -7,7 +7,7 @@ import { currentEvent, EVENT_LABELS } from '@/lib/shipment-notify'
 import type { StatusShipment } from '@/lib/shipment-status'
 
 // Sends the client a WhatsApp message about the shipment's current stage. A sent message cannot be recalled, so it asks first.
-export function NotifyButton({ shipmentId, shipment, className }: { shipmentId: string; shipment: Pick<StatusShipment, 'departure_date' | 'arrival_date' | 'delivery_date' | 'is_completed'>; className?: string }) {
+export function NotifyButton({ shipmentId, shipment, className, showLabel }: { shipmentId: string; shipment: Pick<StatusShipment, 'departure_date' | 'arrival_date' | 'delivery_date' | 'is_completed'>; className?: string; showLabel?: boolean }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
   const label = EVENT_LABELS[currentEvent(shipment)]
 
@@ -22,8 +22,8 @@ export function NotifyButton({ shipmentId, shipment, className }: { shipmentId: 
 
   return (
     <button onClick={send} disabled={state !== 'idle'} title={`Отправить клиенту: ${label}`} className={className}>
-      <Send className="w-3 h-3" />
-      <span className="hidden sm:inline">{state === 'sending' ? 'Отправляем…' : state === 'sent' ? 'Отправлено' : 'Уведомить клиента'}</span>
+      <Send className={showLabel ? 'w-4 h-4 text-slate-500' : 'w-3 h-3'} />
+      <span className={showLabel ? '' : 'hidden sm:inline'}>{state === 'sending' ? 'Отправляем…' : state === 'sent' ? 'Отправлено' : 'Уведомить клиента'}</span>
     </button>
   )
 }

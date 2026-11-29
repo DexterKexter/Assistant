@@ -8,7 +8,7 @@ import { ShipmentTimeline, type TimelineField } from '@/components/shipment-time
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Ticket, Weight, ClipboardList } from 'lucide-react'
+import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Ticket, Weight, ClipboardList, MoreHorizontal } from 'lucide-react'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { DetailIcon } from '@/components/detail-icon'
 import { useProfile } from '@/lib/useProfile'
@@ -165,6 +165,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const [deleting, setDeleting] = useState(false)
   const [inlineField, setInlineField] = useState<string | null>(null)
   const [showPacking, setShowPacking] = useState(false)
+  const [actionsOpen, setActionsOpen] = useState(false)
   const [inlineValue, setInlineValue] = useState('')
 
   const supabase = createClient()
@@ -467,6 +468,34 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     )
   }
 
+  // menu=false: compact header buttons (desktop). menu=true: full-width rows with labels (phone «⋯» menu).
+  const headerActions = (menu: boolean) => {
+    const cls = menu
+      ? 'flex h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[14px] font-medium text-slate-700 hover:bg-slate-50 active:bg-slate-100 disabled:opacity-60'
+      : 'px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-60'
+    const label = menu ? '' : 'hidden sm:inline'
+    const icon = menu ? 'w-4 h-4 text-slate-500' : 'w-3 h-3'
+    return (
+      <>
+        <LoadingSheetButton shipmentId={id} className={cls} showLabel={menu} />
+        {shipment?.client_id && <NotifyButton shipmentId={id} shipment={shipment} className={cls} showLabel={menu} />}
+        <label title="Ответственный" className={`relative cursor-pointer ${cls}`}>
+          <User className={icon} />
+          <span className={label}>{shipment?.manager?.full_name || 'Ответственный'}</span>
+          <select aria-label="Ответственный" value={shipment?.manager_id || ''} onChange={e => { setManager(e.target.value); setActionsOpen(false) }}
+            className="absolute inset-0 opacity-0 cursor-pointer">
+            <option value="">— Не назначен —</option>
+            {staff.map(p => <option key={p.id} value={p.id}>{p.full_name || '—'}</option>)}
+          </select>
+        </label>
+        <button onClick={() => { setActionsOpen(false); enterEditMode() }} className={cls}>
+          <Pencil className={icon} />
+          <span className={label}>Редактировать</span>
+        </button>
+      </>
+    )
+  }
+
   return (
     <div className="space-y-3">
       {/* Header */}
@@ -483,28 +512,26 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             </span>
           )}
         </div>
+        {/* Header actions: buttons on desktop; on phones they go into one «⋯» menu with full labels. */}
         {canEdit && !editing && !isCreateMode && (
-          <LoadingSheetButton shipmentId={id} className="px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-60" />
+          <>
+            <div className="hidden sm:flex items-center gap-2">{headerActions(false)}</div>
+            <div className="relative sm:hidden">
+              <button type="button" onClick={() => setActionsOpen(o => !o)} aria-label="Действия" aria-expanded={actionsOpen}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/60 text-slate-700 active:bg-white/90"><MoreHorizontal className="h-5 w-5" /></button>
+              {actionsOpen && (
+                <>
+                  <div className="fixed inset-0 z-[1290]" onClick={() => setActionsOpen(false)} />
+                  <div className="absolute right-0 top-full z-[1291] mt-2 w-60 rounded-2xl bg-white p-1.5 shadow-[0_12px_40px_-4px_rgba(15,23,42,0.25)] ring-1 ring-slate-900/[0.06]">
+                    {headerActions(true)}
+                  </div>
+                </>
+              )}
+            </div>
+          </>
         )}
-        {canEdit && !editing && !isCreateMode && shipment.client_id && (
-          <NotifyButton shipmentId={id} shipment={shipment} className="px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-60" />
-        )}
-        {canEdit && !editing && !isCreateMode && (
-          <label title="Ответственный" className="relative px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer">
-            <User className="w-3 h-3" />
-            <span className="hidden sm:inline">{shipment.manager?.full_name || 'Ответственный'}</span>
-            <select aria-label="Ответственный" value={shipment.manager_id || ''} onChange={e => setManager(e.target.value)}
-              className="absolute inset-0 opacity-0 cursor-pointer">
-              <option value="">— Не назначен —</option>
-              {staff.map(p => <option key={p.id} value={p.id}>{p.full_name || '—'}</option>)}
-            </select>
-          </label>
-        )}
-        {canEdit && !editing && (
-          <button onClick={enterEditMode} className="px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0">
-            <Pencil className="w-3 h-3" />
-            <span className="hidden sm:inline">Редактировать</span>
-          </button>
+        {canEdit && !editing && isCreateMode && (
+          <button onClick={enterEditMode} className="px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-60"><Pencil className="w-3 h-3" /><span>Редактировать</span></button>
         )}
         {editing && (
           <div className="flex items-center gap-2">
