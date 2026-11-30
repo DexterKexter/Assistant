@@ -316,6 +316,12 @@ function ChatRequests({ chat, clientName }: { chat: CrmChat; clientName: string 
       setRefs(Object.groupBy((data || []).map(r => ({ ...r, category: r.category as string, value: r.name as string, label: r.name as string })), r => r.category) as typeof refs))
     supabase.from('carriers').select('id, name, telegram_chat_id').order('name').then(({ data }) => setCarriers(data || []))
   }, [])
+  // A value typed into a route/cargo field that is not in Справочники yet is added there right away.
+  const addRef = (category: string) => async (name: string) => {
+    const { error } = await supabase.from('reference_items').insert({ category, name })
+    if (error) { setError(`Не удалось добавить в справочник: ${error.message}`); return }
+    setRefs(r => ({ ...r, [category]: [...(r[category] || []), { value: name, label: name }].sort((x, y) => x.label.localeCompare(y.label, 'ru')) }))
+  }
   // Container suppliers are the carriers. One with a Telegram group gets the request posted there by the bot.
   const supplier = carriers.find(c => c.id === draft?.supplier)
   const willPost = !!supplier?.telegram_chat_id
@@ -398,11 +404,11 @@ function ChatRequests({ chat, clientName }: { chat: CrmChat; clientName: string 
                   <p className={section}>Маршрут</p>
                   {/* Every point the container passes, in order; only «Откуда» and «Куда» are required. */}
                   <div className="grid grid-cols-2 gap-2">
-                    <SearchableSelect placeholder="Откуда" options={refs.city || []} value={draft.origin} onChange={v => setDraft({ ...draft, origin: v })} />
-                    <SearchableSelect placeholder="Порт перевалки" options={refs.port || []} value={draft.port} onChange={v => setDraft({ ...draft, port: v })} />
-                    <SearchableSelect placeholder="Промежуточный пункт" options={refs.via || []} value={draft.transit} onChange={v => setDraft({ ...draft, transit: v })} />
-                    <SearchableSelect placeholder="Погранпереход КЗ" options={refs.station || []} value={draft.station} onChange={v => setDraft({ ...draft, station: v })} />
-                    <div className="col-span-2"><SearchableSelect placeholder="Куда" options={refs.city || []} value={draft.destination} onChange={v => setDraft({ ...draft, destination: v })} /></div>
+                    <SearchableSelect placeholder="Откуда" onCreate={addRef('city')} options={refs.city || []} value={draft.origin} onChange={v => setDraft({ ...draft, origin: v })} />
+                    <SearchableSelect placeholder="Порт перевалки" onCreate={addRef('port')} options={refs.port || []} value={draft.port} onChange={v => setDraft({ ...draft, port: v })} />
+                    <SearchableSelect placeholder="Промежуточный пункт" onCreate={addRef('via')} options={refs.via || []} value={draft.transit} onChange={v => setDraft({ ...draft, transit: v })} />
+                    <SearchableSelect placeholder="Погранпереход КЗ" onCreate={addRef('station')} options={refs.station || []} value={draft.station} onChange={v => setDraft({ ...draft, station: v })} />
+                    <div className="col-span-2"><SearchableSelect placeholder="Куда" onCreate={addRef('city')} options={refs.city || []} value={draft.destination} onChange={v => setDraft({ ...draft, destination: v })} /></div>
                   </div>
                   {draft.origin && (
                     <p className="mt-2 flex flex-wrap items-center gap-1 text-[12px] text-slate-500">
@@ -435,8 +441,8 @@ function ChatRequests({ chat, clientName }: { chat: CrmChat; clientName: string 
                 <div>
                   <p className={section}>Груз</p>
                   <div className="grid grid-cols-2 gap-2">
-                    <SearchableSelect placeholder="Товар" options={refs.cargo || []} value={draft.cargo} onChange={v => setDraft({ ...draft, cargo: v })} />
-                    <SearchableSelect placeholder="Отправитель" options={refs.sender || []} value={draft.sender} onChange={v => setDraft({ ...draft, sender: v })} />
+                    <SearchableSelect placeholder="Товар" onCreate={addRef('cargo')} options={refs.cargo || []} value={draft.cargo} onChange={v => setDraft({ ...draft, cargo: v })} />
+                    <SearchableSelect placeholder="Отправитель" onCreate={addRef('sender')} options={refs.sender || []} value={draft.sender} onChange={v => setDraft({ ...draft, sender: v })} />
                   </div>
                 </div>
                 {preview && (

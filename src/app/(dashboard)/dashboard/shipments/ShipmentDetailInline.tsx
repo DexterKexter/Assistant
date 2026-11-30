@@ -454,6 +454,12 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             />
           ) : type === 'ref' && refCategory ? (
             <SearchableSelect
+              // Not in Справочники yet: added there right away, then selected.
+              onCreate={async (name: string) => {
+                const { error } = await createClient().from('reference_items').insert({ category: refCategory, name })
+                if (error) { alert(`Не удалось добавить в справочник: ${error.message}`); return }
+                setLookups(l => l && { ...l, refs: { ...l.refs, [refCategory]: [...(l.refs[refCategory] || []), name].sort((x, y) => x.localeCompare(y, 'ru')) } })
+              }}
               options={refOptions}
               value={String(raw)}
               onChange={v => { handleChange(v); if (isInline) saveInline(v) }}

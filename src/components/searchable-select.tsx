@@ -17,9 +17,11 @@ interface Props {
   autoFocus?: boolean
   // For dark surfaces (the CRM chat side panel).
   dark?: boolean
+  // Typed text that matches no option can be added (e.g. into Справочники) and is then selected.
+  onCreate?: (label: string) => Promise<unknown> | unknown
 }
 
-export function SearchableSelect({ options, value, onChange, placeholder = 'Выберите...', autoFocus, dark }: Props) {
+export function SearchableSelect({ options, value, onChange, placeholder = 'Выберите...', autoFocus, dark, onCreate }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [coords, setCoords] = useState<{ top: number; left: number; width: number; openUp: boolean } | null>(null)
@@ -43,6 +45,15 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Вы
   const filtered = !query || query === selected?.label
     ? options
     : options.filter(o => o.label.toLowerCase().includes(query.toLowerCase()))
+
+  const typed = query.trim()
+  const canCreate = !!onCreate && !!typed && typed !== selected?.label && !options.some(o => o.label.toLowerCase() === typed.toLowerCase())
+  const create = async () => {
+    await onCreate!(typed)
+    onChange(typed)
+    setOpen(false)
+    inputRef.current?.blur()
+  }
 
   useEffect(() => {
     if (!open) return
@@ -115,6 +126,9 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Вы
       if (open && filtered[highlight]) {
         e.preventDefault()
         handleSelect(filtered[highlight])
+      } else if (open && canCreate) {
+        e.preventDefault()
+        create()
       }
     } else if (e.key === 'Escape') {
       setOpen(false)
@@ -190,7 +204,7 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Вы
         >
           <div ref={listRef} className="max-h-48 overflow-y-auto py-1">
             {filtered.length === 0 ? (
-              <p className="text-[12px] text-slate-400 px-3 py-2 text-center">Не найдено</p>
+              !canCreate && <p className="text-[12px] text-slate-400 px-3 py-2 text-center">Не найдено</p>
             ) : (
               filtered.map((o, idx) => (
                 <button
@@ -213,6 +227,12 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Вы
               ))
             )}
           </div>
+          {canCreate && (
+            <button type="button" onMouseDown={e => { e.preventDefault(); create() }}
+              className={`w-full border-t px-3 py-2 text-left text-[12px] font-medium ${dark ? 'border-white/10 text-white hover:bg-white/10' : 'border-slate-100 text-indigo-600 hover:bg-indigo-50'}`}>
+              + Добавить «{typed}» в справочник
+            </button>
+          )}
         </div>,
         document.body
       )}
