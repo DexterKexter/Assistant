@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { km, seaPath } from '@/lib/sea-route'
 
 const fmt = (d: string | null | undefined) => {
   if (!d) return ''
@@ -92,21 +93,17 @@ const COORDS: Record<string, [number, number]> = {
   'Россия': [61.5240, 105.3188],
 }
 
-// Legs that go by water. ponytail: hand list of the routes we run; add a pair when a new sea leg appears.
-const SEA: [RegExp, RegExp][] = [
-  [/дубай|абу-даби|джебель/i, /бандар-аббас/i], // Persian Gulf
-  [/амирабад/i, /актау/i], // Caspian ferry
-]
-const isSea = (from: string, to: string) => SEA.some(([a, b]) => (a.test(from) && b.test(to)) || (b.test(from) && a.test(to)))
+const isSea = (from: string, to: string) => !!seaPath(from, to)
+const kmText = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} км`
 
 // Road geometry from the public OSRM demo router (no key).
 // ponytail: demo server, ~1 req/s fair use; self-host OSRM or a paid router if map traffic grows.
-async function roadRoute(a: [number, number], b: [number, number]): Promise<[number, number][] | null> {
+async function roadRoute(a: [number, number], b: [number, number]): Promise<{ path: [number, number][]; km: number } | null> {
   try {
     const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=simplified&geometries=geojson`)
     const d = await r.json()
     const c: [number, number][] | undefined = d.routes?.[0]?.geometry?.coordinates
-    return c ? c.map(([lng, lat]) => [lat, lng]) : null
+    return c ? { path: c.map(([lng, lat]) => [lat, lng]), km: d.routes[0].distance / 1000 } : null
   } catch { return null }
 }
 
@@ -257,13 +254,16 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
     const latlngs = points.map(p => p.coord)
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1], b = points[i]
-      if (isSea(a.label, b.label)) {
-        L.polyline([a.coord, b.coord], { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip('Море')
+      const sea = seaPath(a.label, b.label)
+      if (sea) {
+        L.polyline(sea.path, { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Море · ${kmText(sea.km)}`)
         continue
       }
-      const line = L.polyline([a.coord, b.coord], { color: '#6366f1', weight: 2.5, opacity: 0.35, dashArray: '4, 6' }).addTo(map).bindTooltip('По суше')
+      const line = L.polyline([a.coord, b.coord], { color: '#6366f1', weight: 2.5, opacity: 0.35, dashArray: '4, 6' }).addTo(map)
+        .bindTooltip(`По суше · ~${kmText(km(a.coord, b.coord))} напрямую`)
       roadRoute(a.coord, b.coord).then(road => {
-        if (road && mapInstance.current === map) { line.setLatLngs(road); line.setStyle({ opacity: 0.8, dashArray: undefined }) }
+        if (!road || mapInstance.current !== map) return
+        line.setLatLngs(road.path); line.setStyle({ opacity: 0.8, dashArray: undefined }); line.setTooltipContent(`По суше · ${kmText(road.km)}`)
       })
     }
 
