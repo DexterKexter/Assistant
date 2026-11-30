@@ -505,7 +505,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 md:flex md:h-full md:flex-col md:space-y-0 md:gap-3 md:[&>*]:shrink-0">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
@@ -642,7 +642,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
 
       {/* Map — hide in edit mode */}
       {tab === 'shipment' && !editing && (
-        <div className="rounded-xl overflow-hidden border border-slate-100" style={{ height: 200 }}>
+        // The map draws its own white rounded frame; the wrapper only sizes it (desktop: down to the bottom of the modal).
+        <div className="h-[220px] md:h-auto md:min-h-[220px] md:!shrink md:flex-1 rounded-2xl overflow-hidden shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)]">
           <ShipmentMap
             origin={shipment.origin}
             border={shipment.destination_station}
