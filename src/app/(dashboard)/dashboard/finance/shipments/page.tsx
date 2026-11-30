@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 type Row = MarginRow & {
   id: string; container_number: string | null; delivery_date: string | null; client: { name: string } | null
   origin: string | null; port: string | null; via: string | null; destination_station: string | null; destination_city: string | null
+  customs_est?: boolean // customs_cost was not typed in and comes from the «Растаможка» grid
 }
 type Period = 'all' | 'month' | 'prev' | 'year'
 type Show = 'all' | 'priced' | 'unpriced'
@@ -42,8 +43,14 @@ async function loadDelivered(period: Period): Promise<Row[]> {
     if (period === 'prev') q = q.lt('delivery_date', since('month'))
     const { data } = await q
     out.push(...((data as unknown as Row[]) ?? []))
-    if (!data || data.length < 1000) return out
+    if (!data || data.length < 1000) break
   }
+  // Customs not typed in: take it from the grid by the shipment card and net weight (computed in the database).
+  const missing = out.filter(s => s.customs_cost == null).map(s => s.id)
+  if (!missing.length) return out
+  const { data: est } = await createClient().rpc('customs_estimates', { ids: missing })
+  const byId = new Map((est as { id: string; amount: number }[] | null ?? []).map(e => [e.id, Number(e.amount)]))
+  return out.map(s => (byId.has(s.id) ? { ...s, customs_cost: byId.get(s.id)!, customs_est: true } : s))
 }
 
 // Финансы → Перевозки: delivered shipments, what they cost us and what is left from the client's price.
@@ -133,7 +140,9 @@ export default function FinanceShipmentsPage() {
                     {MONEY.map(([k]) => (
                       <td key={k} className={cn('px-2 py-2.5 text-right tabular-nums', k !== 'price' && k !== 'left' && 'hidden md:table-cell',
                         v[k] == null ? 'text-slate-300' : k === 'left' ? cn('font-semibold', v[k]! < 0 ? 'text-red-600' : 'text-emerald-600') : k === 'price' ? 'font-medium text-slate-900' : 'text-slate-600')}>
-                        {v[k] == null ? '—' : usd(v[k]!)}
+                        {v[k] == null ? '—' : k === 'customs_cost' && s.customs_est
+                          ? <span title="По сетке растаможки (вес нетто), в перевозке не вписана" className="border-b border-dashed border-slate-300">{usd(v[k]!)}</span>
+                          : usd(v[k]!)}
                       </td>
                     ))}
                   </tr>
