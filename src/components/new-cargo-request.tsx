@@ -7,6 +7,7 @@ import { SearchableSelect } from '@/components/searchable-select'
 import { createClient } from '@/lib/supabase/client'
 import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-requests'
 import type { Habit } from '@/lib/client-habits'
+import { nextHints, type RouteRow } from '@/lib/route-suggest'
 
 const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_id: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
 const CONTAINER_TYPES = [
@@ -68,6 +69,19 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
   useEffect(() => {
     createClient().from('senders').select('id, name, phone').order('name').then(({ data }) => setSenders(data ?? []))
   }, [])
+  // Past routes for the next-point hints (shipments + earlier requests).
+  // ponytail: up to ~6k rows counted in the browser; move to an SQL view if history outgrows that.
+  const [history, setHistory] = useState<RouteRow[]>([])
+  useEffect(() => {
+    const db = createClient()
+    Promise.all([
+      db.from('shipments').select('origin, port, via, destination_station, destination_city').limit(5000),
+      db.from('cargo_requests').select('origin, port, transit, station, destination').limit(1000),
+    ]).then(([s, r]) => setHistory([
+      ...(s.data ?? []).map(x => ({ origin: x.origin, port: x.port, transit: x.via, station: x.destination_station, destination: x.destination_city })),
+      ...(r.data ?? []),
+    ]))
+  }, [])
   // A value missing from Справочники is added there right away.
   const addRef = (category: string) => async (name: string) => {
     const { error } = await createClient().from('reference_items').insert({ category, name })
@@ -81,6 +95,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
     container_size: h.size === 20 || h.size === 45 ? String(h.size) : '40', container_type: CONTAINER_TYPES.some(([t]) => t === h.type) ? h.type : d.container_type,
     cargo: known('cargo', h.cargo), sender_id: senders.find(s => s.name === h.sender)?.id ?? d.sender_id,
   }))
+  const hint = nextHints(history, draft)
   const stationRef = (refs.station ?? []).find(o => o.value === draft.station)
   const via = draft.station ? stationEn(draft.station, stationRef?.name_en) : ''
   const draftSender = senders.find(s => s.id === draft.sender_id)
@@ -199,7 +214,18 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
                 {ROUTE.map(([key, label, , category]) => (
-                  <SearchableSelect key={key} placeholder={label} onCreate={addRef(category)} options={refs[category] ?? []} value={draft[key]} onChange={v => set(key, v)} />
+                  <div key={key} className="min-w-0">
+                    <SearchableSelect placeholder={label} onCreate={addRef(category)} options={refs[category] ?? []} value={draft[key]} onChange={v => set(key, v)} />
+                    {/* Most common next point after the previous one; click fills it. */}
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {hint?.key === key && hint.hints.map(h => (
+                        <button key={h.value} type="button" onClick={() => set(key, h.value)} title={h.pct === null ? 'Обычный маршрут' : `${h.pct}% перевозок`}
+                          className="flex h-6 max-w-full items-center gap-1 rounded-md bg-white px-2 text-[11px] font-medium text-slate-700 ring-1 ring-slate-200 hover:ring-indigo-300">
+                          <span className="truncate">{h.value}</span>{h.pct !== null && <span className="tabular-nums text-slate-400">{h.pct}%</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
               {draft.origin && draft.destination && (
