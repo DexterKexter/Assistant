@@ -181,24 +181,25 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
           </div>
 
           {/* Container: illustration + size, type and the rest, as in the new shipment window. A request has no container number yet. */}
-          <div className="grid grid-cols-1 items-center gap-5 rounded-2xl bg-white/50 p-4 ring-1 ring-white/80 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+          <div className="grid grid-cols-1 gap-5 rounded-2xl bg-white/50 p-4 ring-1 ring-white/80 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
             {/* The size sits right under the picture it changes. */}
-            <div className="flex flex-col items-center gap-3">
+            <div className="flex flex-col items-center justify-between gap-3">
               <div className="flex min-h-[140px] w-full items-center justify-center"><ContainerArt size={draft.container_size} color={containerTypeColor(draft.container_type)} /></div>
               <div className="grid w-full max-w-[440px] grid-cols-3 gap-1 [&>button]:h-8" role="group" aria-label="Размер контейнера">{(['20', '40', '45'] as const).map(v => pill(`${v} ft`, draft.container_size === v, () => set('container_size', v)))}</div>
             </div>
-            <div className="space-y-4">
+            {/* Same height as the picture column: «Тип» on top, prices level with the size buttons. */}
+            <div className="flex flex-col justify-between gap-4">
               <div>
                 <p className={labelCls}>Тип</p>
                 <div className="flex flex-wrap gap-1">{CONTAINER_TYPES.map(([v, cls]) => pill(v, draft.container_type === v, () => set('container_type', v), cls))}</div>
               </div>
-              <div className="grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label><span className={labelCls}>Дата загрузки</span><input type="date" className={inpCls} value={draft.loading_date} onChange={e => set('loading_date', e.target.value)} /></label>
                 <div><span className={labelCls}>Товар</span><SearchableSelect placeholder="Выберите..." onCreate={addRef('cargo')} options={refs.cargo ?? []} value={draft.cargo} onChange={v => set('cargo', v)} /></div>
                 <label><span className={labelCls}>Вес, кг</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.weight_kg} onChange={e => set('weight_kg', e.target.value)} /></label>
               </div>
               {/* Internal numbers: they go into the shipment, never into the carrier's Telegram message. */}
-              <div className="grid grid-cols-2 gap-3 border-t border-slate-200/70 pt-4">
+              <div className="grid grid-cols-2 gap-3">
                 <label><span className={labelCls}>Доставка до РК, $</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.delivery_cost} onChange={e => set('delivery_cost', e.target.value)} /></label>
                 <label><span className={labelCls}>Цена клиенту, $</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.price} onChange={e => set('price', e.target.value)} /></label>
               </div>
