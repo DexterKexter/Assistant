@@ -21,9 +21,9 @@ type Fact = [typeof Ship, string, string | null | undefined]
 type Column = { key: string; title: string; icon: typeof Ship; cards: Card[]; total: number; more?: string }
 
 const LIMIT = 15
+const DELIVERED_DAYS = 14
 const SLOW_TRANSIT_DAYS = 50 // ponytail: fixed threshold (median Dubai → border is 36); per-route norms if it gets noisy
 const DAY = 86400000
-const BOARD = STAGES.filter((st): st is Exclude<Stage, 'delivered'> => st !== 'delivered')
 
 // The later it is, the louder the icon.
 const dueIcon = (d: number) => (d <= -3 ? Flame : d < 0 ? TriangleAlert : d === 0 ? BellRing : d <= 3 ? Hourglass : CircleCheck)
@@ -70,6 +70,8 @@ export default function PipelinePage() {
       active().is('customs_date', null).is('arrival_date', null).not('departure_date', 'is', null).order('departure_date').limit(LIMIT),
       active().is('customs_date', null).not('arrival_date', 'is', null).order('arrival_date').limit(LIMIT),
       active().not('customs_date', 'is', null).order('customs_date').limit(LIMIT),
+      // ponytail: only the last DELIVERED_DAYS of deliveries, older ones live in the shipments list
+      open().gte('delivery_date', new Date(now - DELIVERED_DAYS * DAY).toLocaleDateString('sv-SE')).order('delivery_date', { ascending: false }).limit(LIMIT),
     ]).then(([requests, ...ships]) => {
       if (requests.error || ships.some(r => r.error)) { setError('Не удалось загрузить воронку. Обновите страницу.'); return }
 
@@ -111,18 +113,19 @@ export default function PipelinePage() {
           size: s.container_size ? `${s.container_size} ft` : undefined, chip: chip[stage], due,
         }
       }
-      const meta: Record<Exclude<Stage, 'delivered'>, Pick<Column, 'title' | 'icon' | 'more'>> = {
+      // Columns named by the points the container passes: export port → transit border → KZ station → customs → client.
+      const meta: Record<Stage, Pick<Column, 'title' | 'icon' | 'more'>> = {
         loading: { title: 'Загрузка', icon: Package },
-        export: { title: 'Экспорт', icon: Anchor },
-        transit: { title: 'В пути', icon: Ship, more: '/dashboard/shipments?status=in_transit' },
-        border: { title: 'Граница', icon: Flag, more: '/dashboard/shipments?status=arrived' },
+        export: { title: 'Бандар-Аббас / Циндао / Поти', icon: Anchor },
+        transit: { title: 'Амирабад / Сарахс / Хоргос', icon: Ship, more: '/dashboard/shipments?status=in_transit' },
+        border: { title: 'Актау / Алматы / Сарыагаш', icon: Flag, more: '/dashboard/shipments?status=arrived' },
         customs: { title: 'Таможня', icon: Stamp },
+        delivered: { title: 'Склад клиента', icon: Warehouse },
       }
       setError('')
       setColumns([
         { key: 'request', title: 'Заявка', icon: ClipboardList, cards: reqs, total: reqs.length },
-        // Delivered shipments leave the board; they live in the shipments list.
-        ...BOARD.map((st, i) => ({ key: st, ...meta[st], cards: (ships[i].data || []).map(shipCard(st)), total: ships[i].count || 0 })),
+        ...STAGES.map((st, i) => ({ key: st, ...meta[st], cards: (ships[i].data || []).map(shipCard(st)), total: ships[i].count || 0 })),
       ])
     })
   }, [now, tick, selectedId]) // selectedId: dates may have been edited in the shipment modal, reload when it closes
@@ -145,13 +148,13 @@ export default function PipelinePage() {
       {!columns && !error && <div role="status" aria-label="Загружаем воронку" className="skeleton h-64 rounded-xl" />}
       {columns && (
         <div className="-mx-3 snap-x snap-mandatory overflow-x-auto scroll-px-3 px-3 pb-2 md:mx-0 md:snap-none md:px-0">
-          <div className="flex items-start gap-2.5 md:grid md:min-w-[1620px] md:grid-cols-6">
+          <div className="flex items-start gap-2.5 md:grid md:min-w-[1890px] md:grid-cols-7">
             {columns.map(col => (
               // ponytail: mouse drag only; keyboard users change the dates on the shipment page
               <div key={col.key} onDragOver={e => { if (drag && col.key !== 'request') { e.preventDefault(); setOver(col.key) } }} onDrop={() => drop(col.key)}
                 className={cn('w-[calc(100vw-1.5rem)] shrink-0 snap-start rounded-xl bg-slate-100/70 p-2 md:w-auto md:min-w-0', over === col.key && drag?.stage !== col.key && 'ring-2 ring-indigo-400')}>
-                <div className="flex items-center gap-1.5 px-1 pb-1.5 text-[13px] font-semibold text-slate-800">
-                  <col.icon className="h-4 w-4 text-slate-400" />{col.title}
+                <div className="flex items-start gap-1.5 px-1 pb-1.5 text-[13px] font-semibold leading-[18px] text-slate-800">
+                  <col.icon className="mt-px h-4 w-4 shrink-0 text-slate-400" />{col.title}
                   <span className="ml-auto text-[12px] font-medium tabular-nums text-slate-400">{col.total}</span>
                 </div>
                 {col.cards.length === 0 && <p className="px-1 py-6 text-center text-[12px] text-slate-400">Пусто</p>}
