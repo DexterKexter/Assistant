@@ -8,7 +8,7 @@ import { ShipmentTimeline, type TimelineField } from '@/components/shipment-time
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Ticket, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin } from 'lucide-react'
+import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin } from 'lucide-react'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { DetailIcon } from '@/components/detail-icon'
 import { useProfile } from '@/lib/useProfile'
@@ -725,14 +725,15 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       )}
 
       {/* === DOCUMENTS TAB === */}
-      {/* Loading paperwork: seal, weighbridge ticket and gross weight — what the documents are checked against. */}
+      {/* Loading paperwork: seal, gross weight (container + cargo) and net cargo weight — what the documents are checked against. */}
       {tab === 'documents' && !isCreateMode && (
         <div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {([
               { field: 'seal_number', label: 'Пломба', Icon: Lock, value: shipment.seal_number, type: 'text' as const },
-              { field: 'weighbridge_ticket', label: 'Тикет весов', Icon: Ticket, value: shipment.weighbridge_ticket, type: 'text' as const },
               { field: 'gross_kg', label: 'Брутто', Icon: Weight, value: shipment.gross_kg ? `${Number(shipment.gross_kg).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
+              // Net = cargo only (weight_tons, filled by the bot from the waybill); shown in kg like gross, edited in tonnes.
+              { field: 'weight_tons', label: (editing || inlineField === 'weight_tons') ? 'Нетто, т' : 'Нетто', Icon: Package, value: shipment.weight_tons ? `${Math.round(Number(shipment.weight_tons) * 1000).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
             ]).map(({ field, label, Icon, value, type }) => (editing || inlineField === field) ? (
               // Editing: the usual field input inside the same tile.
               <div key={field} className="rounded-2xl bg-white p-2.5 ring-1 ring-slate-900/[0.04]"><EditField icon={<Icon className="w-3.5 h-3.5" />} label={label} field={field} type={type} /></div>
