@@ -9,6 +9,7 @@ import { FinanceTabs } from '@/components/finance-tabs'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, SearchInput } from '@/components/filter-bar'
+import Link from 'next/link'
 import { fmtDate } from '@/lib/utils'
 
 type Supplier = { id: string; name: string; count: number; paid: number; last: string | null }
@@ -28,7 +29,7 @@ async function loadShipments(): Promise<Ship[]> {
 }
 
 // Финансы → Поставщики: the carriers (they supply the containers) with how much work and money went to each.
-// The supplier's own finance page comes later.
+// A row opens the carrier's dossier page.
 export default function SuppliersPage() {
   const [rows, setRows] = useState<Supplier[] | null>(null)
   const [search, setSearch] = useState('')
@@ -73,13 +74,15 @@ export default function SuppliersPage() {
           // Same row as the counterparties list: initial in a square, name + activity, money on the right.
           <ul className="divide-y divide-slate-100">
             {visible.map(s => (
-              <li key={s.id} className="flex items-center gap-3 px-4 py-3">
+              <li key={s.id}>
+                <Link href={`/dashboard/carriers/${s.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50/70">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[13px] font-semibold text-slate-600">{s.name.charAt(0).toUpperCase()}</div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-semibold text-slate-900">{s.name}</p>
                   <p className="truncate text-[12px] text-slate-400">{s.count ? `${s.count} ${word(s.count)} · последняя ${fmtDate(s.last)}` : 'перевозок нет'}</p>
                 </div>
                 <p className="shrink-0 text-[14px] font-semibold tabular-nums text-slate-900">{s.paid ? usd(s.paid) : <span className="text-slate-300">—</span>}</p>
+                </Link>
               </li>
             ))}
           </ul>
