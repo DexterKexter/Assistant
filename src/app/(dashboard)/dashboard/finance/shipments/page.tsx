@@ -23,7 +23,7 @@ type Show = 'all' | 'priced' | 'unpriced'
 const COLS = 'id, container_number, delivery_date, client:clients(name), origin, port, via, destination_station, destination_city, delivery_cost, customs_cost, truck_cost, additional_cost, price'
 type MoneyKey = 'delivery_cost' | 'customs_cost' | 'truck_cost' | 'additional_cost' | 'price' | 'left'
 const MONEY: [MoneyKey, string][] = [['delivery_cost', 'Перевозка'], ['customs_cost', 'Растаможка'], ['truck_cost', 'Авто'], ['additional_cost', 'Доп.'], ['price', 'Цена'], ['left', 'Остаётся']]
-const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
+const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
 const route = (s: Row) => [s.origin, s.port, s.via, s.destination_station, s.destination_city].filter(Boolean).join(' → ')
 // First day of this month / last month / this year as YYYY-MM-DD.
 const since = (p: Period) => {
