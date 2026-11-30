@@ -169,7 +169,6 @@ export function ShipmentMap({ origin, border, destination, departureDate, arriva
 
     const map = L.map(mapRef.current, {
       zoomControl: true,
-      attributionControl: false,
       dragging: true,
       touchZoom: true,
       doubleClickZoom: true,
@@ -182,11 +181,13 @@ export function ShipmentMap({ origin, border, destination, departureDate, arriva
       maxBoundsViscosity: 1.0,
     }).setView(points[0].coord, 4)
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-      maxZoom: 12,
-      noWrap: true,
-      bounds: [[-85, -180], [85, 180]],
+    // CARTO basemaps now demand an API key; Esri's light gray canvas is keyless (attribution required).
+    const esri = (layer: string) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${layer}/MapServer/tile/{z}/{y}/{x}`, {
+      maxZoom: 12, noWrap: true, bounds: [[-85, -180], [85, 180]], attribution: '© Esri',
     }).addTo(map)
+    map.attributionControl.setPrefix(false)
+    esri('World_Light_Gray_Base')
+    esri('World_Light_Gray_Reference') // city and country labels
 
     // Add markers
     points.forEach((p, i) => {
