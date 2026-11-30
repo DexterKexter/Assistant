@@ -1,14 +1,19 @@
-// What we owe a supplier (carrier). Owed = «Доставка» (delivery_cost, USD) of all its shipments;
-// paid = expense operations whose counterparty is this supplier. Payments cover the oldest shipments first,
-// so the current debt (for shipments still on the way) is what is left of the total, up to their cost.
-export type DebtShipment = { delivery_cost: number | null; delivered: boolean }
+// What we owe a supplier (carrier). Its price for a shipment is «Доставка» (delivery_cost, USD).
+// We owe it once the container has reached the KZ border (arrival date, or a later stage); before that the amount
+// only counts in the total. Paid = expense operations whose counterparty is this supplier.
+export type DebtShipment = { delivery_cost: number | null; reachedBorder: boolean }
 
 export function supplierDebt(shipments: DebtShipment[], paid: number): { total: number; current: number } {
-  const owed = shipments.reduce((t, s) => t + (s.delivery_cost ?? 0), 0)
-  const onTheWay = shipments.filter(s => !s.delivered).reduce((t, s) => t + (s.delivery_cost ?? 0), 0)
-  const total = Math.max(0, owed - paid)
-  return { total, current: Math.min(total, onTheWay) }
+  const sum = (list: DebtShipment[]) => list.reduce((t, s) => t + (s.delivery_cost ?? 0), 0)
+  return {
+    total: Math.max(0, sum(shipments) - paid),
+    current: Math.max(0, sum(shipments.filter(s => s.reachedBorder)) - paid),
+  }
 }
+
+// Reached the KZ border: arrival date or any later stage.
+export const reachedBorder = (s: { arrival_date?: string | null; customs_date?: string | null; delivery_date?: string | null; is_completed?: boolean | null }) =>
+  !!(s.arrival_date || s.customs_date || s.delivery_date || s.is_completed)
 
 // A payment in USD: the amount itself, or what reached a USD account. Other currencies are left out.
 // ponytail: no FX conversion; add it when suppliers get paid in tenge.

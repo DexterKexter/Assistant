@@ -1,18 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-const { supplierDebt, paidUsd } = await import('../src/lib/supplier-debt.ts')
+const { supplierDebt, paidUsd, reachedBorder } = await import('../src/lib/supplier-debt.ts')
 
 const ships = [
-  { delivery_cost: 6000, delivered: true },
-  { delivery_cost: 5000, delivered: true },
-  { delivery_cost: 7000, delivered: false },
-  { delivery_cost: null, delivered: false },
+  { delivery_cost: 6000, reachedBorder: true },
+  { delivery_cost: 5000, reachedBorder: true },
+  { delivery_cost: 7000, reachedBorder: false }, // still before the border: not owed yet
+  { delivery_cost: null, reachedBorder: true },
 ]
 
-test('total = all delivery costs minus payments; current = the part for shipments on the way', () => {
-  assert.deepEqual(supplierDebt(ships, 0), { total: 18000, current: 7000 })
-  assert.deepEqual(supplierDebt(ships, 12000), { total: 6000, current: 6000 }) // old ones paid, part of the open one too
-  assert.deepEqual(supplierDebt(ships, 20000), { total: 0, current: 0 }) // overpaid: no debt
+test('current = shipments at or past the KZ border minus payments; total = all minus payments', () => {
+  assert.deepEqual(supplierDebt(ships, 0), { total: 18000, current: 11000 })
+  assert.deepEqual(supplierDebt(ships, 4000), { total: 14000, current: 7000 })
+  assert.deepEqual(supplierDebt(ships, 11000), { total: 7000, current: 0 })
+  assert.deepEqual(supplierDebt(ships, 20000), { total: 0, current: 0 })
+})
+
+test('border reached: arrival or any later stage', () => {
+  assert.equal(reachedBorder({ arrival_date: '2026-11-04' }), true)
+  assert.equal(reachedBorder({ delivery_date: '2026-11-04' }), true)
+  assert.equal(reachedBorder({ is_completed: true }), true)
+  assert.equal(reachedBorder({ arrival_date: null }), false)
 })
 
 test('payments count in USD only', () => {
