@@ -259,3 +259,63 @@ export async function waybillButton(cb: Cb) {
   }
   return Promise.all([stamp(cb, `✅ Confirmed by ${by}`), notice('Saved, thank you!')])
 }
+
+// «Бот, разбери этот снимок» from the director / owner: read a weighbridge ticket and report it, nothing is saved.
+// context = text around the photo (its caption, the replied message, the sender's text just before it): seal and size
+// are often typed there rather than printed on the ticket.
+const PARSE = z.object({
+  date: z.string().nullable().describe('weighing date as dd.mm.yyyy'),
+  time: z.string().nullable().describe('weighing time hh:mm'),
+  vehicle: z.string().nullable().describe('vehicle / truck number'),
+  container: CONTAINER_FIELD,
+  ticket: z.string().nullable().describe('ticket number (No.)'),
+  seal: z.string().nullable().describe('seal number: on the ticket, on a seal in the photo, or in the context text'),
+  grossKg: z.number().nullable().describe('the ticket NET weight in kg (2nd minus 1st weighing) — this is cargo + container'),
+  size: z.number().nullable().describe('container size 20 or 40 if stated in the context text, else null'),
+})
+
+export async function parseTicket(chatId: number, replyTo: number, file: TgFile, context: string, lang: 'ru' | 'en') {
+  const en = lang === 'en'
+  const say = (t: string) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: replyTo } })
+  await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
+  let t: z.infer<typeof PARSE>
+  try {
+    t = await read(file, PARSE, `This should be a weighbridge ticket or waybill for a shipping container. Read the fields. Do not guess: null if not found.\nText sent with the photo:\n${context.slice(0, 2000) || '—'}`)
+  } catch (e) {
+    console.error('ticket parse', e)
+    return say(en ? '⚠️ Could not read the photo. Please send it again.' : '⚠️ Не получилось прочитать снимок. Пришлите ещё раз.')
+  }
+  const container = normContainer(t.container)
+  const db = createServiceClient()
+  // Size and presence in the system from our own records first.
+  const [{ data: req }, { data: ship }] = container
+    ? await Promise.all([
+        db.from('cargo_requests').select('request_number, container_size').eq('container_number', container).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+        db.from('shipments').select('container_size').eq('container_number', container).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      ])
+    : [{ data: null }, { data: null }]
+  const size = (ship?.container_size ?? req?.container_size ?? (t.size === 20 || t.size === 40 ? t.size : null)) as number | null
+  const n = (v: number) => `${v.toLocaleString(en ? 'en-US' : 'ru-RU')} ${en ? 'kg' : 'кг'}`
+  const gross = t.grossKg && t.grossKg > 0 ? Math.round(t.grossKg) : null
+  const weight = (s: number) => [
+    `➖ ${en ? `Container tare ${s} ft` : `Тара контейнера ${s} ft`}: ${n(TARE[s])}`,
+    `📦 ${en ? 'Net (cargo)' : 'Нетто (груз)'}: ${n(cargoWeight(gross!, s))}`,
+  ]
+  return say([
+    en ? '📄 Weighbridge ticket — parsed' : '📄 Весовая накладная — разбор',
+    '',
+    `📅 ${en ? 'Date' : 'Дата'}: ${[t.date, t.time].filter(Boolean).join(', ') || '—'}`,
+    `🚛 ${en ? 'Truck' : 'Машина'}: ${t.vehicle || '—'}`,
+    `📦 ${en ? 'Container' : 'Контейнер'}: ${container ?? '—'}${size ? ` (${size} ft)` : ''}`,
+    ...(container && !containerValid(container) ? [en ? '⚠️ Check digit does not match — verify the number.' : '⚠️ Контрольная цифра не сходится — проверьте номер.'] : []),
+    `🧾 ${en ? 'Ticket' : 'Тикет'}: ${t.ticket ? `${en ? '#' : '№'}${t.ticket}` : '—'}`,
+    `🔒 ${en ? 'Seal' : 'Пломба'}: ${t.seal || '—'}`,
+    '',
+    ...(gross
+      ? [`⚖️ ${en ? 'Gross (with container)' : 'Брутто (с контейнером)'}: ${n(gross)}`,
+         ...(size ? weight(size) : [en ? 'Size unknown — both options:' : 'Размер не указан — оба варианта:', ...weight(20), ...weight(40)])]
+      : [en ? '⚖️ Weight: — (not found)' : '⚖️ Вес: — (не найден)']),
+    ...(container && !req && !ship ? ['', en ? `⚠️ Container ${container} is not in the system — no request or shipment.` : `⚠️ Контейнера ${container} нет в базе — ни заявки, ни перевозки.`] : []),
+    ...(req ? ['', en ? `🔗 Request #${pad(req.request_number)}` : `🔗 Заявка #${pad(req.request_number)}`] : []),
+  ].join('\n'))
+}

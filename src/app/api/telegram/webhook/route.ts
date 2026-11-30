@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { isProvided, provided, providedButton, waybillButton } from '@/lib/telegram-carrier'
+import { isProvided, parseTicket, provided, providedButton, waybillButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
@@ -21,7 +21,7 @@ type TgMessage = {
   video?: TgFile
   voice?: TgFile
   audio?: TgFile
-  reply_to_message?: { message_id: number; from?: { id: number }; text?: string; caption?: string }
+  reply_to_message?: { message_id: number; date: number; from?: { id: number }; text?: string; caption?: string; photo?: TgFile[]; document?: TgFile }
 }
 
 // The assistant remembers the last 10 turns of the last 2 hours; "/new" starts over.
@@ -33,6 +33,10 @@ const STAFF_GROUPS = [FINOP_CHAT]
 // In groups the assistant answers only the director — in any group, carrier groups included (his call:
 // carriers then see the answer). ponytail: hardcoded Telegram id (Нуржан); a profile flag if it's ever more than one person.
 const DIRECTOR = 72964163
+// «Бот, разбери этот снимок» (reply to a photo, or a photo with that caption): the director and Димаш, any chat.
+const TICKET_READERS = [DIRECTOR, 2083571615]
+const docFile = (x?: { photo?: TgFile[]; document?: TgFile }) =>
+  x?.photo?.at(-1) ?? (x?.document?.mime_type?.match(/^(image\/|application\/pdf)/) ? x.document : undefined)
 // \b is ASCII-only in JS, hence the Unicode lookahead for «бот».
 // In a group: "/ai …", "бот, …", "@sti_log_bot …" or (staff group only) a reply to the bot's own message.
 const CALL = /^\/(ai|ии)(@\w+)?(?![\p{L}\p{N}_])|(^|\s)(бот|bot|@sti_log_bot)(?![\p{L}\p{N}_])[,:]?/iu
@@ -163,6 +167,27 @@ export async function POST(req: Request) {
       reply_to_message_id: m.reply_to_message?.message_id ?? null,
       sent_at: new Date(m.date * 1000).toISOString(),
     }, { onConflict: 'chat_id,message_id', ignoreDuplicates: true })
+  }
+
+  // Photo/PDF reading on request: in a group it needs the call word, in the private chat any caption will do.
+  if (TICKET_READERS.includes(m.from.id)) {
+    const own = m.text ?? m.caption ?? ''
+    const file = docFile(m) ?? docFile(m.reply_to_message)
+    if (file && (m.chat.type === 'private' ? own.trim() : CALL.test(own))) {
+      const ask = own.replace(CALL, ' ').trim()
+      const lang = /[а-яё]/i.test(ask || own) ? 'ru' : 'en'
+      const r = m.reply_to_message
+      after(async () => {
+        // Seal and size are often typed next to the photo: its caption, and what its sender wrote just around it.
+        const around = r && r.from && m.chat.type !== 'private'
+          ? (await db.from('telegram_messages').select('text').eq('chat_id', m.chat.id).eq('from_id', r.from.id).not('text', 'is', null)
+              .gte('sent_at', new Date((r.date - 600) * 1000).toISOString()).lte('sent_at', new Date((r.date + 300) * 1000).toISOString())
+              .order('sent_at').limit(6)).data?.map(x => x.text) ?? []
+          : []
+        await parseTicket(m.chat.id, m.message_id, file, [ask, r?.caption, r?.text, ...around].filter(Boolean).join('\n'), lang)
+      })
+      return Response.json({ ok: true })
+    }
   }
 
   // Carrier group: "request 0022 container provided …" as text, as a photo caption,
