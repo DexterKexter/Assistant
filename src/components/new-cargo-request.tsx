@@ -8,7 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-requests'
 import type { Habit } from '@/lib/client-habits'
 
-const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_id: '', shipper_phone: '', weight_kg: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
+const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_id: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
 const CONTAINER_TYPES = [
   ['Выкупной', 'bg-indigo-500 text-white border-indigo-500'], ['Возвратный', 'bg-amber-500 text-white border-amber-500'], ['Собственный', 'bg-emerald-500 text-white border-emerald-500'],
   ['Малшы', 'bg-violet-500 text-white border-violet-500'], ['Sinorail', 'bg-indigo-500 text-white border-indigo-500'],
@@ -107,6 +107,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
         loading_date: draft.loading_date || null, supplier: carrier?.name ?? null, carrier_id: draft.carrier_id || null,
         sender_id: draft.sender_id || null, shipper_phone, weight_kg: draft.weight_kg ? Number(draft.weight_kg) : null,
         container_size: Number(draft.container_size), container_owner: draft.container_owner || null, status: 'draft',
+        delivery_cost: draft.delivery_cost ? Number(draft.delivery_cost) : null, price: draft.price ? Number(draft.price) : null,
         port: draft.port || null, transit: draft.transit || null, station: draft.station || null, via: via || null,
         ...(chat && { chat_id: chat.id, source: 'whatsapp' }),
       }).select('id').single()
@@ -180,6 +181,11 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
                 <label><span className={labelCls}>Дата загрузки</span><input type="date" className={inpCls} value={draft.loading_date} onChange={e => set('loading_date', e.target.value)} /></label>
                 <div><span className={labelCls}>Товар</span><SearchableSelect placeholder="Выберите..." onCreate={addRef('cargo')} options={refs.cargo ?? []} value={draft.cargo} onChange={v => set('cargo', v)} /></div>
                 <label><span className={labelCls}>Вес, кг</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.weight_kg} onChange={e => set('weight_kg', e.target.value)} /></label>
+              </div>
+              {/* Internal numbers: they go into the shipment, never into the carrier's Telegram message. */}
+              <div className="grid grid-cols-2 gap-3 border-t border-slate-200/70 pt-4">
+                <label><span className={labelCls}>Доставка до РК, $</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.delivery_cost} onChange={e => set('delivery_cost', e.target.value)} /></label>
+                <label><span className={labelCls}>Цена клиенту, $</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.price} onChange={e => set('price', e.target.value)} /></label>
               </div>
             </div>
           </div>
