@@ -91,6 +91,7 @@ type Request = {
   client_id: string | null; container_size: number; container_type: string | null; origin: string | null; destination: string | null
   carrier_id: string | null; sender_id: string | null; sender_name: string | null; loading_date: string | null
   created_by: string | null; sender: { name: string } | null
+  port: string | null; transit: string | null; station: string | null
 }
 
 // The request's shipment, created on first need. An open shipment with the same container is reused instead of duplicated.
@@ -102,7 +103,7 @@ async function ensureShipment(db: SupabaseClient, r: Request, container: string)
   if (!id) {
     const { data, error } = await db.from('shipments').insert({
       client_id: r.client_id, container_number: container, container_size: r.container_size, container_type: r.container_type,
-      origin: r.origin, destination_city: r.destination, carrier_id: r.carrier_id, sender_id: r.sender_id,
+      origin: r.origin, port: r.port, via: r.transit, destination_station: r.station, destination_city: r.destination, carrier_id: r.carrier_id, sender_id: r.sender_id,
       sender_name: r.sender_name ?? r.sender?.name ?? null, loading_date: r.loading_date, manager_id: r.created_by,
       notes: `Из заявки #${pad(r.request_number)}`,
     }).select('id').single()
@@ -195,7 +196,7 @@ type Cb = { id: string; data: string; from: { id: number; first_name?: string; l
 const stamp = (cb: Cb, footer: string) =>
   tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `${(cb.message.text ?? '').replace(/\n\nConfirm\?$/, '')}\n\n${footer}` })
 
-const REQUEST_COLS = 'id, request_number, shipment_id, carrier_provided_at, container_number, client_id, container_size, container_type, origin, destination, carrier_id, sender_id, sender_name, loading_date, created_by, sender:senders(name)'
+const REQUEST_COLS = 'id, request_number, shipment_id, carrier_provided_at, container_number, client_id, container_size, container_type, origin, destination, carrier_id, sender_id, sender_name, loading_date, created_by, port, transit, station, sender:senders(name)'
 
 export async function providedButton(cb: Cb) {
   const [, action, author, number, container] = cb.data.split(':')

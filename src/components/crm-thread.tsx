@@ -290,7 +290,7 @@ const P = {
   muted: 'text-[12px] text-slate-500',
 }
 
-const emptyRequest = { origin: '', destination: '', container_size: 40, container_type: '', loading_date: '', cargo: '', sender: '', supplier: '' }
+const emptyRequest = { origin: '', port: '', transit: '', station: '', destination: '', container_size: 40, container_type: '', loading_date: '', cargo: '', sender: '', supplier: '' }
 // Same list as the shipment form.
 const CONTAINER_TYPES = ['Выкупной', 'Возвратный', 'Собственный', 'Малшы', 'Арендованный', 'Sinorail']
 type ChatRequest = { id: string; request_number: number; origin: string; destination: string; container_size: number; loading_date: string | null }
@@ -345,7 +345,7 @@ function ChatRequests({ chat, clientName }: { chat: CrmChat; clientName: string 
     setSaving(true); setError('')
     const { data, error } = await supabase.from('cargo_requests').insert({
       client_name: (clientName || chat.phone || 'Без имени').slice(0, 120), phone: chat.phone || '', client_id: chat.client_id, chat_id: chat.id, source: 'whatsapp',
-      origin: draft.origin, destination: draft.destination, container_size: draft.container_size, container_type: draft.container_type || null,
+      origin: draft.origin, port: draft.port || null, transit: draft.transit || null, station: draft.station || null, destination: draft.destination, container_size: draft.container_size, container_type: draft.container_type || null,
       loading_date: draft.loading_date || null, sender_name: draft.sender || null, supplier: supplier?.name || null, carrier_id: supplier?.id || null,
     }).select(fields).single()
     if (error || !data) { setError(error?.message || 'Не удалось создать заявку'); setSaving(false); return }
@@ -396,11 +396,21 @@ function ChatRequests({ chat, clientName }: { chat: CrmChat; clientName: string 
                 )}
                 <div>
                   <p className={section}>Маршрут</p>
-                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  {/* Every point the container passes, in order; only «Откуда» and «Куда» are required. */}
+                  <div className="grid grid-cols-2 gap-2">
                     <SearchableSelect placeholder="Откуда" options={refs.city || []} value={draft.origin} onChange={v => setDraft({ ...draft, origin: v })} />
-                    <ArrowRight className="size-4 text-slate-300" aria-hidden="true" />
-                    <SearchableSelect placeholder="Куда" options={refs.city || []} value={draft.destination} onChange={v => setDraft({ ...draft, destination: v })} />
+                    <SearchableSelect placeholder="Порт перевалки" options={refs.port || []} value={draft.port} onChange={v => setDraft({ ...draft, port: v })} />
+                    <SearchableSelect placeholder="Промежуточный пункт" options={refs.via || []} value={draft.transit} onChange={v => setDraft({ ...draft, transit: v })} />
+                    <SearchableSelect placeholder="Погранпереход КЗ" options={refs.station || []} value={draft.station} onChange={v => setDraft({ ...draft, station: v })} />
+                    <div className="col-span-2"><SearchableSelect placeholder="Куда" options={refs.city || []} value={draft.destination} onChange={v => setDraft({ ...draft, destination: v })} /></div>
                   </div>
+                  {draft.origin && (
+                    <p className="mt-2 flex flex-wrap items-center gap-1 text-[12px] text-slate-500">
+                      {[draft.origin, draft.port, draft.transit, draft.station, draft.destination].filter(Boolean).map((p, i) => (
+                        <span key={i} className="flex items-center gap-1">{i > 0 && <ArrowRight className="size-3 text-slate-300" aria-hidden="true" />}{p}</span>
+                      ))}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className={section}>Контейнер</p>
