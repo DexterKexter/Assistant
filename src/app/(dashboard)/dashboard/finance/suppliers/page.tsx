@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
-import { Truck, Container, Receipt } from 'lucide-react'
+import { Truck, Container, Receipt, Clock } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
 import { PageHeader } from '@/components/page-header'
@@ -11,9 +11,11 @@ import { StatCard } from '@/components/stat-card'
 import { FilterBar, SearchInput } from '@/components/filter-bar'
 import Link from 'next/link'
 import { fmtDate } from '@/lib/utils'
+import { cpKey } from '@/lib/counterparties'
+import { paidUsd, reachedBorder, supplierDebt } from '@/lib/supplier-debt'
 
-type Supplier = { id: string; name: string; count: number; paid: number; last: string | null }
-type Ship = { carrier_id: string | null; delivery_cost: number | null; departure_date: string | null; created_at: string }
+type Supplier = { id: string; name: string; count: number; paid: number; last: string | null; current: number }
+type Ship = { carrier_id: string | null; delivery_cost: number | null; departure_date: string | null; created_at: string; arrival_date: string | null; customs_date: string | null; delivery_date: string | null; is_completed: boolean | null }
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
 const word = (n: number) => { const f = new Intl.PluralRules('ru').select(n); return f === 'one' ? 'перевозка' : f === 'few' ? 'перевозки' : 'перевозок' }
@@ -22,7 +24,7 @@ const word = (n: number) => { const f = new Intl.PluralRules('ru').select(n); re
 async function loadShipments(): Promise<Ship[]> {
   const out: Ship[] = []
   for (let from = 0; ; from += 1000) {
-    const { data } = await createClient().from('shipments').select('carrier_id, delivery_cost, departure_date, created_at').not('carrier_id', 'is', null).order('id').range(from, from + 999)
+    const { data } = await createClient().from('shipments').select('carrier_id, delivery_cost, departure_date, created_at, arrival_date, customs_date, delivery_date, is_completed').not('carrier_id', 'is', null).order('id').range(from, from + 999)
     out.push(...(data ?? []))
     if (!data || data.length < 1000) return out
   }
@@ -35,13 +37,21 @@ export default function SuppliersPage() {
   const [search, setSearch] = useState('')
 
   useEffect(() => {
-    Promise.all([createClient().from('carriers').select('id, name').order('name'), loadShipments()]).then(([{ data: carriers }, ships]) => {
+    const db = createClient()
+    Promise.all([
+      db.from('carriers').select('id, name').order('name'), loadShipments(),
+      // Payments to suppliers: expense operations, matched to a supplier by the counterparty name.
+      db.from('transactions').select('amount, currency, account_amount, counterparty, client:clients(name), account:accounts(currency)').eq('type', 'expense'),
+    ]).then(([{ data: carriers }, ships, { data: tx }]) => {
       const by = new Map<string, Ship[]>()
       for (const s of ships) by.set(s.carrier_id!, [...(by.get(s.carrier_id!) ?? []), s])
+      const paidBy = new Map<string, number>()
+      for (const t of tx ?? []) paidBy.set(cpKey(t as never), (paidBy.get(cpKey(t as never)) ?? 0) + paidUsd(t as never))
       setRows((carriers ?? []).map(c => {
         const list = by.get(c.id) ?? []
         const last = list.map(s => s.departure_date ?? s.created_at.slice(0, 10)).sort().at(-1) ?? null
-        return { id: c.id, name: c.name, count: list.length, paid: list.reduce((t, s) => t + Number(s.delivery_cost ?? 0), 0), last }
+        const { current } = supplierDebt(list.map(s => ({ delivery_cost: s.delivery_cost, reachedBorder: reachedBorder(s) })), paidBy.get(cpKey({ counterparty: c.name, client: null })) ?? 0)
+        return { id: c.id, name: c.name, count: list.length, paid: list.reduce((t, s) => t + Number(s.delivery_cost ?? 0), 0), last, current }
       }).sort((a, b) => b.count - a.count))
     })
   }, [])
@@ -59,6 +69,7 @@ export default function SuppliersPage() {
         <StatCard icon={Truck} label="Поставщиков" value={all.length} />
         <StatCard icon={Container} label="Перевозок" value={all.reduce((t, s) => t + s.count, 0)} />
         <StatCard icon={Receipt} label="Оплачено за перевозку" value={usd(all.reduce((t, s) => t + s.paid, 0))} />
+        <StatCard icon={Clock} label="Текущий долг поставщикам" value={usd(all.reduce((t, s) => t + s.current, 0))} hint="дошли до границы РК" />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
