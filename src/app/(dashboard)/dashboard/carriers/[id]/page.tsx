@@ -147,7 +147,8 @@ export default function CarrierDetailPage() {
       {analytics && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <StatCard icon={Ship} label="Перевозок" value={analytics.total} />
-          <StatCard icon={CheckCircle2} label="Доставлено" value={analytics.delivered} />
+          {/* Everything not delivered yet, whatever the stage. */}
+          <StatCard icon={Truck} label="В пути" value={analytics.total - analytics.delivered} />
           <StatCard icon={DollarSign} label="Средняя стоимость" value={analytics.avgCost > 0 ? `$${analytics.avgCost.toLocaleString()}` : '—'} />
           <StatCard icon={Clock} label="Среднее время" value={`${analytics.avgDays} д`} />
         </div>
