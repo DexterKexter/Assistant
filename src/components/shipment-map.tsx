@@ -92,6 +92,24 @@ const COORDS: Record<string, [number, number]> = {
   'Россия': [61.5240, 105.3188],
 }
 
+// Legs that go by water. ponytail: hand list of the routes we run; add a pair when a new sea leg appears.
+const SEA: [RegExp, RegExp][] = [
+  [/дубай|абу-даби|джебель/i, /бандар-аббас/i], // Persian Gulf
+  [/амирабад/i, /актау/i], // Caspian ferry
+]
+const isSea = (from: string, to: string) => SEA.some(([a, b]) => (a.test(from) && b.test(to)) || (b.test(from) && a.test(to)))
+
+// Road geometry from the public OSRM demo router (no key).
+// ponytail: demo server, ~1 req/s fair use; self-host OSRM or a paid router if map traffic grows.
+async function roadRoute(a: [number, number], b: [number, number]): Promise<[number, number][] | null> {
+  try {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=simplified&geometries=geojson`)
+    const d = await r.json()
+    const c: [number, number][] | undefined = d.routes?.[0]?.geometry?.coordinates
+    return c ? c.map(([lng, lat]) => [lat, lng]) : null
+  } catch { return null }
+}
+
 function getCoord(name: string | null): [number, number] | null {
   if (!name) return null
   const trimmed = name.trim()
@@ -180,6 +198,14 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
       hasDate: !!deliveryDate,
     })
 
+    // Sea → land at the same point = the container is reloaded onto a truck there.
+    points.forEach((p, i) => {
+      if (i > 0 && i < points.length - 1 && isSea(points[i - 1].label, p.label) && !isSea(p.label, points[i + 1].label)) {
+        p.label += ' · перегруз'
+        p.tooltip += '<br/>Перегруз с судна'
+      }
+    })
+
     if (points.length === 0) {
       points.push({ coord: [43.2220, 76.8512], label: 'Алматы', color: '#94a3b8', tooltip: 'Нет данных', hasDate: false })
     }
@@ -226,15 +252,19 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
       })
     })
 
-    // Draw route line and fit all points
+    // Route legs. Sea legs are a dashed line across the water; land legs follow real roads (OSRM),
+    // drawn straight and faint until the road geometry arrives (or if the router is down).
     const latlngs = points.map(p => p.coord)
-    if (points.length > 1) {
-      L.polyline(latlngs, {
-        color: '#6366f1',
-        weight: 2.5,
-        opacity: 0.6,
-        dashArray: '8, 8',
-      }).addTo(map)
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i]
+      if (isSea(a.label, b.label)) {
+        L.polyline([a.coord, b.coord], { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip('Море')
+        continue
+      }
+      const line = L.polyline([a.coord, b.coord], { color: '#6366f1', weight: 2.5, opacity: 0.35, dashArray: '4, 6' }).addTo(map).bindTooltip('По суше')
+      roadRoute(a.coord, b.coord).then(road => {
+        if (road && mapInstance.current === map) { line.setLatLngs(road); line.setStyle({ opacity: 0.8, dashArray: undefined }) }
+      })
     }
 
     // Always fit bounds to show all points
