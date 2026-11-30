@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 
 // Sub-pages of "Финансы". «Растаможка» only for the people in customs_access (checked in the database).
-const TABS = [{ href: '/dashboard/finance', label: 'Операции' }, { href: '/dashboard/finance/accounts', label: 'Счета' }, { href: '/dashboard/finance/counterparties', label: 'Контрагенты' }]
+const TABS = [{ href: '/dashboard/finance', label: 'Операции' }, { href: '/dashboard/finance/accounts', label: 'Счета' }, { href: '/dashboard/finance/counterparties', label: 'Контрагенты' }, { href: '/dashboard/finance/shipments', label: 'Перевозки' }]
 const CUSTOMS = { href: '/dashboard/finance/customs', label: 'Растаможка' }
 
 export function FinanceTabs() {

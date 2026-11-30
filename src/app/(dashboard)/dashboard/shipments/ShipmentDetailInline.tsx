@@ -114,7 +114,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     const value = overrideValue !== undefined ? overrideValue : inlineValue
     const field = inlineField
 
-    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'gross_kg']
+    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg']
     const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date']
     const fkFields = ['client_id', 'carrier_id', 'recipient_id', 'sender_id']
 
@@ -264,6 +264,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       weighbridge_ticket: shipment.weighbridge_ticket || '',
       gross_kg: shipment.gross_kg ?? '',
       additional_cost: shipment.additional_cost ?? '',
+      truck_cost: shipment.truck_cost ?? '',
       notes: shipment.notes || '',
       is_completed: shipment.is_completed || false,
     })
@@ -302,7 +303,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const handleSave = async () => {
     setSaving(true)
 
-    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'gross_kg']
+    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg']
     const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date']
 
     // Build clean payload
@@ -693,6 +694,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             {shipment.price && <StatCard icon={Wallet} label="Цена" value={`$${shipment.price.toLocaleString()}`} />}
             {shipment.invoice_amount && <StatCard icon={FileText} label="Счёт" value={`$${shipment.invoice_amount.toLocaleString()}`} />}
             {shipment.customs_cost && <StatCard icon={Building2} label="Таможня" value={`$${shipment.customs_cost.toLocaleString()}`} />}
+            {shipment.truck_cost && <StatCard icon={Truck} label="Авто доставка" value={`$${shipment.truck_cost.toLocaleString()}`} />}
             {shipment.additional_cost && <StatCard icon={Plus} label="Доп. расходы" value={`$${shipment.additional_cost.toLocaleString()}`} />}
           </div>
           {!shipment.delivery_cost && !shipment.price && !shipment.invoice_amount && <p className="text-[13px] text-slate-400 py-8 text-center">Нет данных</p>}
@@ -709,6 +711,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               { field: 'invoice_amount', label: 'Счёт' },
               { field: 'client_payment', label: 'Оплата клиента' },
               { field: 'customs_cost', label: 'Таможня' },
+              { field: 'truck_cost', label: 'Авто доставка' },
               { field: 'weight_tons', label: 'Вес (тонн)' },
               { field: 'additional_cost', label: 'Доп. расходы' },
             ].map(f => (

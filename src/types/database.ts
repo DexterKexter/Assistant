@@ -83,6 +83,7 @@ export interface Shipment {
   packing_list: { name: string; qty: number; weight_kg: number | null }[] | null
   days_count: number | null
   additional_cost: number | null
+  truck_cost?: number | null // «Авто доставка», USD
   is_completed: boolean
   excel_files: string[] | null
   photos: string[] | null
