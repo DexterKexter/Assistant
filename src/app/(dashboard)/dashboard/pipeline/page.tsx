@@ -60,7 +60,8 @@ export default function PipelinePage() {
     const open = () => supabase.from('shipments')
       .select('id, container_number, container_size, container_type, sender_name, carrier:carriers(name), recipient:recipients(name), origin, port, via, destination_city, destination_station, loading_date, export_date, departure_date, via_date, arrival_date, customs_date, delivery_date, created_at, client:clients(name, is_russia)', { count: 'exact' })
     const today = new Date(now).toLocaleDateString('sv-SE')
-    const active = () => open().is('delivery_date', null).eq('is_completed', false)
+    // Customs-only jobs have their own page («Таможня»).
+    const active = () => open().eq('kind', 'shipment').is('delivery_date', null).eq('is_completed', false)
 
     Promise.all([
       supabase.from('cargo_requests').select('id, created_at, client_name, origin, destination, container_size, loading_date, supplier, container_number, carrier_message_id, carrier_accepted_at, carrier_provided_at, carrier:carriers(name), cargo_request_items(name, position)')
@@ -72,7 +73,7 @@ export default function PipelinePage() {
       active().is('customs_date', null).not('arrival_date', 'is', null).order('arrival_date').limit(LIMIT),
       active().not('customs_date', 'is', null).order('customs_date').limit(LIMIT),
       // ponytail: only the last DELIVERED_DAYS of deliveries, older ones live in the shipments list
-      open().gte('delivery_date', new Date(now - DELIVERED_DAYS * DAY).toLocaleDateString('sv-SE')).order('delivery_date', { ascending: false }).limit(LIMIT),
+      open().eq('kind', 'shipment').gte('delivery_date', new Date(now - DELIVERED_DAYS * DAY).toLocaleDateString('sv-SE')).order('delivery_date', { ascending: false }).limit(LIMIT),
     ]).then(([requests, ...ships]) => {
       if (requests.error || ships.some(r => r.error)) { setError('Не удалось загрузить воронку. Обновите страницу.'); return }
 

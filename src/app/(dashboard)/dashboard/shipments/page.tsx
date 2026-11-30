@@ -168,6 +168,7 @@ export default function ShipmentsPage() {
           .or(`container_number.ilike.${JSON.stringify(pattern)},sender_name.ilike.${JSON.stringify(pattern)},search_client.not.is.null,search_carrier.not.is.null,search_recipient.not.is.null`)
       }
 
+      query = query.eq('kind', 'shipment') // customs-only jobs live on «Таможня»
       if (mineOnly === 'mine' && profile) query = query.eq('manager_id', profile.id)
       if (carrierFilter) query = query.eq('carrier_id', carrierFilter)
       if (clientFilter) query = query.eq('client_id', clientFilter)

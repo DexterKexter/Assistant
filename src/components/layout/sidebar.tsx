@@ -21,7 +21,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   CheckSquare,
-  Kanban, Tag } from 'lucide-react'
+  Kanban, Tag, Stamp } from 'lucide-react'
 import { useProfile } from '@/lib/useProfile'
 
 const sections: { label: string | null; items: { href: string; label: string; icon: typeof Ship }[] }[] = [
@@ -29,6 +29,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
     { href: '/dashboard', label: 'Обзор', icon: LayoutGrid },
     { href: '/dashboard/pipeline', label: 'Воронка', icon: Kanban },
     { href: '/dashboard/shipments', label: 'Перевозки', icon: Ship },
+    { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
     { href: '/dashboard/tasks', label: 'Задачи', icon: CheckSquare },
   ] },
   { label: 'Клиенты', items: [
