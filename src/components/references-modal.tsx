@@ -25,6 +25,7 @@ const CATEGORIES = [
   { key: 'city', label: 'Города', icon: MapPin },
   { key: 'port', label: 'Порты перевалки', icon: Anchor },
   { key: 'via', label: 'Промежуточные пункты', icon: Signpost },
+  { key: 'container_type', label: 'Собственность контейнера', icon: Package },
   { key: 'station', label: 'Погранпереходы', icon: Flag },
   { key: 'cargo', label: 'Грузы', icon: Package },
   { key: 'sender', label: 'Отправители', icon: Building2 },
