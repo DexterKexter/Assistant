@@ -186,6 +186,14 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     setShipment({ ...shipment, manager_id, manager: { full_name: staff.find(p => p.id === managerId)?.full_name ?? null } })
   }
 
+  // Date of the cargo request this shipment was made from (if any): first step of the timeline.
+  const [requestDate, setRequestDate] = useState<string | null>(null)
+  useEffect(() => {
+    if (isCreateMode) return
+    supabase.from('cargo_requests').select('created_at').eq('shipment_id', id).order('created_at').limit(1).maybeSingle()
+      .then(({ data }) => setRequestDate(data ? new Date(data.created_at).toLocaleDateString('sv-SE') : null))
+  }, [id, isCreateMode])
+
   // Fetch existing shipment (edit mode)
   useEffect(() => {
     if (isCreateMode) return
@@ -615,7 +623,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
 
       {/* Route — view mode: timeline, edit mode: simple grid */}
       {tab === 'shipment' && !editing && (
-        <ShipmentTimeline shipment={shipment} canEdit={!!canEdit} onDate={handleInlineDate} />
+        <ShipmentTimeline shipment={shipment} requestDate={requestDate} canEdit={!!canEdit} onDate={handleInlineDate} />
       )}
 
       {tab === 'shipment' && editing && (

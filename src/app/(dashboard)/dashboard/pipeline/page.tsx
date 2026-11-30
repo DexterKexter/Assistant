@@ -15,7 +15,7 @@ import { PageHeader } from '@/components/page-header'
 
 // The board has no data of its own: every card is a cargo request or a shipment,
 // and its column is derived from that record. Dragging a shipment card just edits its dates.
-type Card = { id: string; stage?: Stage; href: string; title: string; from: string; to: string; size?: string; mono?: string; kind?: string; line?: string; chip?: Fact; due?: { date: string; days: number; text: string; tone: 'late' | 'soon' | 'ok' | 'plain' } }
+type Card = { id: string; stage?: Stage; note?: string; href: string; title: string; from: string; to: string; size?: string; mono?: string; kind?: string; line?: string; chip?: Fact; due?: { date: string; days: number; text: string; tone: 'late' | 'soon' | 'ok' | 'plain' } }
 // icon, what it means (tooltip), value
 type Fact = [typeof Ship, string, string | null | undefined]
 type Column = { key: string; title: string; icon: typeof Ship; cards: Card[]; total: number; more?: string }
@@ -63,7 +63,7 @@ export default function PipelinePage() {
     const active = () => open().is('delivery_date', null).eq('is_completed', false)
 
     Promise.all([
-      supabase.from('cargo_requests').select('id, client_name, origin, destination, container_size, loading_date, supplier, container_number, carrier_message_id, carrier_accepted_at, carrier_provided_at, carrier:carriers(name), cargo_request_items(name, position)')
+      supabase.from('cargo_requests').select('id, created_at, client_name, origin, destination, container_size, loading_date, supplier, container_number, carrier_message_id, carrier_accepted_at, carrier_provided_at, carrier:carriers(name), cargo_request_items(name, position)')
         .eq('is_demo', false).is('shipment_id', null).order('loading_date', { nullsFirst: false }).order('created_at', { ascending: false }).limit(200), // most urgent loading first
       active().is('customs_date', null).is('arrival_date', null).is('departure_date', null).is('export_date', null).order('loading_date', { nullsFirst: false }).order('created_at').limit(LIMIT), // longest in loading first
       active().is('customs_date', null).is('arrival_date', null).is('departure_date', null).not('export_date', 'is', null).order('export_date').limit(LIMIT),
@@ -84,7 +84,7 @@ export default function PipelinePage() {
           : r.carrier_message_id ? [Hourglass, 'Статус у перевозчика', `${carrier}: ждём ответа`]
           : [Container, 'Поставщик контейнера', r.supplier]
         return {
-        id: r.id, href: '/dashboard/cargo-requests', title: r.client_name, mono: r.container_number || undefined,
+        id: r.id, note: `Заявка от ${fmtDate(new Date(r.created_at).toLocaleDateString('sv-SE'))}`, href: '/dashboard/cargo-requests', title: r.client_name, mono: r.container_number || undefined,
         from: r.origin || '—', to: r.destination || '—', size: `${r.container_size} ft`, line: goods.length > 1 ? `${goods[0]} +${goods.length - 1}` : goods[0], chip, due: r.loading_date ? { date: fmtDate(r.loading_date), ...loadingDue(r.loading_date, today) } : undefined,
       } })
       const shipCard = (stage: Stage) => (s: NonNullable<(typeof ships)[number]['data']>[number]): Card => {
@@ -168,6 +168,7 @@ export default function PipelinePage() {
                           {/* Same colours as the size badge on the cargo requests page. */}
                           {card.size && <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold', card.size.startsWith('20') ? 'bg-blue-50 text-blue-600' : card.size.startsWith('45') ? 'bg-amber-50 text-amber-700' : 'bg-violet-50 text-violet-600')}>{card.size}</span>}
                         </div>
+                        {card.note && <p className="text-[11.5px] tabular-nums text-slate-400">{card.note}</p>}
                         <p className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-slate-800">
                           <span className="truncate"><Place name={card.from} /></span>
                           <ArrowRight className="size-3.5 shrink-0 text-slate-300" />
