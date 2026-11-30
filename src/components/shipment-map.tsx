@@ -213,7 +213,7 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
       const pulseRing = !p.hasDate ? `<div style="position:absolute;inset:-6px;border-radius:50%;border:2px solid ${p.color};opacity:0.3;animation:pulse-dot 2s infinite"></div>` : ''
       const icon = L.divIcon({
         className: '',
-        html: `<div style="position:relative;width:24px;height:24px;border-radius:50%;background:${bgColor};${borderStyle};box-shadow:0 2px 8px rgba(0,0,0,0.15);display:flex;align-items:center;justify-content:center;color:white;font-size:10px;font-weight:700;cursor:pointer">${i + 1}${pulseRing}</div>`,
+        html: `<div style="position:relative;width:24px;height:24px;border-radius:50%;background:${bgColor};${borderStyle};box-shadow:0 2px 8px rgba(0,0,0,0.15);display:flex;align-items:center;justify-content:center;color:white;font-size:10px;font-weight:700;cursor:pointer">${i + 1}${pulseRing}<span style="position:absolute;left:28px;top:50%;transform:translateY(-50%);white-space:nowrap;font-size:11px;font-weight:600;color:#334155;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff">${p.label}</span></div>`,
         iconSize: [24, 24],
         iconAnchor: [12, 12],
       })
