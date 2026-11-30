@@ -7,6 +7,11 @@ import type { Shipment } from '@/types/database'
 
 export type TimelineField = 'loading_date' | 'departure_date' | 'export_date' | 'via_date' | 'arrival_date' | 'customs_date' | 'delivery_date'
 const DAY = 86400000
+// Native date picker; browsers without showPicker (or that refuse it) get a click instead.
+const openPicker = (el: HTMLInputElement | null | undefined) => {
+  if (!el) return
+  try { el.showPicker() } catch { el.focus(); el.click() }
+}
 
 // The route point by point: origin → departure → transshipment port → intermediate point → KZ border → customs → client.
 // Every point is optional: an empty one before a filled one reads "пропущен".
@@ -45,22 +50,26 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate }: 
           const editable = canEdit && !!st.field
           return (
             <Fragment key={st.title}>
-              <div className="w-[92px] shrink-0 text-center">
-                <button type="button" disabled={!editable} onClick={() => inputs.current[st.title]?.showPicker()}
+              <div className="relative w-[92px] shrink-0">
+                {/* The whole step (circle, title, «+ дата») opens the date picker, not just the circle. */}
+                <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])}
                   aria-label={`${st.title}: ${st.date ? fmtDate(st.date) : 'указать дату'}`}
-                  className={cn('mx-auto flex size-9 items-center justify-center rounded-full transition',
+                  className={cn('group block w-full rounded-xl pb-1 text-center', editable && 'cursor-pointer hover:bg-slate-50')}>
+                  <span className={cn('mx-auto flex size-9 items-center justify-center rounded-full transition',
                     reached ? (i === steps.length - 1 ? 'bg-emerald-500 text-white' : i === last ? 'bg-indigo-600 text-white ring-4 ring-indigo-100' : 'bg-slate-800 text-white')
                       : 'bg-slate-100 text-slate-400 ring-2 ring-dashed ring-slate-300',
-                    editable && 'cursor-pointer hover:ring-indigo-300')}>
-                  <st.icon className="size-4" />
+                    editable && 'group-hover:ring-indigo-300')}>
+                    <st.icon className="size-4" />
+                  </span>
+                  <span className={cn('mt-1.5 block text-[12px] font-bold leading-tight', reached ? 'text-slate-900' : 'text-slate-400')}>{st.title}</span>
+                  {st.place && <span className="block truncate text-[10.5px] text-slate-500" title={st.place}>{st.place}</span>}
+                  <span className="mt-0.5 block text-[10.5px] tabular-nums text-slate-500">
+                    {st.date ? fmtDate(st.date) : skipped ? <span className="text-slate-300">пропущен</span> : editable ? <span className="text-indigo-500 group-hover:underline">+ дата</span> : '—'}
+                  </span>
                 </button>
-                {st.field && <input ref={el => { inputs.current[st.title] = el }} type="date" tabIndex={-1} className="sr-only" defaultValue={st.date ?? ''}
+                {st.field && <input ref={el => { inputs.current[st.title] = el }} type="date" tabIndex={-1} aria-hidden="true"
+                  className="pointer-events-none absolute bottom-0 left-1/2 h-px w-px -translate-x-1/2 opacity-0" defaultValue={st.date ?? ''}
                   onChange={e => e.target.value && onDate(st.field!, e.target.value)} />}
-                <p className={cn('mt-1.5 text-[12px] font-bold leading-tight', reached ? 'text-slate-900' : 'text-slate-400')}>{st.title}</p>
-                {st.place && <p className="truncate text-[10.5px] text-slate-500" title={st.place}>{st.place}</p>}
-                <p className="mt-0.5 text-[10.5px] tabular-nums text-slate-500">
-                  {st.date ? fmtDate(st.date) : skipped ? <span className="text-slate-300">пропущен</span> : editable ? <span className="text-indigo-500">+ дата</span> : '—'}
-                </p>
               </div>
               {i < steps.length - 1 && (
                 <div className="flex min-w-6 flex-1 flex-col items-center" style={{ marginTop: 17 }}>
