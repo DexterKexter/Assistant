@@ -14,12 +14,47 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { cpKey } from '@/lib/counterparties'
 import { paidUsd, reachedBorder, supplierDebt } from '@/lib/supplier-debt'
 import { cn, fmtDate } from '@/lib/utils'
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 type Ship = {
   id: string; container_number: string | null; delivery_cost: number | null; client: { name: string } | null
   departure_date: string | null; arrival_date: string | null; customs_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
 type Show = 'all' | 'owed' | 'before'
+
+const MONTHS = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
+// The month a shipment became owed: when it reached the KZ border (or the first later stage known).
+const owedOn = (s: Ship) => s.arrival_date ?? s.customs_date ?? s.delivery_date
+
+// Last 12 months: what became owed to the supplier vs what we paid it.
+function SupplierChart({ ships, payments }: { ships: Ship[]; payments: { date: string; usd: number }[] }) {
+  const now = new Date()
+  const data = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    return {
+      name: `${MONTHS[d.getMonth()]}${d.getMonth() === 0 ? ` ${String(d.getFullYear()).slice(2)}` : ''}`,
+      Начислено: ships.filter(s => owedOn(s)?.startsWith(key)).reduce((t, s) => t + (s.delivery_cost ?? 0), 0),
+      Оплачено: payments.filter(p => p.date.startsWith(key)).reduce((t, p) => t + p.usd, 0),
+    }
+  })
+  return (
+    <div className="rounded-2xl border border-slate-200/70 bg-white p-4">
+      <p className="mb-3 text-[13px] font-semibold text-slate-900">По месяцам · USD</p>
+      <ResponsiveContainer width="100%" height={220}>
+        <BarChart data={data} barGap={3}>
+          <CartesianGrid stroke="#e2e8f0" strokeOpacity={0.8} vertical={false} />
+          <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+          <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={48} tickFormatter={v => Number(v).toLocaleString('ru-RU', { notation: 'compact' })} />
+          <Tooltip cursor={{ fill: '#f1f5f9' }} contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} formatter={v => usd(Number(v))} />
+          <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: '#64748b' }} />
+          <Bar dataKey="Начислено" fill="#cbd5e1" radius={[6, 6, 0, 0]} maxBarSize={18} />
+          <Bar dataKey="Оплачено" fill="#6366f1" radius={[6, 6, 0, 0]} maxBarSize={18} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
 
@@ -41,7 +76,7 @@ export default function SupplierFinancePage() {
   const { id } = useParams<{ id: string }>()
   const [name, setName] = useState('')
   const [ships, setShips] = useState<Ship[] | null>(null)
-  const [paid, setPaid] = useState(0)
+  const [payments, setPayments] = useState<{ date: string; usd: number }[]>([])
   const [show, setShow] = useState<Show>('all')
   const [search, setSearch] = useState('')
   const { openShipment, selectedId } = useShipmentModal()
@@ -52,13 +87,14 @@ export default function SupplierFinancePage() {
       if (!c) return
       setName(c.name)
       const key = cpKey({ counterparty: c.name, client: null })
-      const { data: tx } = await db.from('transactions').select('amount, currency, account_amount, counterparty, client:clients(name), account:accounts(currency)').eq('type', 'expense')
-      setPaid((tx ?? []).filter(t => cpKey(t as never) === key).reduce((sum, t) => sum + paidUsd(t as never), 0))
+      const { data: tx } = await db.from('transactions').select('date, amount, currency, account_amount, counterparty, client:clients(name), account:accounts(currency)').eq('type', 'expense')
+      setPayments((tx ?? []).filter(t => cpKey(t as never) === key).map(t => ({ date: t.date as string, usd: paidUsd(t as never) })))
     })
     loadShipments(id).then(setShips)
   }, [id, selectedId]) // selectedId: costs or dates may change in the shipment window
 
   const all = ships ?? []
+  const paid = payments.reduce((t, p) => t + p.usd, 0)
   const debt = supplierDebt(all.map(s => ({ delivery_cost: s.delivery_cost, reachedBorder: reachedBorder(s) })), paid)
   const onTheWay = all.filter(s => !(s.delivery_date || s.is_completed)).length
   const owed = all.filter(reachedBorder)
@@ -79,6 +115,8 @@ export default function SupplierFinancePage() {
         <StatCard icon={DollarSign} label="Общая задолженность" value={usd(debt.total)} hint={paid ? `оплачено ${usd(paid)}` : 'оплат нет'} />
         <StatCard icon={Clock} label="Текущая задолженность" value={usd(debt.current)} hint="дошли до границы РК" />
       </div>
+
+      {ships && <SupplierChart ships={ships} payments={payments} />}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">

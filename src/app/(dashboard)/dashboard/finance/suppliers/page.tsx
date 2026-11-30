@@ -14,7 +14,7 @@ import { fmtDate } from '@/lib/utils'
 import { cpKey } from '@/lib/counterparties'
 import { paidUsd, reachedBorder, supplierDebt } from '@/lib/supplier-debt'
 
-type Supplier = { id: string; name: string; count: number; paid: number; last: string | null; current: number }
+type Supplier = { id: string; name: string; count: number; paid: number; last: string | null; current: number; total: number }
 type Ship = { carrier_id: string | null; delivery_cost: number | null; departure_date: string | null; created_at: string; arrival_date: string | null; customs_date: string | null; delivery_date: string | null; is_completed: boolean | null }
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
@@ -50,8 +50,8 @@ export default function SuppliersPage() {
       setRows((carriers ?? []).map(c => {
         const list = by.get(c.id) ?? []
         const last = list.map(s => s.departure_date ?? s.created_at.slice(0, 10)).sort().at(-1) ?? null
-        const { current } = supplierDebt(list.map(s => ({ delivery_cost: s.delivery_cost, reachedBorder: reachedBorder(s) })), paidBy.get(cpKey({ counterparty: c.name, client: null })) ?? 0)
-        return { id: c.id, name: c.name, count: list.length, paid: list.reduce((t, s) => t + Number(s.delivery_cost ?? 0), 0), last, current }
+        const { current, total } = supplierDebt(list.map(s => ({ delivery_cost: s.delivery_cost, reachedBorder: reachedBorder(s) })), paidBy.get(cpKey({ counterparty: c.name, client: null })) ?? 0)
+        return { id: c.id, name: c.name, count: list.length, paid: list.reduce((t, s) => t + Number(s.delivery_cost ?? 0), 0), last, current, total }
       }).sort((a, b) => b.count - a.count))
     })
   }, [])
@@ -63,12 +63,12 @@ export default function SuppliersPage() {
   return (
     <div className="space-y-5 pb-6">
       <FinanceTabs />
-      <PageHeader title="Поставщики" subtitle="Перевозчики: сколько перевозок и сколько мы им заплатили" />
+      <PageHeader title="Поставщики" subtitle="Перевозчики: сколько перевозок и сколько мы им должны" />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard icon={Truck} label="Поставщиков" value={all.length} />
         <StatCard icon={Container} label="Перевозок" value={all.reduce((t, s) => t + s.count, 0)} />
-        <StatCard icon={Receipt} label="Оплачено за перевозку" value={usd(all.reduce((t, s) => t + s.paid, 0))} />
+        <StatCard icon={Receipt} label="Общий долг поставщикам" value={usd(all.reduce((t, s) => t + s.total, 0))} hint="все перевозки минус оплаты" />
         <StatCard icon={Clock} label="Текущий долг поставщикам" value={usd(all.reduce((t, s) => t + s.current, 0))} hint="дошли до границы РК" />
       </div>
 
