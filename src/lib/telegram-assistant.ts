@@ -81,7 +81,8 @@ function csv(rows: Record<string, unknown>[]) {
   return '﻿' + [cols, ...rows.map(r => cols.map(c => r[c]))].map(line => line.map(cell).join(';')).join('\r\n')
 }
 
-export async function ask(db: SupabaseClient, asker: { full_name: string | null; role: string; boss?: boolean }, turns: Turn[]) {
+// image: a photo/PDF the question is about (sent with it or replied to) — only the last turn carries it.
+export async function ask(db: SupabaseClient, asker: { full_name: string | null; role: string; boss?: boolean }, turns: Turn[], image?: { bytes: Uint8Array; mime: string }) {
   const [cols, dict] = await Promise.all([run(db, SCHEMA_SQL), run(db, DICT_SQL)])
   const schema = (cols as { table_name: string; cols: string }[]).map(r => `${r.table_name}(${r.cols})`).join('\n')
   const d = (dict[0] ?? {}) as Record<string, string | null>
@@ -114,6 +115,8 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
     'По номеру заявки: cargo_requests.request_number → shipment_id. Инвойс ищи по слову invoice/инвойс в имени, названии, типе или ссылке.',
     'Просят прислать файл — найди ссылку SQL-ом и вызови send_file; в тексте одной строкой, что отправил. Не нашёл — так и скажи, не выдумывай.',
     '',
+    'К вопросу бывает приложено фото или PDF (таблица статусов, накладная, список): прочитай его и, где можно, сверь с базой по номерам контейнеров.',
+    '',
     'Схема public:',
     schema,
   ].join('\n')
@@ -122,7 +125,12 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
   const { text } = await generateText({
     model: openrouter.chat(MODEL),
     system,
-    messages: turns.slice(-20).map((t): ModelMessage => ({ role: t.role, content: t.content.slice(0, 8000) })),
+    messages: turns.slice(-20).map((t, i, all): ModelMessage => image && i === all.length - 1 && t.role === 'user'
+      ? { role: 'user', content: [
+          image.mime === 'application/pdf' ? { type: 'file', data: image.bytes, mediaType: image.mime } : { type: 'image', image: image.bytes },
+          { type: 'text', text: t.content.slice(0, 8000) },
+        ] }
+      : { role: t.role, content: t.content.slice(0, 8000) }),
     // ponytail: 10 rounds is the ceiling; past that the model is usually going in circles.
     stopWhen: stepCountIs(10),
     tools: {

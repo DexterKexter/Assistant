@@ -48,7 +48,7 @@ export function containerValid(c: string) {
 
 const normContainer = (c: string | null | undefined) => (c ? parseProvided(`#0 ${c}`)?.container ?? null : null)
 
-async function download(file: TgFile) {
+export async function download(file: TgFile) {
   const info = await (await tg('getFile', { file_id: file.file_id })).json()
   if (!info.result?.file_path) throw new Error('getFile failed')
   const path: string = info.result.file_path

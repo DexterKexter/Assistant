@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { isProvided, parseTicket, provided, providedButton, waybillButton } from '@/lib/telegram-carrier'
+import { download, isProvided, parseTicket, provided, providedButton, waybillButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
@@ -35,6 +35,9 @@ const STAFF_GROUPS = [FINOP_CHAT]
 const DIRECTOR = 72964163
 // «Бот, разбери этот снимок» (reply to a photo, or a photo with that caption): the director and Димаш, any chat.
 const TICKET_READERS = [DIRECTOR, 2083571615]
+// Only an explicit "parse/read this" (or the bare call word) reads it as a weighbridge ticket; any other question
+// about the photo goes to the assistant together with the image.
+const PARSE_ASK = /разбер|разбор|распозна|прочитай|\b(parse|read|scan|extract)\b/i
 const docFile = (x?: { photo?: TgFile[]; document?: TgFile }) =>
   x?.photo?.at(-1) ?? (x?.document?.mime_type?.match(/^(image\/|application\/pdf)/) ? x.document : undefined)
 // \b is ASCII-only in JS, hence the Unicode lookahead for «бот».
@@ -60,7 +63,9 @@ async function answer(m: TgMessage, question: string, profile: { full_name: stri
     const history = [...((past ?? []) as Turn[])].reverse()
     // A conversation has to start with the user's turn.
     while (history[0]?.role === 'assistant') history.shift()
-    const res = await ask(db, profile, [...history, { role: 'user', content: question }])
+    const file = docFile(m) ?? docFile(m.reply_to_message)
+    const image = file ? await download(file).catch(e => { console.error('assistant image', e); return undefined }) : undefined
+    const res = await ask(db, profile, [...history, { role: 'user', content: question }], image)
     await say(res.answer)
     await db.from('telegram_assistant_turns').insert([
       { chat_id: chat, role: 'user', content: question },
@@ -173,8 +178,8 @@ export async function POST(req: Request) {
   if (TICKET_READERS.includes(m.from.id)) {
     const own = m.text ?? m.caption ?? ''
     const file = docFile(m) ?? docFile(m.reply_to_message)
-    if (file && (m.chat.type === 'private' ? own.trim() : CALL.test(own))) {
-      const ask = own.replace(CALL, ' ').trim()
+    const ask = own.replace(CALL, ' ').trim()
+    if (file && (m.chat.type === 'private' ? own.trim() : CALL.test(own)) && (!ask || PARSE_ASK.test(ask))) {
       const lang = /[а-яё]/i.test(ask || own) ? 'ru' : 'en'
       const r = m.reply_to_message
       after(async () => {
@@ -202,6 +207,8 @@ export async function POST(req: Request) {
       return Response.json({ ok: true })
     }
   }
+  // A photo with a caption is a question about the photo: the caption is its text.
+  if (!m.text && m.caption && docFile(m)) m.text = m.caption
   if (!m.text) return Response.json({ ok: true })
 
   if (m.chat.type === 'private') {
