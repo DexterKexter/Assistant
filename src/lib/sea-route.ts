@@ -14,6 +14,12 @@ const NODES: Record<string, LatLng> = {
   // Red Sea → Suez → Mediterranean → Black Sea
   aden: [13.0, 51.0], babMandeb: [12.6, 43.4], redSea: [20.0, 38.5], suez: [29.9, 32.6], portSaid: [31.6, 32.3],
   med: [34.0, 26.0], aegean: [37.5, 25.5], dardanelles: [40.2, 26.4], bosphorus: [41.2, 29.1], blackSea: [43.0, 35.0],
+  // Atlantic, Western Med, Europe
+  usEast: [39.5, -70.0], midAtlantic: [38.0, -40.0], azores: [37.0, -20.0], gibraltar: [35.95, -5.6],
+  medWest: [37.5, 5.0], sicily: [36.8, 12.5], matapan: [35.9, 22.5], finisterre: [43.5, -10.5], channel: [49.9, -3.0], northSea: [53.8, 4.5],
+  // Australia ↔ Asia through Indonesia
+  tasman: [-34.5, 152.5], coral: [-20.0, 155.0], torres: [-10.3, 142.0], arafura: [-9.5, 130.0], lombok: [-8.8, 115.8], java: [-5.5, 110.0],
+  bohai: [38.6, 120.0],
   // Caspian (separate basin)
   caspianMid: [41.5, 51.0], caspianSouth: [38.0, 51.5],
 }
@@ -23,6 +29,10 @@ const LANES: [string, string][] = [
   ['hkSea', 'taiwan'], ['taiwan', 'ecs'], ['ecs', 'yellow'], ['ecs', 'korea'], ['yellow', 'korea'], ['korea', 'japanSouth'], ['japanSouth', 'tokyoBay'],
   ['arabian', 'aden'], ['oman', 'aden'], ['aden', 'babMandeb'], ['babMandeb', 'redSea'], ['redSea', 'suez'], ['suez', 'portSaid'],
   ['portSaid', 'med'], ['med', 'aegean'], ['aegean', 'dardanelles'], ['dardanelles', 'bosphorus'], ['bosphorus', 'blackSea'],
+  ['usEast', 'midAtlantic'], ['midAtlantic', 'azores'], ['azores', 'gibraltar'], ['gibraltar', 'medWest'], ['medWest', 'sicily'], ['sicily', 'med'], ['sicily', 'matapan'], ['matapan', 'aegean'],
+  ['gibraltar', 'finisterre'], ['midAtlantic', 'finisterre'], ['finisterre', 'channel'], ['channel', 'northSea'],
+  ['tasman', 'coral'], ['coral', 'torres'], ['torres', 'arafura'], ['arafura', 'lombok'], ['lombok', 'java'], ['java', 'singapore'],
+  ['bohai', 'yellow'],
   ['caspianSouth', 'caspianMid'],
 ]
 // Port name (as written in shipments / Справочники) → where it is and which lane node it joins.
@@ -30,9 +40,16 @@ const PORTS: [RegExp, LatLng, string][] = [
   [/дубай|джебель/i, [25.2048, 55.2708], 'gulf'],
   [/абу-даби/i, [24.4539, 54.3773], 'gulf'],
   [/бандар-аббас/i, [27.1832, 56.2666], 'hormuz'],
-  [/циндао|чингдао/i, [36.0671, 120.3826], 'yellow'],
+  [/циндао|чингдао|шаньдун/i, [36.0671, 120.3826], 'yellow'],
+  [/тяньцзинь/i, [39.0, 117.7], 'bohai'],
+  [/тайвань/i, [22.6, 120.3], 'taiwan'],
+  [/шри ланка|коломбо/i, [6.93, 79.85], 'ceylon'],
+  [/австралия|сидней/i, [-33.86, 151.2], 'tasman'],
+  [/сша|нью-йорк/i, [40.7128, -74.006], 'usEast'],
+  [/англия|великобритания|феликстоу/i, [51.95, 1.35], 'northSea'],
+  [/германия|гамбург/i, [53.55, 9.99], 'northSea'],
   [/шанхай/i, [31.2304, 121.4737], 'ecs'],
-  [/гонконг|шэньчжень|гуаньчжоу/i, [22.3193, 114.1694], 'hkSea'],
+  [/гонконг|шэньчжень|гуаньчжоу|чжуншань/i, [22.3193, 114.1694], 'hkSea'],
   [/пусан|корея/i, [35.1, 129.04], 'korea'],
   [/иокохама|япония/i, [35.4437, 139.638], 'tokyoBay'],
   [/поти/i, [42.146, 41.6719], 'blackSea'],
@@ -66,4 +83,12 @@ export function seaPath(from: string, to: string): { path: LatLng[]; km: number 
   while (nodes[0] !== a[2]) nodes.unshift(prev[nodes[0]])
   const path: LatLng[] = [a[1], ...nodes.map(n => NODES[n]), b[1]]
   return { path, km: Math.round(path.slice(1).reduce((s, p, i) => s + km(path[i], p), 0)) }
+}
+
+// Black Sea ↔ Caspian are not connected for containers: the Trans-Caspian route is rail Poti/Batumi → Baku, then the ferry.
+// Returns the transfer port a leg has to pass through, or null.
+const BLACK_SEA = /поти|батуми/i, CASPIAN = /актау|амирабад|туркменбаши/i
+export const BAKU = { name: 'Баку', coord: [40.4093, 49.8671] as LatLng }
+export function bridge(from: string, to: string): typeof BAKU | null {
+  return (BLACK_SEA.test(from) && CASPIAN.test(to)) || (CASPIAN.test(from) && BLACK_SEA.test(to)) ? BAKU : null
 }

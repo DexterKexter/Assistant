@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { km, seaPath } from '@/lib/sea-route'
+import { bridge, km, seaPath } from '@/lib/sea-route'
 
 const fmt = (d: string | null | undefined) => {
   if (!d) return ''
@@ -93,7 +93,8 @@ const COORDS: Record<string, [number, number]> = {
   'Россия': [61.5240, 105.3188],
 }
 
-const isSea = (from: string, to: string) => !!seaPath(from, to)
+// Arrives by water: a sea leg, or the Trans-Caspian rail + ferry that ends on the ferry.
+const isSea = (from: string, to: string) => !!seaPath(from, to) || !!bridge(from, to)
 const kmText = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} км`
 
 // Road geometry from the public OSRM demo router (no key).
@@ -197,7 +198,7 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
 
     // Sea → land at the same point = the container is reloaded onto a truck there.
     points.forEach((p, i) => {
-      if (i > 0 && i < points.length - 1 && isSea(points[i - 1].label, p.label) && !isSea(p.label, points[i + 1].label)) {
+      if (i > 0 && i < points.length - 1 && isSea(points[i - 1].label, p.label) && !seaPath(p.label, points[i + 1].label)) {
         p.label += ' · перегруз'
         p.tooltip += '<br/>Перегруз с судна'
       }
@@ -254,6 +255,16 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
     const latlngs = points.map(p => p.coord)
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1], b = points[i]
+      const via = bridge(a.label, b.label)
+      if (via) {
+        // Rail to Baku, then the ferry; Baku gets a small marker of its own.
+        const ferry = seaPath(via.name, b.label)!
+        L.circleMarker(via.coord, { radius: 4, color: '#0ea5e9', fillColor: '#fff', fillOpacity: 1, weight: 2 }).addTo(map).bindTooltip('Баку · перегруз на паром')
+        const rail = L.polyline([a.coord, via.coord], { color: '#6366f1', weight: 2.5, opacity: 0.8 }).addTo(map).bindTooltip(`Ж/д до Баку · ~${kmText(km(a.coord, via.coord) * 1.3)}`)
+        roadRoute(a.coord, via.coord).then(road => { if (road && mapInstance.current === map) rail.setLatLngs(road.path) })
+        L.polyline(ferry.path, { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Паром Баку → ${b.label} · ${kmText(ferry.km)}`)
+        continue
+      }
       const sea = seaPath(a.label, b.label)
       if (sea) {
         L.polyline(sea.path, { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Море · ${kmText(sea.km)}`)
