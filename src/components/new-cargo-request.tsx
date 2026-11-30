@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { X, Ship, Filter, Send, Truck, Save, User } from 'lucide-react'
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { X, Ship, Filter, Send, Truck, Save, User, Anchor, MapPin, ArrowRight } from 'lucide-react'
 import { ContainerArt, containerTypeColor } from '@/components/container-art'
 import { SearchableSelect } from '@/components/searchable-select'
 import { createClient } from '@/lib/supabase/client'
-import { VIA_OPTIONS, cargoContactError, carrierRequestText } from '@/lib/cargo-requests'
+import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-requests'
+import type { Habit } from '@/lib/client-habits'
 
-const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_id: '', shipper_phone: '', weight_kg: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
+const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_id: '', shipper_phone: '', weight_kg: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
 const CONTAINER_TYPES = [
   ['Выкупной', 'bg-indigo-500 text-white border-indigo-500'], ['Возвратный', 'bg-amber-500 text-white border-amber-500'], ['Собственный', 'bg-emerald-500 text-white border-emerald-500'],
   ['Малшы', 'bg-violet-500 text-white border-violet-500'], ['Sinorail', 'bg-indigo-500 text-white border-indigo-500'],
@@ -29,10 +30,23 @@ const step = (icon: ReactNode, label: string, color: string) => (
   </div>
 )
 
+// Route points: draft field, label, icon, Справочники category.
+const ROUTE = [
+  ['origin', 'Откуда', <Ship key="o" className="h-4 w-4" />, 'city'],
+  ['port', 'Порт перевалки', <Anchor key="p" className="h-4 w-4" />, 'port'],
+  ['transit', 'Промежуточный', <MapPin key="t" className="h-4 w-4" />, 'via'],
+  ['station', 'Погранпереход КЗ', <Filter key="s" className="h-4 w-4" />, 'station'],
+  ['destination', 'Куда', <Ship key="d" className="h-4 w-4" />, 'city'],
+] as const
+
 // "New cargo request" window: same shell, cards and controls as the new shipment window on the shipments page.
-// Opened from the cargo requests page and from the shipments toolbar. `onCreated(sendFailed)` fires after the request is saved.
-export function NewCargoRequest({ onClose, onCreated }: { onClose: () => void; onCreated: (sendFailed: boolean) => void }) {
-  const [draft, setDraft] = useState(emptyDraft)
+// Opened from the cargo requests page, the shipments toolbar and a CRM chat. `onCreated(sendFailed)` fires after the request is saved.
+// From a chat: `chat` fills the client and links the request to the chat; `habits` are the client's usual routes as presets; `footer` sits under the form.
+export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer }: {
+  onClose: () => void; onCreated: (sendFailed: boolean) => void
+  chat?: { id: string; client_id: string | null; client_name: string; phone: string }; habits?: Habit[]; footer?: ReactNode
+}) {
+  const [draft, setDraft] = useState(chat ? { ...emptyDraft, client_id: chat.client_id ?? '', client_name: chat.client_name, phone: chat.phone } : emptyDraft)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [carriers, setCarriers] = useState<{ id: string; name: string; telegram_chat_id: number | null }[]>([])
@@ -54,6 +68,21 @@ export function NewCargoRequest({ onClose, onCreated }: { onClose: () => void; o
   useEffect(() => {
     createClient().from('senders').select('id, name, phone').order('name').then(({ data }) => setSenders(data ?? []))
   }, [])
+  // A value missing from Справочники is added there right away.
+  const addRef = (category: string) => async (name: string) => {
+    const { error } = await createClient().from('reference_items').insert({ category, name })
+    if (error) { setSaveError(`Не удалось добавить в справочник: ${error.message}`); return }
+    setRefs(r => ({ ...r, [category]: [...(r[category] ?? []), { value: name, label: name }].sort((x, y) => x.label.localeCompare(y.label, 'ru')) }))
+  }
+  // Shipments hold free text; a value missing from the lists is left for the manager to pick.
+  const known = (list: string, v: string) => (refs[list] ?? []).some(o => o.value === v) ? v : ''
+  const applyHabit = (h: Habit) => setDraft(d => ({
+    ...d, origin: known('city', h.origin), destination: known('city', h.destination),
+    container_size: h.size === 20 || h.size === 45 ? String(h.size) : '40', container_type: CONTAINER_TYPES.some(([t]) => t === h.type) ? h.type : d.container_type,
+    cargo: known('cargo', h.cargo), sender_id: senders.find(s => s.name === h.sender)?.id ?? d.sender_id,
+  }))
+  const stationRef = (refs.station ?? []).find(o => o.value === draft.station)
+  const via = draft.station ? stationEn(draft.station, stationRef?.name_en) : ''
   const draftSender = senders.find(s => s.id === draft.sender_id)
   // Справочники hold the sender's English name, phone and map link; matched by name, as the carrier endpoint does.
   const senderRef = (refs.sender ?? []).find(o => o.value === draftSender?.name)
@@ -77,7 +106,9 @@ export function NewCargoRequest({ onClose, onCreated }: { onClose: () => void; o
         ...fields, container_type: draft.container_type || null, client_id: draft.client_id || null, client_name: draft.client_name.trim(), container_number: draft.container_number || null,
         loading_date: draft.loading_date || null, supplier: carrier?.name ?? null, carrier_id: draft.carrier_id || null,
         sender_id: draft.sender_id || null, shipper_phone, weight_kg: draft.weight_kg ? Number(draft.weight_kg) : null,
-        container_size: Number(draft.container_size), container_owner: draft.container_owner || null, via: draft.via || null, status: 'draft',
+        container_size: Number(draft.container_size), container_owner: draft.container_owner || null, status: 'draft',
+        port: draft.port || null, transit: draft.transit || null, station: draft.station || null, via: via || null,
+        ...(chat && { chat_id: chat.id, source: 'whatsapp' }),
       }).select('id').single()
       if (error) throw error
       // The request is saved either way; a failed item insert only loses the cargo name.
@@ -100,6 +131,20 @@ export function NewCargoRequest({ onClose, onCreated }: { onClose: () => void; o
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          {habits.length > 0 && (
+            <div>
+              <p className={sectionCls}>Обычно возит</p>
+              <div className="flex flex-wrap gap-1.5">
+                {habits.map(h => (
+                  <button key={`${h.origin}-${h.destination}`} type="button" onClick={() => applyHabit(h)} title={[h.size && `${h.size} ft`, h.cargo, h.sender].filter(Boolean).join(' · ')}
+                    className="flex h-8 items-center gap-1.5 rounded-lg border border-white/80 bg-white/60 px-2.5 text-[12px] font-medium text-slate-700 hover:bg-white">
+                    {h.origin} <ArrowRight className="size-3 text-slate-400" aria-hidden="true" /> {h.destination}
+                    <span className="tabular-nums text-slate-400">{h.count}×</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div>
             <p className={sectionCls}>Участники</p>
             <div className={cardCls}>
@@ -133,7 +178,7 @@ export function NewCargoRequest({ onClose, onCreated }: { onClose: () => void; o
               </div>
               <div className="grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-4 sm:grid-cols-3">
                 <label><span className={labelCls}>Дата загрузки</span><input type="date" className={inpCls} value={draft.loading_date} onChange={e => set('loading_date', e.target.value)} /></label>
-                <div><span className={labelCls}>Товар</span><SearchableSelect placeholder="Выберите..." options={refs.cargo ?? []} value={draft.cargo} onChange={v => set('cargo', v)} /></div>
+                <div><span className={labelCls}>Товар</span><SearchableSelect placeholder="Выберите..." onCreate={addRef('cargo')} options={refs.cargo ?? []} value={draft.cargo} onChange={v => set('cargo', v)} /></div>
                 <label><span className={labelCls}>Вес, кг</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.weight_kg} onChange={e => set('weight_kg', e.target.value)} /></label>
               </div>
             </div>
@@ -142,30 +187,33 @@ export function NewCargoRequest({ onClose, onCreated }: { onClose: () => void; o
           <div>
             <p className={sectionCls}>Маршрут</p>
             <div className={cardCls}>
-              <div className="relative mb-3 hidden sm:block">
-                <div className={`absolute top-5 h-0.5 ${draft.origin && draft.via ? 'bg-slate-400' : 'bg-slate-200'}`} style={{ left: 'calc(16.67% + 20px)', right: 'calc(50% + 20px)' }} />
-                <div className={`absolute top-5 h-0.5 ${draft.via && draft.destination ? 'bg-slate-400' : 'bg-slate-200'}`} style={{ left: 'calc(50% + 20px)', right: 'calc(16.67% + 20px)' }} />
-                <div className="relative grid grid-cols-3 gap-3">
-                  {step(<Ship className="h-4 w-4" />, 'Откуда', draft.origin ? 'bg-slate-800' : '')}
-                  {step(<Filter className="h-4 w-4" />, 'Граница', draft.via ? 'bg-slate-600' : '')}
-                  {step(<Ship className="h-4 w-4" />, 'Доставка', draft.destination ? 'bg-emerald-500' : '')}
-                </div>
+              {/* Every point the container passes, in order. Only «Откуда» and «Куда» are needed; the rest fill in as the route is known. */}
+              <div className="mb-3 hidden grid-cols-5 gap-3 sm:grid">
+                {ROUTE.map(([key, label, icon]) => <Fragment key={key}>{step(icon, label, draft[key] ? (key === 'destination' ? 'bg-emerald-500' : 'bg-slate-800') : '')}</Fragment>)}
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <SearchableSelect placeholder="Пункт отправления" options={refs.city ?? []} value={draft.origin} onChange={v => set('origin', v)} />
-                <SearchableSelect placeholder="Погранпереход" options={VIA_OPTIONS.map(v => ({ value: v, label: v }))} value={draft.via} onChange={v => set('via', v)} />
-                <SearchableSelect placeholder="Пункт доставки" options={refs.city ?? []} value={draft.destination} onChange={v => set('destination', v)} />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+                {ROUTE.map(([key, label, , category]) => (
+                  <SearchableSelect key={key} placeholder={label} onCreate={addRef(category)} options={refs[category] ?? []} value={draft[key]} onChange={v => set(key, v)} />
+                ))}
               </div>
+              {draft.origin && draft.destination && (
+                <p className="mt-3 flex flex-wrap items-center gap-1 text-[12px] text-slate-500">
+                  {ROUTE.map(([key]) => draft[key]).filter(Boolean).map((p, i) => (
+                    <span key={i} className="flex items-center gap-1">{i > 0 && <ArrowRight className="size-3 text-slate-300" aria-hidden="true" />}{p}</span>
+                  ))}
+                </p>
+              )}
             </div>
           </div>
 
           {willPost && (
             <div>
               <p className={sectionCls}>Уйдёт в Telegram-группу перевозчика</p>
-              <pre className={`${cardCls} whitespace-pre-wrap break-words font-sans text-[13px] leading-snug text-slate-700`}>{carrierRequestText({ ...draft, container_size: Number(draft.container_size), yard: senderRef?.name_en || draftSender?.name, shipper_phone: draft.shipper_phone || senderRef?.phone, maps_url: senderRef?.maps_url })}</pre>
+              <pre className={`${cardCls} whitespace-pre-wrap break-words font-sans text-[13px] leading-snug text-slate-700`}>{carrierRequestText({ ...draft, via, container_size: Number(draft.container_size), yard: senderRef?.name_en || draftSender?.name, shipper_phone: draft.shipper_phone || senderRef?.phone, maps_url: senderRef?.maps_url })}</pre>
             </div>
           )}
           <p className="px-1 text-[12px] text-slate-500">Ссылка для настоящей отправки клиенту появится на следующем этапе.</p>
+          {footer}
           {saveError && <p role="alert" className="px-1 text-[13px] text-red-600">{saveError}</p>}
         </div>
 

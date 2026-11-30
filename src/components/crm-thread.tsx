@@ -10,12 +10,11 @@ import { shipmentStatusText, shipmentStatusLabel } from '@/lib/shipment-status'
 import { templateValues } from '@/lib/template-values'
 import { TEMPLATES, TEMPLATE_FIELDS, compileTemplate, fillTemplate } from '@/lib/whatsapp-template'
 import { clientHabits, type Habit } from '@/lib/client-habits'
-import { carrierRequestText } from '@/lib/cargo-requests'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { NewCargoRequest } from '@/components/new-cargo-request'
 import { SearchableSelect } from '@/components/searchable-select'
 import { WaText } from '@/components/wa-text'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Send, UserPlus, ExternalLink, PanelRight, X, Download, Sparkles, Ship, ClipboardList, User, Unlink } from 'lucide-react'
+import { ArrowLeft, Send, UserPlus, ExternalLink, PanelRight, X, Download, Sparkles, Ship, ClipboardList, User, Unlink } from 'lucide-react'
 
 export type CrmChat = {
   id: string; channel: 'whatsapp'; name: string; username: string | null; phone: string | null
@@ -290,46 +289,20 @@ const P = {
   muted: 'text-[12px] text-slate-500',
 }
 
-const emptyRequest = { origin: '', port: '', transit: '', station: '', destination: '', container_size: 40, container_type: '', loading_date: '', cargo: '', sender: '', supplier: '' }
-// Same list as the shipment form.
-const CONTAINER_TYPES = ['Выкупной', 'Возвратный', 'Собственный', 'Малшы', 'Арендованный', 'Sinorail']
 type ChatRequest = { id: string; request_number: number; origin: string; destination: string; container_size: number; loading_date: string | null }
 
-// Button above the composer: create a cargo request from this chat. Contact details come from the chat, the manager adds the route.
+// Button above the composer: create a cargo request from this chat in the same window as the cargo requests page.
+// Contact details come from the chat; the client's usual routes are offered as presets.
 function ChatRequests({ chat, clientName }: { chat: CrmChat; clientName: string }) {
   const [requests, setRequests] = useState<ChatRequest[]>([])
-  const [draft, setDraft] = useState<typeof emptyRequest | null>(null) // null = dialog closed
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const fields = 'id, request_number, origin, destination, container_size, loading_date'
-
+  const [open, setOpen] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [version, setVersion] = useState(0)
   useEffect(() => {
-    supabase.from('cargo_requests').select(fields).eq('chat_id', chat.id).order('created_at', { ascending: false })
+    supabase.from('cargo_requests').select('id, request_number, origin, destination, container_size, loading_date').eq('chat_id', chat.id).order('created_at', { ascending: false })
       .then(({ data }) => setRequests(data || []))
-  }, [chat.id])
+  }, [chat.id, version])
 
-  const [carriers, setCarriers] = useState<{ id: string; name: string; telegram_chat_id: number | null }[]>([])
-  // Dropdown options come from the reference lists (Админка → Справочники), same as the shipment form.
-  const [refs, setRefs] = useState<Record<string, { value: string; label: string; name_en?: string | null; phone?: string | null; maps_url?: string | null }[]>>({})
-  useEffect(() => {
-    supabase.from('reference_items').select('category, name, name_en, phone, maps_url').order('name').then(({ data }) =>
-      setRefs(Object.groupBy((data || []).map(r => ({ ...r, category: r.category as string, value: r.name as string, label: r.name as string })), r => r.category) as typeof refs))
-    supabase.from('carriers').select('id, name, telegram_chat_id').order('name').then(({ data }) => setCarriers(data || []))
-  }, [])
-  // A value typed into a route/cargo field that is not in Справочники yet is added there right away.
-  const addRef = (category: string) => async (name: string) => {
-    const { error } = await supabase.from('reference_items').insert({ category, name })
-    if (error) { setError(`Не удалось добавить в справочник: ${error.message}`); return }
-    setRefs(r => ({ ...r, [category]: [...(r[category] || []), { value: name, label: name }].sort((x, y) => x.label.localeCompare(y.label, 'ru')) }))
-  }
-  // Container suppliers are the carriers. One with a Telegram group gets the request posted there by the bot.
-  const supplier = carriers.find(c => c.id === draft?.supplier)
-  const willPost = !!supplier?.telegram_chat_id
-  // Mirrors what the carrier endpoint builds on the server, minus the request number.
-  const senderRef = (refs.sender || []).find(o => o.value === draft?.sender)
-  const preview = willPost && draft ? carrierRequestText({ container_size: draft.container_size, loading_date: draft.loading_date || null, yard: senderRef?.name_en || draft.sender || null, shipper_phone: senderRef?.phone, maps_url: senderRef?.maps_url }) : ''
-
-  // What this client usually ships, as one-click presets.
   const [habits, setHabits] = useState<Habit[]>([])
   useEffect(() => {
     if (!chat.client_id) return
@@ -338,142 +311,37 @@ function ChatRequests({ chat, clientName }: { chat: CrmChat; clientName: string 
       .eq('client_id', chat.client_id).order('created_at', { ascending: false }).limit(500)
       .then(({ data }) => setHabits(clientHabits(data || [])))
   }, [chat.client_id])
-  // Shipments hold free text; a value missing from the reference list is left for the manager to pick.
-  const known = (list: string, v: string) => (refs[list] || []).some(o => o.value === v) ? v : ''
-  const applyHabit = (h: Habit) => setDraft({
-    ...emptyRequest, origin: known('city', h.origin), destination: known('city', h.destination),
-    container_size: h.size === 20 || h.size === 45 ? h.size : 40, container_type: CONTAINER_TYPES.includes(h.type) ? h.type : '',
-    cargo: known('cargo', h.cargo), sender: known('sender', h.sender), supplier: draft?.supplier || '',
-  })
 
-  const create = async () => {
-    if (!draft || !draft.origin || !draft.destination) { setError('Укажите, откуда и куда.'); return }
-    setSaving(true); setError('')
-    const { data, error } = await supabase.from('cargo_requests').insert({
-      client_name: (clientName || chat.phone || 'Без имени').slice(0, 120), phone: chat.phone || '', client_id: chat.client_id, chat_id: chat.id, source: 'whatsapp',
-      origin: draft.origin, port: draft.port || null, transit: draft.transit || null, station: draft.station || null, destination: draft.destination, container_size: draft.container_size, container_type: draft.container_type || null,
-      loading_date: draft.loading_date || null, sender_name: draft.sender || null, supplier: supplier?.name || null, carrier_id: supplier?.id || null,
-    }).select(fields).single()
-    if (error || !data) { setError(error?.message || 'Не удалось создать заявку'); setSaving(false); return }
-    // The request itself is saved; a failed item insert only loses the cargo name.
-    if (draft.cargo) await supabase.from('cargo_request_items').insert({ request_id: data.id, name: draft.cargo, quantity: 1 })
-    setRequests(r => [data, ...r]); setSaving(false)
-    // Same endpoint as the cargo requests page: posts to the carrier's Telegram group, once.
-    if (willPost && !(await fetch('/api/cargo-request/carrier', { method: 'POST', body: JSON.stringify({ id: data.id }) })).ok) {
-      setDraft(emptyRequest); setError('Заявка сохранена, но отправить её в Telegram не удалось.'); return
-    }
-    setDraft(null)
-  }
-
-  const section = 'mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400'
   return (
-    <div className="mx-3 mt-1 flex">
-      <button onClick={() => setDraft(emptyRequest)}
+    <div className="mx-3 mt-1 flex items-center gap-2">
+      <button onClick={() => { setNotice(''); setOpen(true) }}
         className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 hover:border-slate-300">
         <ClipboardList className="size-3.5 text-slate-400" aria-hidden="true" />Заявка
         {requests.length > 0 && <span className="rounded bg-slate-100 px-1 text-[11px] tabular-nums text-slate-500">{requests.length}</span>}
       </button>
-
-      <Dialog open={!!draft} onOpenChange={open => { if (!open && !saving) { setDraft(null); setError('') } }}>
-        <DialogContent className="max-h-[90dvh] gap-0 overflow-y-auto p-0 sm:max-w-[520px]">
-          <DialogHeader className="flex-row items-center gap-3 border-b border-slate-100 px-5 py-4">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100"><ClipboardList className="size-4 text-slate-600" aria-hidden="true" /></div>
-            <div className="min-w-0 space-y-1">
-              <DialogTitle className="text-[15px] font-semibold text-slate-900">Новая заявка</DialogTitle>
-              <DialogDescription className="truncate text-[12px] text-slate-500">{clientName || chat.phone}{chat.phone && clientName ? ` · ${chat.phone}` : ''}</DialogDescription>
+      {notice && <p className="text-[12px] text-red-600">{notice}</p>}
+      {open && (
+        <NewCargoRequest
+          chat={{ id: chat.id, client_id: chat.client_id, client_name: (clientName || chat.phone || 'Без имени').slice(0, 120), phone: chat.phone || '' }}
+          habits={habits}
+          onClose={() => setOpen(false)}
+          onCreated={failed => { setOpen(false); setVersion(v => v + 1); if (failed) setNotice('Заявка сохранена, но отправить её в Telegram не удалось.') }}
+          footer={requests.length > 0 && (
+            <div>
+              <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Уже созданы из этого чата</p>
+              <div className="rounded-2xl bg-white/60 p-2 ring-1 ring-white/80">
+                {requests.map(r => (
+                  <Link key={r.id} href="/dashboard/pipeline" className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] hover:bg-white">
+                    <span className="tabular-nums text-slate-400">№{String(r.request_number).padStart(4, '0')}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{r.origin} → {r.destination}</span>
+                    <span className="shrink-0 text-[12px] text-slate-400">{r.container_size} ft{r.loading_date ? ` · ${fmtDate(r.loading_date)}` : ''}</span>
+                  </Link>
+                ))}
+              </div>
             </div>
-          </DialogHeader>
-          {draft && (
-            <form onSubmit={e => { e.preventDefault(); create() }}>
-              <div className="space-y-5 px-5 py-4">
-                {chat.client_id && habits.length > 0 && (
-                  <div>
-                    <p className={section}>Обычно возит</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {habits.map(h => (
-                        <button key={`${h.origin}-${h.destination}`} type="button" onClick={() => applyHabit(h)} title={[h.size && `${h.size} ft`, h.cargo, h.sender].filter(Boolean).join(' · ')}
-                          className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50">
-                          {h.origin} <ArrowRight className="size-3 text-slate-400" aria-hidden="true" /> {h.destination}
-                          <span className="tabular-nums text-slate-400">{h.count}×</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div>
-                  <p className={section}>Маршрут</p>
-                  {/* Every point the container passes, in order; only «Откуда» and «Куда» are required. */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <SearchableSelect placeholder="Откуда" onCreate={addRef('city')} options={refs.city || []} value={draft.origin} onChange={v => setDraft({ ...draft, origin: v })} />
-                    <SearchableSelect placeholder="Порт перевалки" onCreate={addRef('port')} options={refs.port || []} value={draft.port} onChange={v => setDraft({ ...draft, port: v })} />
-                    <SearchableSelect placeholder="Промежуточный пункт" onCreate={addRef('via')} options={refs.via || []} value={draft.transit} onChange={v => setDraft({ ...draft, transit: v })} />
-                    <SearchableSelect placeholder="Погранпереход КЗ" onCreate={addRef('station')} options={refs.station || []} value={draft.station} onChange={v => setDraft({ ...draft, station: v })} />
-                    <div className="col-span-2"><SearchableSelect placeholder="Куда" onCreate={addRef('city')} options={refs.city || []} value={draft.destination} onChange={v => setDraft({ ...draft, destination: v })} /></div>
-                  </div>
-                  {draft.origin && (
-                    <p className="mt-2 flex flex-wrap items-center gap-1 text-[12px] text-slate-500">
-                      {[draft.origin, draft.port, draft.transit, draft.station, draft.destination].filter(Boolean).map((p, i) => (
-                        <span key={i} className="flex items-center gap-1">{i > 0 && <ArrowRight className="size-3 text-slate-300" aria-hidden="true" />}{p}</span>
-                      ))}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <p className={section}>Контейнер</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="flex h-9 gap-0.5 rounded-lg bg-slate-100 p-0.5">
-                      {[20, 40, 45].map(size => (
-                        <button key={size} type="button" onClick={() => setDraft({ ...draft, container_size: size })} aria-pressed={draft.container_size === size}
-                          className={cn('flex-1 rounded-md text-[13px] font-medium', draft.container_size === size ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800')}>
-                          {size} ft
-                        </button>
-                      ))}
-                    </div>
-                    <SearchableSelect placeholder="Тип контейнера" options={CONTAINER_TYPES.map(t => ({ value: t, label: t }))} value={draft.container_type} onChange={v => setDraft({ ...draft, container_type: v })} />
-                    <SearchableSelect placeholder="Поставщик контейнера" options={carriers.map(c => ({ value: c.id, label: c.telegram_chat_id ? `${c.name} · Telegram` : c.name }))} value={draft.supplier} onChange={v => setDraft({ ...draft, supplier: v })} />
-                    <label className="relative block">
-                      <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-slate-400">Загрузка</span>
-                      <input type="date" aria-label="Дата загрузки" value={draft.loading_date} onChange={e => setDraft({ ...draft, loading_date: e.target.value })}
-                        className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-[78px] pr-2.5 text-[13px] text-slate-800 outline-none hover:border-slate-300 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400" />
-                    </label>
-                  </div>
-                </div>
-                <div>
-                  <p className={section}>Груз</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <SearchableSelect placeholder="Товар" onCreate={addRef('cargo')} options={refs.cargo || []} value={draft.cargo} onChange={v => setDraft({ ...draft, cargo: v })} />
-                    <SearchableSelect placeholder="Отправитель" onCreate={addRef('sender')} options={refs.sender || []} value={draft.sender} onChange={v => setDraft({ ...draft, sender: v })} />
-                  </div>
-                </div>
-                {preview && (
-                  <div>
-                    <p className={section}>Уйдёт в Telegram-группу {supplier?.name}</p>
-                    <pre className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 px-3 py-2 font-sans text-[12.5px] leading-snug text-slate-700">{preview}</pre>
-                  </div>
-                )}
-                {requests.length > 0 && (
-                  <div>
-                    <p className={section}>Уже созданы из этого чата</p>
-                    {requests.map(r => (
-                      <Link key={r.id} href="/dashboard/pipeline" className="-mx-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] hover:bg-slate-50">
-                        <span className="tabular-nums text-slate-400">№{String(r.request_number).padStart(4, '0')}</span>
-                        <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{r.origin} → {r.destination}</span>
-                        <span className="shrink-0 text-[12px] text-slate-400">{r.container_size} ft{r.loading_date ? ` · ${fmtDate(r.loading_date)}` : ''}</span>
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-2 border-t border-slate-100 px-5 py-3">
-                {error ? <p className="min-w-0 flex-1 text-[12px] text-red-600">{error}</p>
-                  : null}
-                <button type="button" onClick={() => { setDraft(null); setError('') }} className="ml-auto h-9 rounded-lg px-3 text-[13px] font-medium text-slate-600 hover:bg-slate-100">Отмена</button>
-                <button type="submit" disabled={saving} className="h-9 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:bg-slate-200">{saving ? 'Сохраняем…' : willPost ? 'Создать и отправить' : 'Создать заявку'}</button>
-              </div>
-            </form>
           )}
-        </DialogContent>
-      </Dialog>
+        />
+      )}
     </div>
   )
 }

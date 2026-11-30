@@ -47,8 +47,13 @@ export interface CargoRequest {
   sender_name?: string | null
 }
 
-// ponytail: border crossings hardcoded in English (the carrier message is in English); move to reference_items if the list grows.
-export const VIA_OPTIONS = ['Aktau', 'Altynkol', 'Nurly Zholy', 'Dostyk', 'Kalzhat', 'Temir-Baba', 'Konysbayev']
+// The carrier message is in English: the KZ border station picked from Справочники, in English.
+// ponytail: hardcoded names; a station missing here (or set as name_en in Справочники) goes as written.
+const STATION_EN: Record<string, string> = {
+  'Актау Порт': 'Aktau', 'Алтынколь': 'Altynkol', 'Нурлы Жолы': 'Nurly Zholy', 'Достык': 'Dostyk',
+  'Калжат': 'Kalzhat', 'Темир-Баба': 'Temir-Baba', 'Конысбаев': 'Konysbayev',
+}
+export const stationEn = (station: string, nameEn?: string | null) => nameEn || STATION_EN[station] || station
 
 // What the bot posts to the carrier's Telegram group; also the live preview in the new-request form.
 // No client name/phone: those stay inside STI Logistics.
