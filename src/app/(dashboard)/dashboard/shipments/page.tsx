@@ -28,6 +28,7 @@ const CHIP_ICON = 'size-3 shrink-0 text-slate-400'
 const STAGE: Record<string, { step: number; dot: string; text: string; since: string }> = {
   loading: { step: 0, dot: 'bg-slate-400', text: 'text-slate-700', since: 'с' },
   export: { step: 1, dot: 'bg-indigo-400', text: 'text-indigo-700', since: 'с' },
+  via: { step: 1, dot: 'bg-indigo-500', text: 'text-indigo-700', since: 'с' },
   in_transit: { step: 1, dot: 'bg-indigo-500', text: 'text-indigo-700', since: 'с' },
   border: { step: 2, dot: 'bg-amber-500', text: 'text-amber-700', since: 'с' },
   transit_kz: { step: 2, dot: 'bg-amber-500', text: 'text-amber-700', since: 'с' },
@@ -36,7 +37,7 @@ const STAGE: Record<string, { step: number; dot: string; text: string; since: st
 }
 const statusDate = (s: Shipment, key: string) =>
   key === 'delivered' ? s.delivery_date : key === 'customs' ? s.customs_date : key === 'border' || key === 'transit_kz' ? s.arrival_date
-    : key === 'export' ? s.export_date : key === 'loading' ? s.loading_date : s.departure_date
+    : key === 'via' ? s.via_date : key === 'export' ? s.export_date : key === 'loading' ? s.loading_date : s.departure_date
 
 const CONTAINER_TYPE_COLORS: Record<string, { backgroundColor: string; color: string }> = {
   'Выкупной': { backgroundColor: '#fef3c7', color: '#92400e' },
@@ -394,7 +395,7 @@ export default function ShipmentsPage() {
               return shipments.map((s, index) => {
                 const isRussia = (s.client as unknown as { is_russia?: boolean })?.is_russia || false
                 const status = getShipmentStatus(s, isRussia)
-                const StatusIcon = status.key === 'delivered' ? Check : status.key === 'in_transit' || status.key === 'transit_kz' ? Truck : status.key === 'border' ? MapPin : Container
+                const StatusIcon = status.key === 'delivered' ? Check : ['in_transit', 'export', 'via', 'transit_kz'].includes(status.key) ? Truck : status.key === 'border' ? MapPin : Container
                 const days = s.departure_date && status.key !== 'delivered' ? Math.floor((Date.now() - new Date(s.departure_date).getTime()) / 86400000) : null
                 const curMonth = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : '—'
                 const showHeader = curMonth !== lastMonth
@@ -455,7 +456,7 @@ export default function ShipmentsPage() {
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex min-w-0 items-center gap-2">
-                          <p title={status.label} className={`flex min-w-0 items-center gap-1.5 text-[12px] font-medium leading-5 ${status.key === 'delivered' ? 'text-emerald-700' : status.key === 'border' || status.key === 'transit_kz' ? 'text-amber-700' : status.key === 'in_transit' ? 'text-indigo-600' : 'text-slate-700'}`}>
+                          <p title={status.label} className={`flex min-w-0 items-center gap-1.5 text-[12px] font-medium leading-5 ${status.key === 'delivered' ? 'text-emerald-700' : status.key === 'border' || status.key === 'transit_kz' ? 'text-amber-700' : ['in_transit', 'export', 'via'].includes(status.key) ? 'text-indigo-600' : 'text-slate-700'}`}>
                             <StatusIcon aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{status.label}</span>
                           </p>

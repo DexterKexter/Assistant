@@ -58,16 +58,17 @@ export default function PipelinePage() {
   useEffect(() => {
     const supabase = createClient()
     const open = () => supabase.from('shipments')
-      .select('id, container_number, container_size, container_type, sender_name, carrier:carriers(name), recipient:recipients(name), origin, destination_city, destination_station, loading_date, export_date, departure_date, arrival_date, customs_date, delivery_date, created_at, client:clients(name, is_russia)', { count: 'exact' })
+      .select('id, container_number, container_size, container_type, sender_name, carrier:carriers(name), recipient:recipients(name), origin, port, via, destination_city, destination_station, loading_date, export_date, departure_date, via_date, arrival_date, customs_date, delivery_date, created_at, client:clients(name, is_russia)', { count: 'exact' })
     const today = new Date(now).toLocaleDateString('sv-SE')
     const active = () => open().is('delivery_date', null).eq('is_completed', false)
 
     Promise.all([
       supabase.from('cargo_requests').select('id, created_at, client_name, origin, destination, container_size, loading_date, supplier, container_number, carrier_message_id, carrier_accepted_at, carrier_provided_at, carrier:carriers(name), cargo_request_items(name, position)')
         .eq('is_demo', false).is('shipment_id', null).order('loading_date', { nullsFirst: false }).order('created_at', { ascending: false }).limit(200), // most urgent loading first
-      active().is('customs_date', null).is('arrival_date', null).is('departure_date', null).is('export_date', null).order('loading_date', { nullsFirst: false }).order('created_at').limit(LIMIT), // longest in loading first
-      active().is('customs_date', null).is('arrival_date', null).is('departure_date', null).not('export_date', 'is', null).order('export_date').limit(LIMIT),
-      active().is('customs_date', null).is('arrival_date', null).not('departure_date', 'is', null).order('departure_date').limit(LIMIT),
+      active().is('customs_date', null).is('arrival_date', null).is('via_date', null).is('departure_date', null).is('export_date', null).order('loading_date', { nullsFirst: false }).order('created_at').limit(LIMIT), // longest in loading first
+      // Port column: arrived at the port, or left the origin and is heading there (older shipments only have departure_date).
+      active().is('customs_date', null).is('arrival_date', null).is('via_date', null).or('export_date.not.is.null,departure_date.not.is.null').order('export_date', { nullsFirst: false }).order('departure_date').limit(LIMIT),
+      active().is('customs_date', null).is('arrival_date', null).not('via_date', 'is', null).order('via_date').limit(LIMIT),
       active().is('customs_date', null).not('arrival_date', 'is', null).order('arrival_date').limit(LIMIT),
       active().not('customs_date', 'is', null).order('customs_date').limit(LIMIT),
       // ponytail: only the last DELIVERED_DAYS of deliveries, older ones live in the shipments list
@@ -94,18 +95,19 @@ export default function PipelinePage() {
         // One chip per stage: who the manager deals with at that moment.
         const chip: Record<Stage, Fact> = {
           loading: [Warehouse, 'Отправитель', s.sender_name],
-          export: [Truck, 'Перевозчик', carrier],
-          transit: [MapPin, 'Погранпереход', s.destination_station && `через ${s.destination_station}`],
+          // Route columns show the actual point: «Бандар-Аббас», or «→ Бандар-Аббас» while still heading there.
+          export: [Anchor, 'Порт перевалки', s.export_date ? s.port || 'в порту' : s.port ? `→ ${s.port}` : 'в пути к порту'],
+          transit: [MapPin, 'Промежуточный пункт', s.via],
           border: [Building2, 'Получатель', recipient],
           customs: [Building2, 'Получатель', recipient],
           delivered: [Building2, 'Получатель', recipient],
         }
         // Bottom strip: when the stage began and how long it has lasted. Only loading and transit have a norm to colour by.
-        const since = { loading: s.loading_date || s.created_at.slice(0, 10), export: s.export_date, transit: s.departure_date, border: s.arrival_date, customs: s.customs_date, delivered: s.delivery_date }[stage]
+        const since = { loading: s.loading_date || s.created_at.slice(0, 10), export: s.export_date || s.departure_date, transit: s.via_date, border: s.arrival_date, customs: s.customs_date, delivered: s.delivery_date }[stage]
         const spent = days(since, now)
         const due: Card['due'] = !since ? undefined
           : stage === 'loading' ? { date: fmtDate(since), ...loadingProgress(since, today) }
-          : { date: fmtDate(since), days: SLOW_TRANSIT_DAYS - spent, text: `${spent} дн.`, tone: stage !== 'transit' ? 'plain' : spent > SLOW_TRANSIT_DAYS ? 'late' : 'ok' }
+          : { date: fmtDate(since), days: SLOW_TRANSIT_DAYS - spent, text: `${spent} дн.`, tone: stage !== 'export' ? 'plain' : spent > SLOW_TRANSIT_DAYS ? 'late' : 'ok' }
         return {
           id: s.id, stage, href: `/dashboard/shipments/${s.id}`, title: client?.name || 'Без клиента', mono: s.container_number || undefined, kind: s.container_type || undefined,
           // At the border the card reads "where it stands → where it goes next".
@@ -116,8 +118,8 @@ export default function PipelinePage() {
       // Columns named by the points the container passes: export port → transit border → KZ station → customs → client.
       const meta: Record<Stage, Pick<Column, 'title' | 'icon' | 'more'>> = {
         loading: { title: 'Загрузка', icon: Package },
-        export: { title: 'Бандар-Аббас / Циндао / Поти', icon: Anchor },
-        transit: { title: 'Амирабад / Сарахс / Хоргос', icon: Ship, more: '/dashboard/shipments?status=in_transit' },
+        export: { title: 'Бандар-Аббас / Циндао / Поти', icon: Anchor, more: '/dashboard/shipments?status=in_transit' },
+        transit: { title: 'Амирабад / Сарахс / Хоргос', icon: Ship },
         border: { title: 'Актау / Алматы / Сарыагаш', icon: Flag, more: '/dashboard/shipments?status=arrived' },
         customs: { title: 'Таможня', icon: Stamp },
         delivered: { title: 'Склад клиента', icon: Warehouse },

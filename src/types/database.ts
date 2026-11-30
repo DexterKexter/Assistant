@@ -62,7 +62,10 @@ export interface Shipment {
   destination_station: string | null
   destination_city: string | null
   loading_date: string | null
-  export_date: string | null
+  export_date: string | null // arrival at the transshipment port
+  port?: string | null // transshipment port: Бандар-Аббас / Циндао / Поти
+  via?: string | null // intermediate point: Амирабад / Сарахс / Хоргос
+  via_date?: string | null
   departure_date: string | null
   arrival_date: string | null
   delivery_date: string | null
@@ -136,8 +139,10 @@ export function getShipmentStatus(s: Shipment, isRussia?: boolean): { key: strin
     if (isRussia) return { key: 'transit_kz', label: 'Транзит КЗ', color: '#f59e0b' }
     return { key: 'border', label: 'На границе', color: '#f59e0b' }
   }
+  // Route points: the place name is the status («Амирабад», «Бандар-Аббас»).
+  if (s.via_date) return { key: 'via', label: s.via || 'Транзит', color: '#6366f1' }
+  if (s.export_date) return { key: 'export', label: s.port || 'Порт', color: '#6366f1' }
   if (s.departure_date) return { key: 'in_transit', label: 'В пути', color: '#6366f1' }
-  if (s.export_date) return { key: 'export', label: 'Экспорт', color: '#6366f1' }
   return { key: 'loading', label: 'Загрузка', color: '#94a3b8' }
 }
 

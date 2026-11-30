@@ -8,7 +8,7 @@ import { ShipmentTimeline, type TimelineField } from '@/components/shipment-time
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Ticket, Weight, ClipboardList, MoreHorizontal } from 'lucide-react'
+import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Ticket, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin } from 'lucide-react'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { DetailIcon } from '@/components/detail-icon'
 import { useProfile } from '@/lib/useProfile'
@@ -115,7 +115,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     const field = inlineField
 
     const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'gross_kg']
-    const dateFields = ['departure_date', 'arrival_date', 'delivery_date']
+    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date']
     const fkFields = ['client_id', 'carrier_id', 'recipient_id', 'sender_id']
 
     let parsed: unknown = value
@@ -245,9 +245,13 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       sender_name: shipment.sender_name || '',
       carrier_id: shipment.carrier_id || '',
       origin: shipment.origin || '',
+      port: shipment.port || '',
+      via: shipment.via || '',
       destination_station: shipment.destination_station || '',
       destination_city: shipment.destination_city || '',
       departure_date: shipment.departure_date || '',
+      export_date: shipment.export_date || '',
+      via_date: shipment.via_date || '',
       arrival_date: shipment.arrival_date || '',
       delivery_date: shipment.delivery_date || '',
       delivery_cost: shipment.delivery_cost ?? '',
@@ -299,7 +303,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     setSaving(true)
 
     const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'gross_kg']
-    const dateFields = ['departure_date', 'arrival_date', 'delivery_date']
+    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date']
 
     // Build clean payload
     const payload: Record<string, unknown> = {}
@@ -629,11 +633,16 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       {tab === 'shipment' && editing && (
         <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
           <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Маршрут</p>
-          <div className="grid grid-cols-3 gap-x-4 gap-y-2">
+          {/* Route points in order, each with its arrival date underneath. */}
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-5">
             <EditField icon={<Ship className="w-3.5 h-3.5" />} label="Откуда" field="origin" type="ref" refCategory="city" />
-            <EditField icon={<Filter className="w-3.5 h-3.5" />} label="Погранпереход" field="destination_station" type="ref" refCategory="station" />
+            <EditField icon={<Anchor className="w-3.5 h-3.5" />} label="Порт перевалки" field="port" type="ref" refCategory="port" />
+            <EditField icon={<MapPin className="w-3.5 h-3.5" />} label="Промежуточный пункт" field="via" type="ref" refCategory="via" />
+            <EditField icon={<Filter className="w-3.5 h-3.5" />} label="Погранпереход КЗ" field="destination_station" type="ref" refCategory="station" />
             <EditField icon={<Ship className="w-3.5 h-3.5" />} label="Город назначения" field="destination_city" type="ref" refCategory="city" />
             <EditField icon={<Ship className="w-3.5 h-3.5" />} label="Дата отправки" field="departure_date" type="date" />
+            <EditField icon={<Anchor className="w-3.5 h-3.5" />} label="Дата в порту" field="export_date" type="date" />
+            <EditField icon={<MapPin className="w-3.5 h-3.5" />} label="Дата в пункте" field="via_date" type="date" />
             <EditField icon={<Filter className="w-3.5 h-3.5" />} label="Дата на границе" field="arrival_date" type="date" />
             <EditField icon={<Check className="w-3.5 h-3.5" />} label="Дата доставки" field="delivery_date" type="date" />
           </div>
@@ -646,6 +655,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
         <div className="h-[220px] md:h-auto md:min-h-[220px] md:!shrink md:flex-1 rounded-2xl overflow-hidden shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)]">
           <ShipmentMap
             origin={shipment.origin}
+            port={shipment.port}
+            via={shipment.via}
             border={shipment.destination_station}
             destination={shipment.destination_city}
             departureDate={shipment.departure_date}

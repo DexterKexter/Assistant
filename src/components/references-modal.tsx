@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Plus, Pencil, Trash2, X, Phone, MapPin, Flag, Package, Building2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Phone, MapPin, Flag, Package, Building2, Anchor, Signpost } from 'lucide-react'
 import { FilterTabs, SearchInput } from '@/components/filter-bar'
 import { confirmDialog } from '@/components/confirm-dialog'
 
@@ -23,6 +23,8 @@ const fieldClass = 'h-10 w-full rounded-lg border border-slate-200 bg-white px-3
 
 const CATEGORIES = [
   { key: 'city', label: 'Города', icon: MapPin },
+  { key: 'port', label: 'Порты перевалки', icon: Anchor },
+  { key: 'via', label: 'Промежуточные пункты', icon: Signpost },
   { key: 'station', label: 'Погранпереходы', icon: Flag },
   { key: 'cargo', label: 'Грузы', icon: Package },
   { key: 'sender', label: 'Отправители', icon: Building2 },

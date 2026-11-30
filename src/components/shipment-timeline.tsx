@@ -1,26 +1,28 @@
 'use client'
 
 import { Fragment, useRef } from 'react'
-import { ClipboardList, Package, Anchor, Ship, Flag, Stamp, CircleCheck } from 'lucide-react'
+import { ClipboardList, Package, Truck, Anchor, MapPin, Flag, Stamp, CircleCheck } from 'lucide-react'
 import { cn, fmtDate } from '@/lib/utils'
 import type { Shipment } from '@/types/database'
 
-export type TimelineField = 'loading_date' | 'export_date' | 'departure_date' | 'arrival_date' | 'customs_date' | 'delivery_date'
+export type TimelineField = 'loading_date' | 'departure_date' | 'export_date' | 'via_date' | 'arrival_date' | 'customs_date' | 'delivery_date'
 const DAY = 86400000
 
-// Same six stages as the pipeline board. Export and customs are optional: an empty one before a filled one reads "пропущен".
+// The route point by point: origin → departure → transshipment port → intermediate point → KZ border → customs → client.
+// Every point is optional: an empty one before a filled one reads "пропущен".
 export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate }: { shipment: Shipment; requestDate?: string | null; canEdit: boolean; onDate: (field: TimelineField, value: string) => void }) {
   // Imported shipments were created long after they actually moved: only trust created_at when it precedes the first real date.
   const created = s.created_at?.slice(0, 10) ?? null
-  const first = s.export_date || s.departure_date || s.arrival_date || s.customs_date || s.delivery_date
+  const first = s.departure_date || s.export_date || s.via_date || s.arrival_date || s.customs_date || s.delivery_date
   const loaded = s.loading_date || (created && (!first || created <= first) ? created : null)
   const inputs = useRef<Record<string, HTMLInputElement | null>>({})
-  const steps: { title: string; place?: string | null; icon: typeof Ship; date: string | null; field?: TimelineField }[] = [
+  const steps: { title: string; place?: string | null; icon: typeof Truck; date: string | null; field?: TimelineField }[] = [
     // Only shipments made from a cargo request have this step; its date is not editable.
     ...(requestDate ? [{ title: 'Заявка', icon: ClipboardList, date: requestDate }] : []),
     { title: 'Загрузка', place: s.origin, icon: Package, date: loaded, field: 'loading_date' },
-    { title: 'Экспорт', icon: Anchor, date: s.export_date, field: 'export_date' },
-    { title: 'В пути', icon: Ship, date: s.departure_date, field: 'departure_date' },
+    { title: 'В пути', icon: Truck, date: s.departure_date, field: 'departure_date' },
+    { title: 'Порт', place: s.port, icon: Anchor, date: s.export_date, field: 'export_date' },
+    { title: 'Транзит', place: s.via, icon: MapPin, date: s.via_date ?? null, field: 'via_date' },
     { title: 'Граница', place: s.destination_station, icon: Flag, date: s.arrival_date, field: 'arrival_date' },
     { title: 'Таможня', icon: Stamp, date: s.customs_date, field: 'customs_date' },
     { title: 'Доставлен', place: s.destination_city, icon: CircleCheck, date: s.delivery_date, field: 'delivery_date' },
@@ -31,7 +33,7 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate }: 
 
   return (
     <div className="overflow-x-auto rounded-2xl bg-white px-4 py-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
-      <div className="flex min-w-[740px] items-start">
+      <div className="flex min-w-[840px] items-start">
         {steps.map((st, i) => {
           const reached = i === 0 || (i <= last && (!!st.date || i === last))
           const skipped = i > 0 && i < last && !st.date

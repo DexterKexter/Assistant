@@ -34,6 +34,14 @@ const COORDS: Record<string, [number, number]> = {
   'Чэнгду': [30.5728, 104.0668],
   'Дэчжоу': [37.4513, 116.3105],
   'Чжуншань': [22.5176, 113.3926],
+  'Абу-Даби': [24.4539, 54.3773],
+  // Transshipment ports and intermediate points
+  'Бандар-Аббас': [27.1832, 56.2666],
+  'Циндао': [36.0671, 120.3826],
+  'Поти': [42.1460, 41.6719],
+  'Амирабад': [36.8575, 53.3594],
+  'Сарахс': [36.5449, 61.1577],
+  'Хоргос': [44.2133, 80.4194],
   // Border crossings
   'Актау Порт': [43.6500, 51.1500],
   'Алтынколь': [45.3167, 82.5833],
@@ -97,6 +105,8 @@ function getCoord(name: string | null): [number, number] | null {
 
 interface Props {
   origin: string | null
+  port?: string | null
+  via?: string | null
   border: string | null
   destination: string | null
   departureDate?: string | null
@@ -104,13 +114,14 @@ interface Props {
   deliveryDate?: string | null
 }
 
-export function ShipmentMap({ origin, border, destination, departureDate, arrivalDate, deliveryDate }: Props) {
+export function ShipmentMap({ origin, port, via, border, destination, departureDate, arrivalDate, deliveryDate }: Props) {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstance = useRef<L.Map | null>(null)
 
   useEffect(() => {
     if (!mapRef.current || mapInstance.current) return
 
+    let observer: ResizeObserver | undefined
     // Wait for DOM to be ready
     const timer = setTimeout(() => {
     if (!mapRef.current) return
@@ -142,6 +153,12 @@ export function ShipmentMap({ origin, border, destination, departureDate, arriva
       tooltip: `<b>Загрузка</b><br/>${origin}${departureDate ? '<br/>' + fmt(departureDate) : ''}${originDaysText}`,
       hasDate: !!departureDate,
     })
+
+    // Порт перевалки и промежуточный пункт: серые точки между отправкой и границей.
+    for (const [name, title] of [[port, 'Порт перевалки'], [via, 'Промежуточный пункт']] as const) {
+      const c = getCoord(name ?? null)
+      if (c) points.push({ coord: c, label: name!, color: '#818cf8', tooltip: `<b>${title}</b><br/>${name}`, hasDate: true })
+    }
 
     // Граница: с отправки до границы
     const borderDays = arrivalDate && departureDate ? daysBetween(departureDate, arrivalDate) : null
@@ -225,16 +242,20 @@ export function ShipmentMap({ origin, border, destination, departureDate, arriva
     map.fitBounds(bounds, { padding: [40, 40], maxZoom: 10 })
 
     mapInstance.current = map
+    // The box can grow after the map is created (desktop modal stretches it to the bottom): refit then.
+    observer = new ResizeObserver(() => { map.invalidateSize(); map.fitBounds(bounds, { padding: [40, 40], maxZoom: 10 }) })
+    observer.observe(mapRef.current)
     }, 100) // end setTimeout
 
     return () => {
       clearTimeout(timer)
+      observer?.disconnect()
       if (mapInstance.current) {
         mapInstance.current.remove()
         mapInstance.current = null
       }
     }
-  }, [origin, border, destination])
+  }, [origin, port, via, border, destination])
 
   return (
     <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden h-full">
