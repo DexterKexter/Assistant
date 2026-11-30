@@ -11,8 +11,6 @@ import {
   Search, MapPin, Users, Package, TrendingUp, Calendar
 } from 'lucide-react'
 import { StatCard } from '@/components/stat-card'
-import { cpKey } from '@/lib/counterparties'
-import { paidUsd, reachedBorder, supplierDebt } from '@/lib/supplier-debt'
 
 const MONTH_LABELS = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
 
@@ -25,23 +23,16 @@ export default function CarrierDetailPage() {
   const [loading, setLoading] = useState(true)
   const [activityYear, setActivityYear] = useState<string>('all')
   const [shipmentSearch, setShipmentSearch] = useState('')
-  const [paid, setPaid] = useState(0) // USD paid to this carrier, from the operations journal
 
   useEffect(() => {
     const supabase = createClient()
     const load = async () => {
       const [{ data: c }, { data: sh }] = await Promise.all([
         supabase.from('carriers').select('*').eq('id', id).single(),
-        supabase.from('shipments').select('id, container_number, container_size, origin, destination_station, destination_city, departure_date, arrival_date, delivery_date, is_completed, customs_date, delivery_cost, price, client:clients(name, is_russia)').eq('carrier_id', id).order('departure_date', { ascending: false }),
+        supabase.from('shipments').select('id, container_number, container_size, origin, destination_station, destination_city, departure_date, arrival_date, delivery_date, is_completed, delivery_cost, price, client:clients(name, is_russia)').eq('carrier_id', id).order('departure_date', { ascending: false }),
       ])
       setCarrier(c)
       setShipments((sh || []) as any)
-      // Payments: expense operations whose counterparty is this carrier (name matched like on the counterparties page).
-      if (c) {
-        const { data: tx } = await supabase.from('transactions').select('amount, currency, account_amount, counterparty, client:clients(name), account:accounts(currency)').eq('type', 'expense')
-        const key = cpKey({ counterparty: c.name, client: null })
-        setPaid((tx ?? []).filter(t => cpKey(t as never) === key).reduce((sum, t) => sum + paidUsd(t as never), 0))
-      }
       setLoading(false)
     }
     load()
@@ -119,7 +110,6 @@ export default function CarrierDetailPage() {
       firstShipment, lastShipment,
     }
   }, [shipments, activityYear])
-  const debt = supplierDebt(shipments.map(s => ({ delivery_cost: s.delivery_cost, reachedBorder: reachedBorder(s) })), paid)
 
   if (loading) {
     return (
@@ -153,14 +143,13 @@ export default function CarrierDetailPage() {
         </div>
       </div>
 
-      {/* Stats. Debt: «Доставка» of every shipment minus payments to this carrier (lib/supplier-debt). */}
+      {/* Stats */}
       {analytics && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <StatCard icon={Ship} label="Перевозок" value={analytics.total} />
-          {/* Everything not delivered yet, whatever the stage. */}
-          <StatCard icon={Truck} label="В пути" value={analytics.total - analytics.delivered} />
-          <StatCard icon={DollarSign} label="Общая задолженность" value={`$${debt.total.toLocaleString('ru-RU')}`} hint={paid ? `оплачено $${paid.toLocaleString('ru-RU')}` : 'оплат нет'} />
-          <StatCard icon={Clock} label="Текущая задолженность" value={`$${debt.current.toLocaleString('ru-RU')}`} hint="дошли до границы РК" />
+          <StatCard icon={CheckCircle2} label="Доставлено" value={analytics.delivered} />
+          <StatCard icon={DollarSign} label="Средняя стоимость" value={analytics.avgCost > 0 ? `$${analytics.avgCost.toLocaleString()}` : '—'} />
+          <StatCard icon={Clock} label="Среднее время" value={`${analytics.avgDays} д`} />
         </div>
       )}
 

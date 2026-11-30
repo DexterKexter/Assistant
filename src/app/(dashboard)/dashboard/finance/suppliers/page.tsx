@@ -29,7 +29,7 @@ async function loadShipments(): Promise<Ship[]> {
 }
 
 // Финансы → Поставщики: the carriers (they supply the containers) with how much work and money went to each.
-// A row opens the carrier's dossier page.
+// A row opens the supplier finance page.
 export default function SuppliersPage() {
   const [rows, setRows] = useState<Supplier[] | null>(null)
   const [search, setSearch] = useState('')
@@ -75,7 +75,7 @@ export default function SuppliersPage() {
           <ul className="divide-y divide-slate-100">
             {visible.map(s => (
               <li key={s.id}>
-                <Link href={`/dashboard/carriers/${s.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50/70">
+                <Link href={`/dashboard/finance/suppliers/${s.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50/70">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[13px] font-semibold text-slate-600">{s.name.charAt(0).toUpperCase()}</div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-semibold text-slate-900">{s.name}</p>
