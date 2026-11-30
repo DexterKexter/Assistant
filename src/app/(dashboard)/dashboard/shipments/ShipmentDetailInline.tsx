@@ -72,7 +72,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     const supabase = createClient()
     const update: Record<string, unknown> = { [field]: value }
     if (field === 'delivery_date' && value) update.is_completed = true
-    await supabase.from('shipments').update(update).eq('id', shipment.id)
+    const { error } = await supabase.from('shipments').update(update).eq('id', shipment.id)
+    if (error) { alert(`Дата не сохранилась: ${error.message}`); return }
     setShipment({ ...shipment, ...update } as Shipment)
   }
 
