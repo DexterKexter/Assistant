@@ -3,7 +3,8 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
-import { Container, Wallet, Receipt, TrendingUp } from 'lucide-react'
+import { createElement } from 'react'
+import { Container, Wallet, Receipt, TrendingUp, Ship, Stamp, Truck, CirclePlus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
 import { PageHeader } from '@/components/page-header'
@@ -11,7 +12,7 @@ import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { shipmentMargin, type MarginRow } from '@/lib/shipment-margin'
-import { cn, fmtDate } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 
 type Row = MarginRow & {
   id: string; container_number: string | null; delivery_date: string | null; client: { name: string } | null
@@ -22,9 +23,8 @@ type Show = 'all' | 'priced' | 'unpriced'
 
 const COLS = 'id, container_number, delivery_date, client:clients(name), origin, port, via, destination_station, destination_city, delivery_cost, customs_cost, truck_cost, additional_cost, price'
 type MoneyKey = 'delivery_cost' | 'customs_cost' | 'truck_cost' | 'additional_cost' | 'price' | 'left'
-const MONEY: [MoneyKey, string][] = [['delivery_cost', 'Перевозка'], ['customs_cost', 'Растаможка'], ['truck_cost', 'Авто'], ['additional_cost', 'Доп.'], ['price', 'Цена'], ['left', 'Остаётся']]
+const MONEY: [MoneyKey, string, typeof Ship][] = [['delivery_cost', 'Перевозка', Ship], ['customs_cost', 'Растаможка', Stamp], ['truck_cost', 'Авто', Truck], ['additional_cost', 'Доп.', CirclePlus], ['price', 'Цена', Wallet], ['left', 'Остаётся', TrendingUp]]
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
-const route = (s: Row) => [s.origin, s.port, s.via, s.destination_station, s.destination_city].filter(Boolean).join(' → ')
 // First day of this month / last month / this year as YYYY-MM-DD.
 const since = (p: Period) => {
   const d = new Date()
@@ -96,14 +96,18 @@ export default function FinanceShipmentsPage() {
           // Phones keep the price and what is left; the cost columns appear from md up.
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="w-[132px]" /><col />
-              {MONEY.map(([k]) => <col key={k} className={cn('w-[92px]', k !== 'price' && k !== 'left' && 'hidden md:table-column')} />)}
+              <col className="w-[180px]" /><col />
+              {MONEY.map(([k]) => <col key={k} className={cn('w-[100px]', k !== 'price' && k !== 'left' && 'hidden md:table-column')} />)}
             </colgroup>
             <thead>
-              <tr className="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <tr className="border-b border-slate-100 text-[12px] text-slate-500">
                 <th className="px-4 py-2.5 text-left font-semibold">Контейнер</th>
-                <th className="px-3 py-2.5 text-left font-semibold">Клиент · маршрут</th>
-                {MONEY.map(([k, label]) => <th key={k} className={cn('px-3 py-2.5 text-right font-semibold', k !== 'price' && k !== 'left' && 'hidden md:table-cell')}>{label}</th>)}
+                <th className="px-3 py-2.5 text-left font-semibold">Клиент</th>
+                {MONEY.map(([k, label, icon]) => (
+                  <th key={k} className={cn('px-2 py-2.5 text-right font-normal', k !== 'price' && k !== 'left' && 'hidden md:table-cell')}>
+                    <span className="inline-flex items-center gap-1">{createElement(icon, { className: 'size-3.5', 'aria-hidden': true })}{label}</span>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -113,15 +117,21 @@ export default function FinanceShipmentsPage() {
                 return (
                   <tr key={s.id} onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
                     <td className="px-4 py-2.5">
-                      <p className="truncate font-mono font-semibold text-slate-900">{s.container_number || '—'}</p>
-                      <p className="text-[11.5px] text-slate-400">{fmtDate(s.delivery_date)}</p>
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-3 py-2.5">
-                      <p className="truncate font-medium text-slate-800">{s.client?.name || 'Без клиента'}</p>
-                      <p className="truncate text-[11.5px] text-slate-400" title={route(s)}>{route(s) || '—'}</p>
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[12px] font-semibold text-slate-600">{(s.client?.name || '?').charAt(0).toUpperCase()}</div>
+                        <p className="truncate font-medium text-slate-800">{s.client?.name || 'Без клиента'}</p>
+                      </div>
                     </td>
                     {MONEY.map(([k]) => (
-                      <td key={k} className={cn('px-3 py-2.5 text-right tabular-nums', k !== 'price' && k !== 'left' && 'hidden md:table-cell',
+                      <td key={k} className={cn('px-2 py-2.5 text-right tabular-nums', k !== 'price' && k !== 'left' && 'hidden md:table-cell',
                         v[k] == null ? 'text-slate-300' : k === 'left' ? cn('font-semibold', v[k]! < 0 ? 'text-red-600' : 'text-emerald-600') : k === 'price' ? 'font-medium text-slate-900' : 'text-slate-600')}>
                         {v[k] == null ? '—' : usd(v[k]!)}
                       </td>
@@ -135,7 +145,7 @@ export default function FinanceShipmentsPage() {
                 <td className="px-4 py-3 text-slate-500" colSpan={2}>Итого · {visible.length}</td>
                 {MONEY.map(([k]) => {
                   const total = visible.reduce((t, s) => t + ((k === 'left' ? shipmentMargin(s).revenue : s[k]) ?? 0), 0)
-                  return <td key={k} className={cn('px-3 py-3 text-right tabular-nums', k !== 'price' && k !== 'left' && 'hidden md:table-cell', k === 'left' ? (total < 0 ? 'text-red-600' : 'text-emerald-600') : 'text-slate-900')}>{usd(total)}</td>
+                  return <td key={k} className={cn('px-2 py-3 text-right tabular-nums', k !== 'price' && k !== 'left' && 'hidden md:table-cell', k === 'left' ? (total < 0 ? 'text-red-600' : 'text-emerald-600') : 'text-slate-900')}>{usd(total)}</td>
                 })}
               </tr>
             </tfoot>
