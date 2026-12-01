@@ -413,12 +413,12 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
   if (rows.length < (force ? 1 : 2)) return force ? say('⚠️ No container statuses found in this message.') : undefined
   const db = createServiceClient()
   const { data: carrier } = await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
-  // Newest shipment per container; one still on the way wins over a delivered one with the same number.
   const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed')
     .in('container_number', rows.map(r => r.container)).order('created_at', { ascending: false })
   const pick = new Map<string, { id: string; carrier_id: string | null }>()
-  for (const open of [true, false]) for (const s of ships ?? []) {
-    if (!pick.has(s.container_number) && (!open || (!s.delivery_date && !s.is_completed))) pick.set(s.container_number, s)
+  // The same number can sit on several shipments: this carrier's own one first, then one still on the way.
+  for (const ours of [true, false]) for (const open of [true, false]) for (const s of ships ?? []) {
+    if (!pick.has(s.container_number) && (!ours || s.carrier_id === carrier?.id) && (!open || (!s.delivery_date && !s.is_completed))) pick.set(s.container_number, s)
   }
   const owner = new Map<string, 'ours' | 'other'>()
   const now = new Date().toISOString()
