@@ -156,7 +156,7 @@ export default function ShipmentsPage() {
     try {
       let query = supabase
         .from('shipments')
-        .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, departure_date, arrival_date, delivery_date, is_completed, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients()', { count: 'exact' })
+        .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, departure_date, arrival_date, delivery_date, is_completed, tracking_status, tracking_at, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients()', { count: 'exact' })
 
       if (search.trim()) {
         const pattern = `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`
@@ -432,6 +432,8 @@ export default function ShipmentsPage() {
                             </span>}
                           </div>
                         </div>
+                        {/* Latest status from the carrier's Telegram group, while the container is on the way. */}
+                        {s.tracking_status && !s.delivery_date && !s.is_completed && <span className="mt-0.5 block truncate pl-5 text-[11px] font-medium leading-4 text-indigo-700" title={`Слежение${s.tracking_at ? ` от ${fmtDate(s.tracking_at.slice(0, 10))}` : ''}: ${s.tracking_status}`}>📍 {s.tracking_status}</span>}
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex min-w-0 items-center gap-1.5">
@@ -512,6 +514,7 @@ export default function ShipmentsPage() {
                       {s.container_number
                         ? <p className="truncate font-mono text-[16px] font-bold leading-5 tracking-wide text-slate-900"><Hl text={s.container_number} q={search} /></p>
                         : <p className="truncate text-[15px] font-semibold leading-5 text-slate-400">Без номера</p>}
+                      {s.tracking_status && !s.delivery_date && !s.is_completed && <span className="mt-0.5 block truncate text-[11px] font-medium leading-4 text-indigo-700" title={`Слежение${s.tracking_at ? ` от ${fmtDate(s.tracking_at.slice(0, 10))}` : ''}: ${s.tracking_status}`}>📍 {s.tracking_status}</span>}
                     </div>
                     <span className={`${CHIP} max-w-[50%] shrink-0`}><User className={CHIP_ICON} aria-label="Клиент" /><span className="truncate">{(s.client as unknown as { name: string })?.name || 'Без клиента'}</span></span>
                   </div>

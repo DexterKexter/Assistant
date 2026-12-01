@@ -4,6 +4,7 @@ import { confirmDialog } from '@/components/confirm-dialog'
 import { NotifyButton } from '@/components/notify-button'
 import { LoadingSheetButton } from '@/components/loading-sheet-button'
 import { itemsTotal } from '@/lib/loading-sheet'
+import { fmtDate } from '@/lib/utils'
 import { ShipmentTimeline, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
@@ -601,6 +602,12 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Тип" field="container_type" type="select"
                 options={CONTAINER_TYPES.map(t => ({ value: t, label: t }))} />
               <EditField icon={<Package className="w-3.5 h-3.5" />} label="Груз" field="cargo_description" type="ref" refCategory="cargo" />
+              {/* Latest status from the carrier's Telegram group (set by the bot), read-only. */}
+              {!editing && shipment.tracking_status && (
+                <div className="col-span-2">
+                  <DetailIcon icon={<MapPin className="w-3.5 h-3.5" />} label="Слежение" value={`${shipment.tracking_status}${shipment.tracking_at ? ` · ${fmtDate(shipment.tracking_at.slice(0, 10))}` : ''}`} />
+                </div>
+              )}
             </div>
           </div>
           <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
