@@ -4,11 +4,11 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { containersIn, download, isProvided, parseTicket, provided, providedButton, tracking, waybillButton } from '@/lib/telegram-carrier'
+import { containersIn, download, isProvided, isXlsx, parseTicket, provided, providedButton, tracking, waybillButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
-type TgFile = { file_id: string; mime_type?: string }
+type TgFile = { file_id: string; mime_type?: string; file_name?: string }
 type TgMessage = {
   message_id: number
   date: number
@@ -38,6 +38,7 @@ const TICKET_READERS = [DIRECTOR, 2083571615]
 // Only an explicit "parse/read this" (or the bare call word) reads it as a weighbridge ticket; any other question
 // about the photo goes to the assistant together with the image.
 const PARSE_ASK = /разбер|разбор|распозна|прочитай|\b(parse|read|scan|extract)\b/i
+const TRACK_CMD = /tracking|трек|слежен|status|статус/i
 const docFile = (x?: { photo?: TgFile[]; document?: TgFile }) =>
   x?.photo?.at(-1) ?? (x?.document?.mime_type?.match(/^(image\/|application\/pdf)/) ? x.document : undefined)
 // \b is ASCII-only in JS, hence the Unicode lookahead for «бот».
@@ -206,10 +207,14 @@ export async function POST(req: Request) {
       after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, file))
       return Response.json({ ok: true })
     }
-    // Tracking list: any other photo/PDF, or text naming several containers. Read in the background; the bot
-    // answers only if it really is a list. A call to the bot («Бот, …») is a question, not a list.
+    // Tracking: any other photo/PDF/Excel, or text naming several containers — read in the background, the bot
+    // answers only if it really is a status list. With the command word («tracking», «статусы»…) one container is
+    // enough and the bot always answers. A call to the bot («Бот, …») is a question, not a list.
     // ponytail: every photo in a carrier group costs one small-model read; gate by sender if that adds up.
-    if (!CALL.test(own) && (file || containersIn(own).length >= 2)) after(() => tracking(m.chat.id, m.message_id, own, file))
+    const sheet = isXlsx(m.document) ? m.document : undefined
+    const names = containersIn(own).length
+    const force = TRACK_CMD.test(own) && (!!file || !!sheet || names > 0)
+    if (!CALL.test(own) && (file || sheet || names >= 2 || force)) after(() => tracking(m.chat.id, m.message_id, own, file ?? sheet, force))
   }
   // A photo with a caption is a question about the photo: the caption is its text.
   if (!m.text && m.caption && docFile(m)) m.text = m.caption

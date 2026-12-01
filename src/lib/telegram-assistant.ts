@@ -111,6 +111,7 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
     '• клиент: shipments.client_id → clients.name; РФ или КЗ — clients.is_russia',
     'Если условие можно понять двояко, посчитай очевидное и одной строкой скажи, как понял.',
     '',
+    'Слежение: shipments.tracking_status — последний статус/местоположение от перевозчика, tracking_at — когда получен.',
     'Готовые файлы (инвойс, договор, накладная, фото): documents (title, type, file_name, file_url, shipment_id) и поля shipments.contract_pdf, excel_files[], photos[].',
     'По номеру заявки: cargo_requests.request_number → shipment_id. Инвойс ищи по слову invoice/инвойс в имени, названии, типе или ссылке.',
     'Просят прислать файл — найди ссылку SQL-ом и вызови send_file; в тексте одной строкой, что отправил. Не нашёл — так и скажи, не выдумывай.',

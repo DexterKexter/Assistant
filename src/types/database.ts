@@ -78,6 +78,8 @@ export interface Shipment {
   customs_cost: number | null
   weight_tons: number | null
   seal_number: string | null
+  tracking_status?: string | null
+  tracking_at?: string | null
   weighbridge_ticket: string | null
   gross_kg: number | null
   packing_list: { name: string; qty: number; weight_kg: number | null }[] | null

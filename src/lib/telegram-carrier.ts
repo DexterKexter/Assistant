@@ -1,4 +1,5 @@
 import { generateText, Output } from 'ai'
+import { inflateRawSync } from 'node:zlib'
 import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { openrouter } from '@/lib/agent-tools'
@@ -18,7 +19,7 @@ const MODEL = 'anthropic/claude-haiku-5.5'
 const REQUEST = /(?:request\s*#?\s*|#\s*|^\s*)(\d{1,6})(?!\d)/i
 const CONTAINER = /\b([A-Z]{4})\s?(\d{6})\s?(\d)\b/
 
-export type TgFile = { file_id: string; mime_type?: string }
+export type TgFile = { file_id: string; mime_type?: string; file_name?: string }
 
 export function parseProvided(text: string) {
   const m = text.match(REQUEST)
@@ -321,8 +322,8 @@ export async function parseTicket(chatId: number, replyTo: number, file: TgFile,
   ].join('\n'))
 }
 
-// Tracking list from a carrier (a photo of a status table, or text with several containers): read automatically,
-// answered in the group, nothing is saved.
+// Tracking from a carrier group: a status table as a photo, PDF or Excel, or plain text. Read automatically.
+// Strict by chat: a container's status is saved only if its shipment belongs to the carrier this group is linked to.
 const TRACK = z.object({
   rows: z.array(z.object({
     container: z.string().describe('container number, 4 letters + 7 digits'),
@@ -334,14 +335,47 @@ export type TrackRow = { container: string; status: string }
 export const containersIn = (text: string) =>
   [...new Set([...text.toUpperCase().matchAll(new RegExp(CONTAINER, 'g'))].map(c => c[1] + c[2] + c[3]))]
 
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+export const isXlsx = (f?: TgFile) => !!f && (f.mime_type === XLSX || /\.xlsx$/i.test(f.file_name ?? ''))
+
+// ponytail: minimal .xlsx reader (zip central directory → sheet XML → tab-separated cell text). No dates/formulas;
+// a spreadsheet library if more than tracking tables ever needs reading. Old binary .xls is not supported.
+export function xlsxText(bytes: Uint8Array) {
+  const b = Buffer.from(bytes)
+  const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]))
+  if (end < 0) throw new Error('not a zip')
+  const files: [string, string][] = []
+  for (let i = 0, p = b.readUInt32LE(end + 16); i < b.readUInt16LE(end + 10); i++) {
+    const [method, size, nameLen, off] = [b.readUInt16LE(p + 10), b.readUInt32LE(p + 20), b.readUInt16LE(p + 28), b.readUInt32LE(p + 42)]
+    const name = b.toString('utf8', p + 46, p + 46 + nameLen)
+    if (/sharedStrings\.xml$|worksheets\/sheet\d+\.xml$/.test(name)) {
+      const start = off + 30 + b.readUInt16LE(off + 26) + b.readUInt16LE(off + 28)
+      const raw = b.subarray(start, start + size)
+      files.push([name, (method ? inflateRawSync(raw) : raw).toString('utf8')])
+    }
+    p += 46 + nameLen + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32)
+  }
+  const un = (x: string) => x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+  const texts = (xml: string) => [...xml.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(t => un(t[1])).join('')
+  const strings = [...(files.find(([n]) => n.endsWith('sharedStrings.xml'))?.[1] ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => texts(m[1]))
+  return files.filter(([n]) => n.includes('worksheets/')).sort().map(([, xml]) =>
+    [...xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].map(r =>
+      [...r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map(([, attr, body = '']) => {
+        const v = body.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? ''
+        return /t="s"/.test(attr) ? strings[Number(v)] ?? '' : /t="inlineStr"/.test(attr) ? texts(body) : un(v)
+      }).join('\t')).join('\n')).join('\n\n')
+}
+
 export async function readTracking(text: string, file?: TgFile): Promise<TrackRow[]> {
-  const media = file ? await download(file) : null
+  const got = file ? await download(file) : null
+  const sheet = got && isXlsx(file) ? xlsxText(got.bytes) : ''
+  const media = got && !sheet ? got : null
   const { output } = await generateText({
     model: openrouter.chat(MODEL),
     output: Output.object({ schema: TRACK }),
     messages: [{ role: 'user', content: [
       ...(media ? [media.mime === 'application/pdf' ? { type: 'file' as const, data: media.bytes, mediaType: media.mime } : { type: 'image' as const, image: media.bytes }] : []),
-      { type: 'text', text: `Is this a tracking / status list of shipping containers (container number → where it is now)? If yes, list every row. If it is anything else (a cargo photo, a ticket, a document, chat), return no rows. Do not guess.\n${text.slice(0, 4000)}` },
+      { type: 'text', text: `Is this a tracking / status update for shipping containers (container number → where it is now / what happened)? If yes, list every container with its status. If it is anything else (a cargo photo, a weighbridge ticket, another document, ordinary chat), return no rows. Do not guess.\n${text.slice(0, 2000)}\n${sheet.slice(0, 20000)}` },
     ] }],
   })
   const seen = new Set<string>()
@@ -350,25 +384,53 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
     .filter(r => !seen.has(r.container) && seen.add(r.container))
 }
 
-// Grouped by status; flags misread numbers and containers we have no shipment for.
-export function trackingText(rows: TrackRow[], known: Set<string>) {
+// owner: 'ours' = shipment of this group's carrier (status saved), 'other' = another carrier's shipment, absent = not in the system.
+export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean) {
+  const ok = rows.filter(r => owner.get(r.container) === 'ours')
   const groups = new Map<string, string[]>()
-  for (const r of rows) groups.set(r.status, [...(groups.get(r.status) ?? []), r.container])
-  const bad = rows.filter(r => !containerValid(r.container)).map(r => r.container)
-  const missing = rows.filter(r => containerValid(r.container) && !known.has(r.container)).map(r => r.container)
+  for (const r of saved ? ok : rows) groups.set(r.status, [...(groups.get(r.status) ?? []), r.container])
+  const list = (title: string, items: TrackRow[]) => (items.length ? ['', `${title} (${items.length}):`, ...items.map(r => `${r.container} — ${r.status}`)] : [])
   return [
-    `📍 Tracking — ${rows.length} containers`,
-    ...[...groups].flatMap(([status, list]) => ['', `${status} (${list.length}):`, ...list]),
-    ...(bad.length ? ['', `⚠️ Check the number (${bad.length}):`, ...bad] : []),
-    ...(missing.length ? ['', `❓ Not in our system (${missing.length}):`, ...missing] : []),
+    saved ? `✅ Tracking updated — ${ok.length} of ${rows.length} containers` : `📍 Tracking — ${rows.length} containers (not saved: this group is not linked to a carrier)`,
+    ...[...groups].flatMap(([status, items]) => ['', `${status} (${items.length}):`, ...items]),
+    ...(saved ? [
+      ...list('⛔ Another carrier’s shipment — not updated', rows.filter(r => owner.get(r.container) === 'other')),
+      ...list('⚠️ Check the number — not updated', rows.filter(r => !owner.has(r.container) && !containerValid(r.container))),
+      ...list('❓ Not in our system — not updated', rows.filter(r => !owner.has(r.container) && containerValid(r.container))),
+    ] : []),
   ].join('\n')
 }
 
-export async function tracking(chatId: number, replyTo: number, text: string, file?: TgFile) {
+// force = the message asked for it («tracking», «статусы»…): then the bot also answers when it found nothing.
+export async function tracking(chatId: number, replyTo: number, text: string, file: TgFile | undefined, force: boolean) {
+  const say = (t: string) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: replyTo } })
   let rows: TrackRow[]
-  try { rows = await readTracking(text, file) } catch (e) { return console.error('tracking read', e) }
-  // ponytail: one container is ordinary chat, not a tracking list.
-  if (rows.length < 2) return
-  const { data } = await createServiceClient().from('shipments').select('container_number').in('container_number', rows.map(r => r.container))
-  return tg('sendMessage', { chat_id: chatId, text: trackingText(rows, new Set((data ?? []).map(s => s.container_number as string))), reply_parameters: { message_id: replyTo } })
+  try { rows = await readTracking(text, file) } catch (e) {
+    console.error('tracking read', e)
+    return force ? say('⚠️ Could not read the tracking. Please send it as a photo, PDF, .xlsx or text.') : undefined
+  }
+  // ponytail: without the command word one container is ordinary chat, not a tracking list.
+  if (rows.length < (force ? 1 : 2)) return force ? say('⚠️ No container statuses found in this message.') : undefined
+  const db = createServiceClient()
+  const { data: carrier } = await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
+  // Newest shipment per container; one still on the way wins over a delivered one with the same number.
+  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed')
+    .in('container_number', rows.map(r => r.container)).order('created_at', { ascending: false })
+  const pick = new Map<string, { id: string; carrier_id: string | null }>()
+  for (const open of [true, false]) for (const s of ships ?? []) {
+    if (!pick.has(s.container_number) && (!open || (!s.delivery_date && !s.is_completed))) pick.set(s.container_number, s)
+  }
+  const owner = new Map<string, 'ours' | 'other'>()
+  const now = new Date().toISOString()
+  for (const r of rows) {
+    const s = pick.get(r.container)
+    if (!s) continue
+    const ours = !!carrier && s.carrier_id === carrier.id
+    if (ours) {
+      const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now }).eq('id', s.id)
+      if (error) { console.error('tracking save', error); continue }
+    }
+    owner.set(r.container, ours ? 'ours' : 'other')
+  }
+  return say(trackingText(rows, owner, !!carrier))
 }
