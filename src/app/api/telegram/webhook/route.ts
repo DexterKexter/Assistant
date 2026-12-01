@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { download, isProvided, parseTicket, provided, providedButton, waybillButton } from '@/lib/telegram-carrier'
+import { containersIn, download, isProvided, parseTicket, provided, providedButton, tracking, waybillButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
@@ -206,6 +206,10 @@ export async function POST(req: Request) {
       after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, file))
       return Response.json({ ok: true })
     }
+    // Tracking list: any other photo/PDF, or text naming several containers. Read in the background; the bot
+    // answers only if it really is a list. A call to the bot («Бот, …») is a question, not a list.
+    // ponytail: every photo in a carrier group costs one small-model read; gate by sender if that adds up.
+    if (!CALL.test(own) && (file || containersIn(own).length >= 2)) after(() => tracking(m.chat.id, m.message_id, own, file))
   }
   // A photo with a caption is a question about the photo: the caption is its text.
   if (!m.text && m.caption && docFile(m)) m.text = m.caption

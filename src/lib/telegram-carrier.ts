@@ -320,3 +320,55 @@ export async function parseTicket(chatId: number, replyTo: number, file: TgFile,
     ...(req ? ['', en ? `🔗 Request #${pad(req.request_number)}` : `🔗 Заявка #${pad(req.request_number)}`] : []),
   ].join('\n'))
 }
+
+// Tracking list from a carrier (a photo of a status table, or text with several containers): read automatically,
+// answered in the group, nothing is saved.
+const TRACK = z.object({
+  rows: z.array(z.object({
+    container: z.string().describe('container number, 4 letters + 7 digits'),
+    status: z.string().describe('status / current location exactly as written, e.g. "In Amirabad"; same wording for the same status'),
+  })).describe('one row per container; empty if this is not a container tracking / status list'),
+})
+export type TrackRow = { container: string; status: string }
+
+export const containersIn = (text: string) =>
+  [...new Set([...text.toUpperCase().matchAll(new RegExp(CONTAINER, 'g'))].map(c => c[1] + c[2] + c[3]))]
+
+export async function readTracking(text: string, file?: TgFile): Promise<TrackRow[]> {
+  const media = file ? await download(file) : null
+  const { output } = await generateText({
+    model: openrouter.chat(MODEL),
+    output: Output.object({ schema: TRACK }),
+    messages: [{ role: 'user', content: [
+      ...(media ? [media.mime === 'application/pdf' ? { type: 'file' as const, data: media.bytes, mediaType: media.mime } : { type: 'image' as const, image: media.bytes }] : []),
+      { type: 'text', text: `Is this a tracking / status list of shipping containers (container number → where it is now)? If yes, list every row. If it is anything else (a cargo photo, a ticket, a document, chat), return no rows. Do not guess.\n${text.slice(0, 4000)}` },
+    ] }],
+  })
+  const seen = new Set<string>()
+  return (output as z.infer<typeof TRACK>).rows
+    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: r.status.trim() || '—' }))
+    .filter(r => !seen.has(r.container) && seen.add(r.container))
+}
+
+// Grouped by status; flags misread numbers and containers we have no shipment for.
+export function trackingText(rows: TrackRow[], known: Set<string>) {
+  const groups = new Map<string, string[]>()
+  for (const r of rows) groups.set(r.status, [...(groups.get(r.status) ?? []), r.container])
+  const bad = rows.filter(r => !containerValid(r.container)).map(r => r.container)
+  const missing = rows.filter(r => containerValid(r.container) && !known.has(r.container)).map(r => r.container)
+  return [
+    `📍 Tracking — ${rows.length} containers`,
+    ...[...groups].flatMap(([status, list]) => ['', `${status} (${list.length}):`, ...list]),
+    ...(bad.length ? ['', `⚠️ Check the number (${bad.length}):`, ...bad] : []),
+    ...(missing.length ? ['', `❓ Not in our system (${missing.length}):`, ...missing] : []),
+  ].join('\n')
+}
+
+export async function tracking(chatId: number, replyTo: number, text: string, file?: TgFile) {
+  let rows: TrackRow[]
+  try { rows = await readTracking(text, file) } catch (e) { return console.error('tracking read', e) }
+  // ponytail: one container is ordinary chat, not a tracking list.
+  if (rows.length < 2) return
+  const { data } = await createServiceClient().from('shipments').select('container_number').in('container_number', rows.map(r => r.container))
+  return tg('sendMessage', { chat_id: chatId, text: trackingText(rows, new Set((data ?? []).map(s => s.container_number as string))), reply_parameters: { message_id: replyTo } })
+}

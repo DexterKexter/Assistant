@@ -1,6 +1,6 @@
 // Run: OPENROUTER_API_KEY=x npx tsx src/lib/telegram-carrier.test.ts
 import assert from 'node:assert/strict'
-import { cargoWeight, containerValid, isProvided, parseProvided } from './telegram-carrier'
+import { cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText } from './telegram-carrier'
 
 assert.deepEqual(parseProvided('request 0022 container provided'), { number: 22, container: null, said: true })
 assert.deepEqual(parseProvided('Request #0022 container provided msku 123456 5'), { number: 22, container: 'MSKU1234565', said: true })
@@ -30,3 +30,8 @@ import('./shipment-notify').then(({ buildNotification }) => {
   assert.ok('template' in n && n.template?.params[2] === (27650).toLocaleString('ru-RU') + ' кг')
   console.log('ok notify')
 })
+
+// Tracking list
+assert.deepEqual(containersIn('csqu 305438 3 in Amirabad\nCSQU3054383 again, WHLU0707294 in Dubai'), ['CSQU3054383', 'WHLU0707294'])
+assert.equal(trackingText([{ container: 'CSQU3054383', status: 'In Amirabad' }, { container: 'WHLU0707294', status: 'In Dubai' }, { container: 'MSKU1234567', status: 'In Dubai' }], new Set(['CSQU3054383'])),
+  '📍 Tracking — 3 containers\n\nIn Amirabad (1):\nCSQU3054383\n\nIn Dubai (2):\nWHLU0707294\nMSKU1234567\n\n⚠️ Check the number (1):\nMSKU1234567\n\n❓ Not in our system (1):\nWHLU0707294')
