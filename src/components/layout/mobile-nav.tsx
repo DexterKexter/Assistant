@@ -90,8 +90,9 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
 
   // Same as the sidebar: staff open the WhatsApp CRM; other roles keep the team chat.
   const linkFor = (href: string) => href === '/dashboard/messages' && hasRole('admin', 'manager') ? '/dashboard/crm' : href
-  // Brokers (declarant) see only their sections, as in the sidebar. ponytail: other roles keep the full phone menu.
-  const canSee = (href: string) => profile?.role !== 'declarant' || ROLE_ALLOWED.declarant.includes(href)
+  // Brokers (declarant) and «Авто» see only their sections, as in the sidebar. ponytail: other roles keep the full phone menu.
+  const narrow = profile?.role === 'declarant' || profile?.role === 'auto' ? ROLE_ALLOWED[profile.role] : null
+  const canSee = (href: string) => !narrow || narrow.includes(href)
   const isActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard'
     if (href === '/dashboard/messages' && pathname.startsWith('/dashboard/crm')) return true
@@ -305,7 +306,7 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
                   <p className="text-[11px] text-slate-500 truncate">{profile?.email}</p>
                   {profile?.role && (
                     <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-700">
-                      {profile.role === 'admin' ? 'Администратор' : profile.role === 'manager' ? 'Менеджер' : profile.role === 'accountant' ? 'Бухгалтер' : profile.role === 'declarant' ? 'Декларант' : 'Клиент'}
+                      {profile.role === 'admin' ? 'Администратор' : profile.role === 'manager' ? 'Менеджер' : profile.role === 'accountant' ? 'Бухгалтер' : profile.role === 'declarant' ? 'Декларант' : profile.role === 'auto' ? 'Авто' : 'Клиент'}
                     </span>
                   )}
                 </div>

@@ -165,7 +165,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   // Edit mode
   const { hasRole, profile: currentProfile } = useProfile()
   const canEdit = hasRole('admin', 'manager')
-  const canUploadDocs = hasRole('admin', 'manager', 'accountant', 'declarant')
+  const canUploadDocs = hasRole('admin', 'manager', 'accountant', 'declarant', 'auto')
   const [editing, setEditing] = useState(isCreateMode)
   const [draft, setDraft] = useState<Record<string, unknown>>(isCreateMode ? { container_size: '40', container_type: 'Выкупной', is_completed: false } : {})
   const [saving, setSaving] = useState(false)

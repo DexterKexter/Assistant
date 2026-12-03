@@ -53,6 +53,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
 export const ROLE_ALLOWED: Record<string, string[]> = {
   accountant: ['/dashboard/shipments', '/dashboard/clients', '/dashboard/finance', '/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
   declarant: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/documents'], // брокеры: задачи, таможня, документы
+  auto: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/documents', '/dashboard/auto'],
   client: ['/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
 }
 
@@ -67,6 +68,7 @@ const ROLE_LABELS: Record<string, string> = {
   manager: 'Менеджер',
   accountant: 'Бухгалтер',
   declarant: 'Декларант',
+  auto: 'Авто',
   client: 'Клиент',
 }
 

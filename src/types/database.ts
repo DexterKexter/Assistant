@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'manager' | 'accountant' | 'declarant' | 'client'
+export type UserRole = 'admin' | 'manager' | 'accountant' | 'declarant' | 'auto' | 'client'
 export type TransactionType = 'income' | 'expense'
 export type DocumentType = 'invoice' | 'bill_of_lading' | 'customs_declaration' | 'contract' | 'other'
 
