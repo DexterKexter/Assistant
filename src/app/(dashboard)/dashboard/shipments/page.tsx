@@ -352,7 +352,7 @@ export default function ShipmentsPage() {
 
   const statusFilters = [
     { key: 'all', label: 'Все' },
-    { key: 'in_transit', label: 'В пути' },
+    { key: 'in_transit', label: 'Экспорт' },
     { key: 'border', label: 'На границе' },
     { key: 'transit_kz', label: 'Транзит КЗ' },
     { key: 'delivered', label: 'Доставлен' },

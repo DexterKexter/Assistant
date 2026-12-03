@@ -580,7 +580,7 @@ export default function ReportsPage() {
                     if (s.is_russia) return { label: 'Транзит КЗ', color: '#f59e0b' }
                     return { label: 'На границе', color: '#f59e0b' }
                   }
-                  if (s.departure_date) return { label: 'В пути', color: '#6366f1' }
+                  if (s.departure_date) return { label: 'Экспорт', color: '#6366f1' }
                   return { label: 'Загрузка', color: '#94a3b8' }
                 })()
                 return (

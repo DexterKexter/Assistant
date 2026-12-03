@@ -160,7 +160,7 @@ export function getShipmentStatus(s: Shipment, isRussia?: boolean): { key: strin
   // Route points: the place name is the status («Амирабад», «Бандар-Аббас»).
   if (s.via_date) return { key: 'via', label: s.via || 'Транзит', color: '#6366f1' }
   if (s.export_date) return { key: 'export', label: s.port || 'Порт', color: '#6366f1' }
-  if (s.departure_date) return { key: 'in_transit', label: 'В пути', color: '#6366f1' }
+  if (s.departure_date) return { key: 'in_transit', label: 'Экспорт', color: '#6366f1' }
   return { key: 'loading', label: 'Загрузка', color: '#94a3b8' }
 }
 

@@ -57,7 +57,7 @@ const ROLE_ALLOWED: Record<string, string[]> = {
 }
 
 const statusItems = [
-  { href: '/dashboard/shipments?status=in_transit', label: 'В пути', icon: Truck },
+  { href: '/dashboard/shipments?status=in_transit', label: 'Экспорт', icon: Truck },
   { href: '/dashboard/shipments?status=arrived', label: 'На границе', icon: Clock },
   { href: '/dashboard/shipments?status=delivered', label: 'Доставлено', icon: CheckCircle2 },
 ]
