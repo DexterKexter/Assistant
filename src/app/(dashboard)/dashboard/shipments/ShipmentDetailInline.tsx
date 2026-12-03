@@ -35,7 +35,7 @@ const CONTAINER_TYPES = ['Выкупной', 'Возвратный', 'Собст
 export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { id: string; mode?: 'view' | 'create'; onClose: () => void }) {
   const isCreateMode = mode === 'create'
   const [shipment, setShipment] = useState<Shipment | null>(isCreateMode ? ({} as Shipment) : null)
-  const [tab, setTab] = useState<'shipment' | 'documents' | 'finance'>('shipment')
+  const [tab, setTab] = useState<'shipment' | 'auto' | 'documents' | 'finance'>('shipment')
   const [photoIdx, setPhotoIdx] = useState(0)
   const [lightbox, setLightbox] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -589,6 +589,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       <div className="flex gap-6 border-b border-slate-200/60">
         {([
           { key: 'shipment' as const, label: 'Перевозка', Icon: Package },
+          ...(isCreateMode ? [] : [{ key: 'auto' as const, label: 'Авто', Icon: Truck }]),
           { key: 'documents' as const, label: 'Документы', Icon: FileText },
           { key: 'finance' as const, label: 'Финансы', Icon: Wallet },
         ]).map((t) => (
@@ -675,17 +676,19 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
         </div>
       )}
 
-      {/* «Авто»: the truck leg from the border to the client — once the cargo is at the border, or while editing. */}
-      {tab === 'shipment' && !isCreateMode && (editing || shipment.arrival_date || shipment.customs_date || shipment.release_date || shipment.truck_date) && (
+      {/* === AUTO TAB === the truck leg from the KZ border / customs to the client. */}
+      {tab === 'auto' && !isCreateMode && (
         <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
           <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Авто до клиента</p>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-            <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Авто отправлено" field="truck_date" type="date" displayValue={fmtDate(shipment.truck_date) || '—'} />
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
             <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Номер машины" field="truck_number" />
             <EditField icon={<User className="w-3.5 h-3.5" />} label="Водитель, телефон" field="truck_driver" />
             <EditField icon={<Building2 className="w-3.5 h-3.5" />} label="Авто-перевозчик" field="truck_carrier_id" type="select"
               options={lookups?.carriers.map(c => ({ value: c.id, label: c.name })) || []}
               displayValue={truckCarrier || '—'} />
+            <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Авто отправлено" field="truck_date" type="date" displayValue={fmtDate(shipment.truck_date)} />
+            <EditField icon={<Check className="w-3.5 h-3.5" />} label="Доставлен клиенту" field="delivery_date" type="date" displayValue={fmtDate(shipment.delivery_date)} />
+            <EditField icon={<Wallet className="w-3.5 h-3.5" />} label="Стоимость авто, $" field="truck_cost" type="number" displayValue={shipment.truck_cost == null ? '—' : `$${shipment.truck_cost.toLocaleString('ru-RU')}`} />
           </div>
         </div>
       )}
