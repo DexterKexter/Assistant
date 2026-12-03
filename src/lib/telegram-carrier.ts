@@ -336,10 +336,13 @@ type DateField = (typeof FIELD)[keyof typeof FIELD][0]
 const STOPS = ['', 'Бандар-Аббас', 'Поти', 'Циндао', 'Амирабад', 'Баку', 'Сарахс', 'Хоргос'] as const
 // The shipment follows its tracking: the milestone's date — and for a port / transit point its name — is filled if still
 // empty. Never overwrites what someone typed, never a future or malformed date, never «delivered» (people close shipments).
+// The client gets no WhatsApp for these dates: the DB trigger skips an update that moves tracking_at.
 export function trackPatch(r: Pick<TrackRow, 'milestone' | 'date' | 'stop'>, s: Partial<Record<DateField | 'port' | 'via', string | null>>, today: string): { patch: Record<string, string>; label: string } | null {
   const f = r.milestone && r.milestone !== 'none' ? FIELD[r.milestone] : null
   if (!f) return null
-  const date = r.date && /^\d{4}-\d\d-\d\d$/.test(r.date) && r.date <= today && !s[f[0]] ? r.date : null
+  // No date in the row: the day the carrier sent the tracking is the day it happened. A future date is an ETA — skipped.
+  const day = r.date && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : today
+  const date = day <= today && !s[f[0]] ? day : null
   const pf = r.milestone === 'at_port' ? 'port' : r.milestone === 'at_transit' ? 'via' : null
   const place = pf && r.stop && !s[pf] ? r.stop : null
   if (!date && !place) return null

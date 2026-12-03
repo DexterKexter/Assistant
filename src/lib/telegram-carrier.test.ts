@@ -49,6 +49,6 @@ assert.deepEqual(trackPatch({ milestone: 'at_port', date: '2026-12-01', stop: '�
 assert.deepEqual(trackPatch({ milestone: 'at_port', date: '2026-12-01', stop: 'Поти' }, { export_date: '2026-11-30', port: 'Бандар-Аббас' }, '2026-12-04'), null) // typed by a person: kept
 assert.deepEqual(trackPatch({ milestone: 'at_transit', date: '2026-12-09', stop: 'Амирабад' }, {}, '2026-12-04')?.patch, { via: 'Амирабад' }) // an ETA: the place, not the date
 assert.equal(trackPatch({ milestone: 'at_kz_border', date: '2026-12-09' }, {}, '2026-12-04'), null)
-assert.equal(trackPatch({ milestone: 'at_kz_border', date: '', stop: 'Баку' }, {}, '2026-12-04'), null) // no place field for the border
+assert.deepEqual(trackPatch({ milestone: 'at_kz_border', date: '', stop: 'Баку' }, {}, '2026-12-04')?.patch, { arrival_date: '2026-12-04' }) // no date in the row = the day it was sent; no place field for the border
 assert.equal(trackPatch({ milestone: 'none', date: '2026-12-01' }, {}, '2026-12-04'), null)
 assert.deepEqual(trackPatch({ milestone: 'kz_customs', date: '2026-12-03' }, {}, '2026-12-04')?.patch, { customs_date: '2026-12-03' })
