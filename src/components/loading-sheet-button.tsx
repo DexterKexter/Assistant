@@ -45,7 +45,7 @@ export function LoadingSheetButton({ shipmentId, className, showLabel }: { shipm
   return (
     <div className={showLabel ? 'relative w-full' : 'relative shrink-0'}>
       <button type="button" onClick={open} disabled={busy} title="Запросить загрузочный лист у клиента" className={className}>
-        <ClipboardList className={showLabel ? 'w-4 h-4 text-slate-500' : 'w-3 h-3'} /><span className={showLabel ? '' : 'hidden sm:inline'}>{busy ? 'Создаём…' : 'Загрузочный лист'}</span>
+        <ClipboardList className={showLabel ? 'w-4 h-4 text-slate-500' : 'w-4 h-4'} /><span className={showLabel ? '' : 'sr-only'}>{busy ? 'Создаём…' : 'Загрузочный лист'}</span>
       </button>
       {url && (
         <>

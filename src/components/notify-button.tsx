@@ -22,8 +22,8 @@ export function NotifyButton({ shipmentId, shipment, className, showLabel }: { s
 
   return (
     <button onClick={send} disabled={state !== 'idle'} title={`Отправить клиенту: ${label}`} className={className}>
-      <Send className={showLabel ? 'w-4 h-4 text-slate-500' : 'w-3 h-3'} />
-      <span className={showLabel ? '' : 'hidden sm:inline'}>{state === 'sending' ? 'Отправляем…' : state === 'sent' ? 'Отправлено' : 'Уведомить клиента'}</span>
+      <Send className={showLabel ? 'w-4 h-4 text-slate-500' : 'w-4 h-4'} />
+      <span className={showLabel ? '' : 'sr-only'}>{state === 'sending' ? 'Отправляем…' : state === 'sent' ? 'Отправлено' : 'Уведомить клиента'}</span>
     </button>
   )
 }

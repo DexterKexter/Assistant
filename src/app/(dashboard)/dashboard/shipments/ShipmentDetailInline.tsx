@@ -512,9 +512,9 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const headerActions = (menu: boolean) => {
     const cls = menu
       ? 'flex h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[14px] font-medium text-slate-700 hover:bg-slate-50 active:bg-slate-100 disabled:opacity-60'
-      : 'px-3 py-1.5 bg-white/50 active:bg-white/80 text-slate-700 rounded-xl text-[12px] font-medium transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-60'
-    const label = menu ? '' : 'hidden sm:inline'
-    const icon = menu ? 'w-4 h-4 text-slate-500' : 'w-3 h-3'
+      : 'size-8 bg-white/50 hover:bg-white/80 text-slate-700 rounded-xl transition-colors flex items-center justify-center shrink-0 disabled:opacity-60'
+    const label = menu ? '' : 'sr-only'
+    const icon = menu ? 'w-4 h-4 text-slate-500' : 'w-4 h-4'
     return (
       <>
         <LoadingSheetButton shipmentId={id} className={cls} showLabel={menu} />
@@ -528,7 +528,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             {staff.map(p => <option key={p.id} value={p.id}>{p.full_name || '—'}</option>)}
           </select>
         </label>
-        <button onClick={() => { setActionsOpen(false); enterEditMode() }} className={cls}>
+        <button onClick={() => { setActionsOpen(false); enterEditMode() }} title="Редактировать" className={cls}>
           <Pencil className={icon} />
           <span className={label}>Редактировать</span>
         </button>
