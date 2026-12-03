@@ -54,8 +54,8 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
           return (
             <Fragment key={st.title}>
               <div className="relative w-[78px] shrink-0">
-                {/* Every column is circle · title · place · date, the same lines in the same places; the place line is
-                    left out when a step has none (no blank gap). Circle, title and date open the date picker. */}
+                {/* Every column is circle · name · date. The name is the place (Дубай, Актау Порт), or the step itself
+                    (Экспорт, Таможня) when it has none — no separate small grey title. Circle and date open the date picker. */}
                 <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])}
                   aria-label={`${st.title}: ${st.date ? fmtDate(st.date) : 'указать дату'}`}
                   className={cn('group block w-full rounded-xl text-center', editable && 'cursor-pointer')}>
@@ -65,20 +65,19 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
                     editable && 'group-hover:ring-indigo-300')}>
                     <st.icon className="size-4" />
                   </span>
-                  <span className="mt-1 block text-[10.5px] leading-tight text-slate-400">{st.title}</span>
                 </button>
                 {st.placeField && canEdit && onPlace ? (
                   // Native select over the place line: «+ пункт» when empty, the name when set; «—» clears it.
-                  <label className="relative block h-[18px] text-center text-[12.5px] leading-[18px]">
-                    <span className={cn('block truncate', st.place ? cn('font-semibold', reached ? 'text-slate-900' : 'text-slate-400') : 'text-[11px] text-indigo-500 hover:underline')}>{st.place || '+ пункт'}</span>
+                  <label className="relative mt-1 block h-[18px] text-center text-[12.5px] leading-[18px]" title={st.title}>
+                    <span className={cn('block truncate font-semibold', st.place && reached ? 'text-slate-900' : 'text-slate-400')}>{st.place || st.title}</span>
                     <select value={st.place ?? ''} onChange={e => onPlace(st.placeField!, e.target.value || null)} aria-label={`${st.title}: пункт`}
                       className="absolute inset-0 cursor-pointer opacity-0">
                       <option value="">—</option>
                       {[...new Set([...(st.place ? [st.place] : []), ...PLACES[st.placeField]])].map(p => <option key={p} value={p}>{p}</option>)}
                     </select>
                   </label>
-                ) : st.place && (
-                  <span className={cn('block h-[18px] truncate text-center text-[12.5px] font-semibold leading-[18px]', reached ? 'text-slate-900' : 'text-slate-400')} title={st.place}>{st.place}</span>
+                ) : (
+                  <span className={cn('mt-1 block h-[18px] truncate text-center text-[12.5px] font-semibold leading-[18px]', reached ? 'text-slate-900' : 'text-slate-400')} title={st.title}>{st.place || st.title}</span>
                 )}
                 <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])} tabIndex={-1}
                   className={cn('group block h-4 w-full text-center text-[11.5px] font-medium leading-4 tabular-nums text-slate-700', editable && 'cursor-pointer')}>
