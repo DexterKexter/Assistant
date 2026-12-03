@@ -3,7 +3,8 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Plus, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Check } from 'lucide-react'
+import { Plus, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Paperclip } from 'lucide-react'
+import { safeName } from '@/lib/loading-sheet'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
@@ -53,8 +54,18 @@ export default function CustomsJobsPage() {
     createClient().from('shipments').select(DECL_COLS).not('declarant_request_at', 'is', null).is('declaration_at', null)
       .order('declarant_request_at').limit(200).then(({ data }) => setDecls((data as unknown as Decl[]) ?? []))
   }, [selectedId, version])
-  const declared = async (id: string) => {
-    const { error } = await createClient().from('shipments').update({ declaration_at: new Date().toLocaleDateString('sv-SE') }).eq('id', id)
+  // The declaration file goes into the shipment's documents; attaching it closes the card.
+  const [uploading, setUploading] = useState<string | null>(null)
+  const declared = async (id: string, file: File) => {
+    setUploading(id); setError('')
+    const db = createClient(), path = `${id}/declaration/${Date.now()}_${safeName(file.name)}`
+    const up = await db.storage.from('shipment-docs').upload(path, file, { contentType: file.type || undefined })
+    const { data: s } = up.error ? { data: null } : await db.from('shipments').select('excel_files').eq('id', id).single()
+    const { error } = up.error ? up : await db.from('shipments').update({
+      excel_files: [...(s?.excel_files ?? []), db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl],
+      declaration_at: new Date().toLocaleDateString('sv-SE'),
+    }).eq('id', id)
+    setUploading(null)
     if (error) { setError(`Не сохранилось: ${error.message}`); return }
     setDecls(d => d.filter(x => x.id !== id))
   }
@@ -130,9 +141,10 @@ export default function CustomsJobsPage() {
                   </button>
                   <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-500">{days} дн.</span>
                   {canDeclare && (
-                    <button type="button" onClick={() => declared(d.id)} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[12px] font-medium text-white hover:bg-slate-800">
-                      <Check className="size-3.5" /> Декларация готова
-                    </button>
+                    <label className={cn('flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[12px] font-medium text-white hover:bg-slate-800', uploading === d.id && 'pointer-events-none opacity-60')}>
+                      <Paperclip className="size-3.5" /> {uploading === d.id ? 'Загружаем…' : 'Прикрепить декларацию'}
+                      <input type="file" className="hidden" accept=".pdf,.xls,.xlsx,.doc,.docx,image/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) declared(d.id, f) }} />
+                    </label>
                   )}
                 </li>
               )
