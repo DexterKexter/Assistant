@@ -13,9 +13,9 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { CHECKS, MANUAL, STEPS, reqStepOf, stepOf, type CheckKey, type StepKey, type Tone } from '@/lib/next-step'
 import { cn, fmtDate } from '@/lib/utils'
 
-type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean | null>; pdf?: boolean } // null = check not applicable
+type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean | null>; pdf?: boolean; invAmt?: boolean } // null = check not applicable
 
-const COLS = 'id, container_number, container_size, container_type, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, delivery_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, paid_at, returned_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
+const COLS = 'id, container_number, container_size, container_type, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, delivery_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, invoice_at, invoice_amount, paid_at, returned_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
 const DOT: Record<Tone, string> = { act: 'bg-rose-500', wait: 'bg-amber-400', ok: 'bg-slate-300' }
 const SHOW = 30
 const one = <T,>(v: T | T[] | null) => (Array.isArray(v) ? v[0] : v)
@@ -54,8 +54,9 @@ export default function NextPage() {
         const has_packing = sent.has(s.id) || (Array.isArray(s.packing_list) && s.packing_list.length > 0)
         // ponytail: «documents» = an Excel (invoice / packing) or the contract PDF attached to the shipment
         const has_docs = (s.excel_files?.length ?? 0) > 0 || !!s.contract_pdf
-        const step = s.delivery_date ? 'return' : stepOf({ ...s, to_russia: ru, has_packing, has_docs }, now)
-        const checks = { contract: !!s.contract_pdf || !!s.contract_at, weight: !!s.weight_tons, packing: has_packing, requisites: !!s.requisites_at, docs: has_docs,
+        const has_invoice = !!s.invoice_at || (s.invoice_amount ?? 0) > 0
+        const step = s.delivery_date ? 'return' : stepOf({ ...s, to_russia: ru, has_packing, has_invoice, has_docs }, now)
+        const checks = { contract: !!s.contract_pdf || !!s.contract_at, weight: !!s.weight_tons, packing: has_packing, invoice: has_invoice, requisites: !!s.requisites_at, docs: has_docs,
           paid: !!s.paid_at, returned: s.container_type === 'Возвратный' ? !!s.returned_at : null }
         const since = { return: s.delivery_date, truck: s.truck_date, need_truck: s.release_date || s.customs_date, released_no_docs: s.release_date || s.customs_date, customs: s.customs_date,
           border: s.arrival_date, border_no_docs: s.arrival_date, ru_transit: s.arrival_date, pre_border: s.pre_border_at?.slice(0, 10),
@@ -64,7 +65,7 @@ export default function NextPage() {
           id: s.id, step, request: false, number: s.container_number, client: c?.name ?? 'Без клиента', ru,
           route: [s.origin, s.destination_station, s.destination_city].filter(Boolean).join(' → ') || '—', since: since ?? null,
           note: s.tracking_status ? `📍 ${s.tracking_status}` : s.container_size ? `${s.container_size} ft` : null,
-          checks, pdf: !!s.contract_pdf,
+          checks, pdf: !!s.contract_pdf, invAmt: (s.invoice_amount ?? 0) > 0,
         }
       })
       for (const r of reqs.data ?? []) list.push({
@@ -111,11 +112,14 @@ export default function NextPage() {
           { key: 'kz', label: 'Казахстан', count: items?.filter(i => !i.ru).length },
           { key: 'ru', label: 'Россия', count: items?.filter(i => i.ru).length },
         ]} />
-        <FilterTabs label="Не хватает" value={miss} onChange={setMiss} options={[
-          { key: 'all', label: 'Всё' },
-          ...CHECKS.map(c => ({ key: c.key, label: c.label, count: byDir.filter(i => i.checks?.[c.key] === false).length })),
-        ]} />
-        <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент, город" />
+        <div className="flex w-full gap-2 sm:w-auto">
+          <select value={miss} onChange={e => setMiss(e.target.value as typeof miss)} aria-label="Не хватает"
+            className={cn('h-9 shrink-0 rounded-lg border px-2.5 text-[13px] outline-none focus:ring-1 focus:ring-indigo-500/30', miss === 'all' ? 'border-slate-200 bg-white text-slate-700' : 'border-rose-200 bg-rose-50 text-rose-700')}>
+            <option value="all">Чего не хватает — все</option>
+            {CHECKS.map(c => <option key={c.key} value={c.key}>Нет: {c.label} · {byDir.filter(i => i.checks?.[c.key] === false).length}</option>)}
+          </select>
+          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент, город" className="min-w-0 flex-1" />
+        </div>
       </FilterBar>
 
       {error && <p className="text-[13px] text-rose-600">{error}</p>}
@@ -158,7 +162,7 @@ export default function NextPage() {
                                 {CHECKS.map(c => {
                                   const ok = i.checks![c.key]
                                   if (ok === null) return null
-                                  const manual = !!MANUAL[c.key] && !(c.key === 'contract' && i.pdf)
+                                  const manual = !!MANUAL[c.key] && !(c.key === 'contract' && i.pdf) && !(c.key === 'invoice' && i.invAmt)
                                   return (
                                     <span key={c.key} role={manual ? 'button' : undefined} title={manual ? (ok ? 'Снять отметку' : 'Отметить: сделано сегодня') : undefined}
                                       onClick={manual ? e => { e.stopPropagation(); mark(i, c.key) } : undefined}
