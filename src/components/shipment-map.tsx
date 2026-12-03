@@ -112,7 +112,6 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
     // Sea → land at the same point = the container is reloaded onto a truck there.
     points.forEach((p, i) => {
       if (i > 0 && i < points.length - 1 && isSea(points[i - 1].label, p.label) && !seaPath(p.label, points[i + 1].label)) {
-        p.label += ' · перегруз'
         p.tooltip += '<br/>Перегруз с судна'
       }
     })
@@ -163,32 +162,25 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
       })
     })
 
-    // Route legs. Sea legs are a dashed line across the water; land legs follow real roads (OSRM),
-    // drawn straight and faint until the road geometry arrives (or if the router is down).
+    // Route legs, kept simple: sea = dashed blue along the sea lane, land = one straight solid line (no road wiggles).
+    // ponytail: schematic on purpose — the order of points matters here, not the exact road.
     const latlngs = points.map(p => p.coord)
+    const land = (a: [number, number], b: [number, number], tip: string) =>
+      L.polyline([a, b], { color: '#6366f1', weight: 3, opacity: 0.85 }).addTo(map).bindTooltip(tip)
+    const sea = (path: [number, number][], tip: string) =>
+      L.polyline(splitAtDateline(path), { color: '#0ea5e9', weight: 3, opacity: 0.85, dashArray: '6, 8' }).addTo(map).bindTooltip(tip)
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1], b = points[i]
       const via = bridge(a.label, b.label)
-      if (via) {
-        // Rail to Baku, then the ferry; Baku gets a small marker of its own.
+      if (via) { // rail to Baku, then the ferry
+        land(a.coord, via.coord, `Ж/д до Баку · ~${kmText(km(a.coord, via.coord) * 1.3)}`)
         const ferry = seaPath(via.name, b.label)!
-        L.circleMarker(via.coord, { radius: 4, color: '#0ea5e9', fillColor: '#fff', fillOpacity: 1, weight: 2 }).addTo(map).bindTooltip('Баку · перегруз на паром')
-        const rail = L.polyline([a.coord, via.coord], { color: '#6366f1', weight: 2.5, opacity: 0.8 }).addTo(map).bindTooltip(`Ж/д до Баку · ~${kmText(km(a.coord, via.coord) * 1.3)}`)
-        roadRoute(a.coord, via.coord).then(road => { if (road && mapInstance.current === map) rail.setLatLngs(road.path) })
-        L.polyline(splitAtDateline(ferry.path), { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Паром Баку → ${b.label} · ${kmText(ferry.km)}`)
+        sea(ferry.path, `Паром Баку → ${b.label} · ${kmText(ferry.km)}`)
         continue
       }
-      const sea = seaPath(a.label, b.label)
-      if (sea) {
-        L.polyline(splitAtDateline(sea.path), { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Море · ${kmText(sea.km)}`)
-        continue
-      }
-      const line = L.polyline([a.coord, b.coord], { color: '#6366f1', weight: 2.5, opacity: 0.35, dashArray: '4, 6' }).addTo(map)
-        .bindTooltip(`По суше · ~${kmText(km(a.coord, b.coord))} напрямую`)
-      roadRoute(a.coord, b.coord).then(road => {
-        if (!road || mapInstance.current !== map) return
-        line.setLatLngs(road.path); line.setStyle({ opacity: 0.8, dashArray: undefined }); line.setTooltipContent(`По суше · ${kmText(road.km)}`)
-      })
+      const water = seaPath(a.label, b.label)
+      if (water) sea(water.path, `Море · ${kmText(water.km)}`)
+      else land(a.coord, b.coord, `По суше · ~${kmText(km(a.coord, b.coord) * 1.3)}`)
     }
 
     // Always fit bounds to show all points
