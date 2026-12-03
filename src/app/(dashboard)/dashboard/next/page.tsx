@@ -166,7 +166,7 @@ export default function NextPage() {
                     <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
                   </button>
                   {isOpen && (
-                    <ul className="mx-4 mb-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 md:ml-[100px]">
+                    <ul className="px-2 pb-2 md:pl-[88px]">
                       {(full[step.key] ? rows : rows.slice(0, SHOW)).map(i => {
                         const d = daysSince(i.since, now)
                         const body = (
@@ -203,7 +203,7 @@ export default function NextPage() {
                             <ChevronRight className="size-4 shrink-0 text-slate-300 transition-colors group-hover:text-slate-500" />
                           </>
                         )
-                        const cls = 'group flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50'
+                        const cls = 'group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-50'
                         return (
                           <li key={i.id}>
                             {i.request ? <Link href="/dashboard/cargo-requests" className={cls}>{body}</Link>
@@ -212,7 +212,7 @@ export default function NextPage() {
                         )
                       })}
                       {!full[step.key] && rows.length > SHOW && (
-                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="w-full px-3 py-2 text-center text-[12px] font-medium text-indigo-600 hover:bg-slate-50">Показать все {rows.length}</button></li>
+                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="rounded-lg px-3 py-2 text-[12px] font-medium text-indigo-600 hover:bg-slate-50">Показать все {rows.length}</button></li>
                       )}
                     </ul>
                   )}
