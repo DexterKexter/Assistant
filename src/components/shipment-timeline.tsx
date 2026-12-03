@@ -55,7 +55,7 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
             <Fragment key={st.title}>
               <div className="relative w-[78px] shrink-0">
                 {/* Every column is circle · title · place · date, the same lines in the same places; the place line is
-                    kept even when empty so the dates line up. Circle, title and date open the date picker. */}
+                    left out when a step has none (no blank gap). Circle, title and date open the date picker. */}
                 <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])}
                   aria-label={`${st.title}: ${st.date ? fmtDate(st.date) : 'указать дату'}`}
                   className={cn('group block w-full rounded-xl text-center', editable && 'cursor-pointer')}>
@@ -77,8 +77,8 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
                       {[...new Set([...(st.place ? [st.place] : []), ...PLACES[st.placeField]])].map(p => <option key={p} value={p}>{p}</option>)}
                     </select>
                   </label>
-                ) : (
-                  <span className="block h-4 truncate text-center text-[10.5px] leading-4 text-slate-500" title={st.place ?? undefined}>{st.place}</span>
+                ) : st.place && (
+                  <span className="block h-4 truncate text-center text-[10.5px] leading-4 text-slate-500" title={st.place}>{st.place}</span>
                 )}
                 <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])} tabIndex={-1}
                   className={cn('group block h-4 w-full text-center text-[10.5px] leading-4 tabular-nums text-slate-500', editable && 'cursor-pointer')}>
