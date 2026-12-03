@@ -134,3 +134,10 @@ else → Загрузка (серый)
 - API key: 314d5932-3d19-419f-9182-6f1c4f7130ea
 - App ID: DqjKCS7HuIiAh9avWxsO
 - Данные из Glide уже мигрированы в Supabase
+
+## Проверка перед пушем
+- `npm test` — юнит-тесты из `tests/` (node --test, без доп. зависимостей)
+- `npm run typecheck` — `next typegen` + `tsc --noEmit` (без typegen не находится тип `RouteContext`)
+- `npm run build` — сборка
+- Скрипты-тесты в `src/lib/*.test.ts` запускаются по одному: `TELEGRAM_WEBHOOK_SECRET=x npx tsx src/lib/telegram.test.ts`
+- Переменные окружения: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (обязательные); серверные — `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`
