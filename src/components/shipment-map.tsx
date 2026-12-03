@@ -14,6 +14,26 @@ const fmt = (d: string | null | undefined) => {
 
 // Arrives by water: a sea leg, or the Trans-Caspian rail + ferry that ends on the ferry.
 const isSea = (from: string, to: string) => !!seaPath(from, to) || !!bridge(from, to)
+// Chaikin corner cutting: round the corners of a polyline (sea lanes are straight segments between waypoints).
+const smooth = (pts: [number, number][], rounds = 3): [number, number][] => {
+  for (let r = 0; r < rounds && pts.length > 2; r++) {
+    const out: [number, number][] = [pts[0]]
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [a, b] = [pts[i], pts[i + 1]]
+      out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75])
+    }
+    out.push(pts[pts.length - 1]); pts = out
+  }
+  return pts
+}
+// A gentle arc between two points (quadratic curve bowed 12% of the length to one side).
+const arc = (a: [number, number], b: [number, number]): [number, number][] => {
+  const c: [number, number] = [(a[0] + b[0]) / 2 + (b[1] - a[1]) * 0.12, (a[1] + b[1]) / 2 - (b[0] - a[0]) * 0.12]
+  return Array.from({ length: 33 }, (_, i) => {
+    const t = i / 32, u = 1 - t
+    return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]] as [number, number]
+  })
+}
 const kmText = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} км`
 
 // Road geometry from the public OSRM demo router (no key).
@@ -162,13 +182,13 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
       })
     })
 
-    // Route legs, kept simple: sea = dashed blue along the sea lane, land = one straight solid line (no road wiggles).
+    // Route legs, kept simple: sea = dashed blue along the sea lane, land = one gentle solid arc (no road wiggles); corners rounded.
     // ponytail: schematic on purpose — the order of points matters here, not the exact road.
     const latlngs = points.map(p => p.coord)
     const land = (a: [number, number], b: [number, number], tip: string) =>
-      L.polyline([a, b], { color: '#6366f1', weight: 3, opacity: 0.85 }).addTo(map).bindTooltip(tip)
+      L.polyline(arc(a, b), { color: '#6366f1', weight: 3, opacity: 0.85, smoothFactor: 0 }).addTo(map).bindTooltip(tip)
     const sea = (path: [number, number][], tip: string) =>
-      L.polyline(splitAtDateline(path), { color: '#0ea5e9', weight: 3, opacity: 0.85, dashArray: '6, 8' }).addTo(map).bindTooltip(tip)
+      L.polyline(splitAtDateline(path).map(seg => smooth(seg)), { color: '#0ea5e9', weight: 3, opacity: 0.85, dashArray: '6, 8' }).addTo(map).bindTooltip(tip)
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1], b = points[i]
       const via = bridge(a.label, b.label)
