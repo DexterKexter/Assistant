@@ -166,44 +166,42 @@ export default function NextPage() {
                     <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
                   </button>
                   {isOpen && (
-                    <ul className="mx-2 mb-2 rounded-xl bg-slate-100 p-1">
+                    <ul className="mx-2 mb-2 space-y-1 rounded-xl bg-slate-100 p-1.5">
                       {(full[step.key] ? rows : rows.slice(0, SHOW)).map(i => {
                         const d = daysSince(i.since, now)
                         const body = (
                           <>
-                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-[11px] font-semibold text-slate-600 shadow-sm">{initials(i.client)}</span>
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">{initials(i.client)}</span>
                             <span className="min-w-0 flex-1">
                               <span className="flex min-w-0 items-center gap-2">
                                 <span className="truncate text-[13px] font-medium text-slate-900">{i.client}{i.ru && ' 🇷🇺'}</span>
-                                {i.number && <span className="shrink-0 rounded bg-white px-1.5 py-px font-mono text-[11px] text-slate-600">{i.number}</span>}
+                                {i.number && <span className="shrink-0 rounded bg-slate-100 px-1.5 py-px font-mono text-[11px] text-slate-600">{i.number}</span>}
                               </span>
                               <span className="mt-0.5 block truncate text-[12px] text-slate-500">{i.route}{i.note && ` · ${i.note}`}</span>
                             </span>
                             {i.checks && (() => {
-                              // In process order: the first missing ones are what is needed next; the rest is a «+N» with a tooltip.
+                              // A segment per document in process order (filled = есть), then the next missing one by name.
                               const all = CHECKS.filter(c => i.checks![c.key] !== null)
-                              const miss = all.filter(c => !i.checks![c.key])
+                              const next = all.find(c => !i.checks![c.key])
+                              const manual = !!next && !!MANUAL[next.key] && !(next.key === 'contract' && i.pdf) && !(next.key === 'invoice' && i.invAmt)
                               return (
-                                <span className="hidden shrink-0 items-center gap-1 lg:flex">
-                                  {miss.slice(0, 3).map(c => {
-                                    const manual = !!MANUAL[c.key] && !(c.key === 'contract' && i.pdf) && !(c.key === 'invoice' && i.invAmt)
-                                    return (
-                                      <span key={c.key} role={manual ? 'button' : undefined} title={manual ? 'Отметить: сделано сегодня' : `Нет: ${c.label}`}
-                                        onClick={manual ? e => { e.stopPropagation(); mark(i, c.key) } : undefined}
-                                        className={cn('rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-600', manual && 'cursor-pointer hover:bg-rose-100')}>{c.label}</span>
-                                    )
-                                  })}
-                                  {miss.length > 3 && <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-600" title={`Ещё нет: ${miss.slice(3).map(c => c.label).join(', ')}`}>+{miss.length - 3}</span>}
-                                  <span className={cn('flex items-center gap-0.5 px-1 text-[11px] font-medium tabular-nums', miss.length ? 'text-slate-400' : 'text-emerald-600')}
-                                    title={`Есть: ${all.filter(c => i.checks![c.key]).map(c => c.label).join(', ') || 'ничего'}`}><Check className="size-3" />{all.length - miss.length}/{all.length}</span>
+                                <span className="hidden shrink-0 items-center gap-3 lg:flex">
+                                  <span className="flex gap-0.5">
+                                    {all.map(c => <span key={c.key} title={`${c.label}: ${i.checks![c.key] ? 'есть' : 'нет'}`} className={cn('h-3.5 w-1.5 rounded-full', i.checks![c.key] ? 'bg-indigo-500' : 'bg-slate-200')} />)}
+                                  </span>
+                                  <span role={manual ? 'button' : undefined} title={manual ? 'Отметить: сделано сегодня' : undefined}
+                                    onClick={manual ? e => { e.stopPropagation(); mark(i, next!.key) } : undefined}
+                                    className={cn('w-[128px] truncate rounded-md px-2 py-0.5 text-[11px] font-medium', next ? 'bg-slate-100 text-slate-700' : 'text-emerald-600', manual && 'cursor-pointer hover:bg-indigo-50 hover:text-indigo-700')}>
+                                    {next ? `Нужно: ${next.label}` : 'Всё есть'}
+                                  </span>
                                 </span>
                               )
                             })()}
-                            {d != null && <span className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600" title={i.since ? `на этом шаге с ${fmtDate(i.since)}` : undefined}>{d} дн.</span>}
+                            {d != null && <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-500" title={i.since ? `на этом шаге с ${fmtDate(i.since)}` : undefined}>{d} дн.</span>}
                             <ChevronRight className="size-4 shrink-0 text-slate-300 transition-colors group-hover:text-slate-500" />
                           </>
                         )
-                        const cls = 'group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-200/70'
+                        const cls = 'group flex w-full items-center gap-3 rounded-lg bg-white px-3 py-2 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_2px_8px_rgba(15,23,42,0.08)]'
                         return (
                           <li key={i.id}>
                             {i.request ? <Link href="/dashboard/cargo-requests" className={cls}>{body}</Link>
