@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ChevronDown, CircleAlert, Hourglass, Truck, Flag, Inbox, Package, Ship, Stamp, RotateCcw, FilePen, Clock, Handshake, Container, ClipboardList, Receipt, CalendarPlus, Anchor, FileText, Milestone, MapPinned, TriangleAlert, ArrowRightLeft, FileX2, Navigation, Undo2, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleAlert, Hourglass, Truck, Flag, Inbox, Package, Ship, Stamp, RotateCcw, FilePen, Clock, Handshake, Container, ClipboardList, Receipt, CalendarPlus, Anchor, FileText, Milestone, MapPinned, TriangleAlert, ArrowRightLeft, FileX2, Navigation, Undo2, type LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
@@ -27,6 +27,7 @@ const STEP_ICON: Record<StepKey, LucideIcon> = {
 }
 const STAGE_ICON: Record<string, LucideIcon> = { 'Заявка': Inbox, 'Загрузка': Package, 'В пути': Ship, 'Граница КЗ': Flag, 'Таможня': Stamp, 'После таможни': Truck, 'Возврат': RotateCcw }
 const SHOW = 30
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '—'
 const one = <T,>(v: T | T[] | null) => (Array.isArray(v) ? v[0] : v)
 const daysSince = (d: string | null, now: number) => (d ? Math.max(0, Math.floor((now - Date.parse(d)) / 86400000)) : null)
 
@@ -165,36 +166,44 @@ export default function NextPage() {
                     <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
                   </button>
                   {isOpen && (
-                    <ul className="pb-2">
+                    <ul className="mx-4 mb-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 md:ml-[100px]">
                       {(full[step.key] ? rows : rows.slice(0, SHOW)).map(i => {
                         const d = daysSince(i.since, now)
                         const body = (
                           <>
-                            <span className="w-[104px] shrink-0 font-mono text-[12px] text-slate-700">{i.number ?? '—'}</span>
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">{initials(i.client)}</span>
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[13px] text-slate-800">{i.client}{i.ru && ' 🇷🇺'}</span>
-                              <span className="block truncate text-[11px] text-slate-500">{i.route}{i.note && ` · ${i.note}`}</span>
-                            </span>
-                            {i.checks && (
-                              <span className="hidden shrink-0 gap-1 md:flex">
-                                {CHECKS.map(c => {
-                                  const ok = i.checks![c.key]
-                                  if (ok === null) return null
-                                  const manual = !!MANUAL[c.key] && !(c.key === 'contract' && i.pdf) && !(c.key === 'invoice' && i.invAmt)
-                                  return (
-                                    <span key={c.key} role={manual ? 'button' : undefined} title={manual ? (ok ? 'Снять отметку' : 'Отметить: сделано сегодня') : undefined}
-                                      onClick={manual ? e => { e.stopPropagation(); mark(i, c.key) } : undefined}
-                                      className={cn('rounded-md px-1.5 py-0.5 text-[10px] font-medium', ok ? 'bg-slate-100 text-slate-500' : 'bg-rose-50 text-rose-600 ring-1 ring-rose-200', manual && 'cursor-pointer hover:ring-indigo-300')}>
-                                      {ok ? '✓' : '✗'} {c.label}
-                                    </span>
-                                  )
-                                })}
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="truncate text-[13px] font-medium text-slate-900">{i.client}{i.ru && ' 🇷🇺'}</span>
+                                {i.number && <span className="shrink-0 rounded bg-slate-100 px-1.5 py-px font-mono text-[11px] text-slate-600">{i.number}</span>}
                               </span>
-                            )}
-                            <span className="shrink-0 text-right text-[11px] tabular-nums text-slate-500" title={i.since ? `с ${fmtDate(i.since)}` : undefined}>{d != null ? `${d} дн.` : ''}</span>
+                              <span className="mt-0.5 block truncate text-[12px] text-slate-500">{i.route}{i.note && ` · ${i.note}`}</span>
+                            </span>
+                            {i.checks && (() => {
+                              // In process order: the first missing ones are what is needed next; the rest is a «+N» with a tooltip.
+                              const all = CHECKS.filter(c => i.checks![c.key] !== null)
+                              const miss = all.filter(c => !i.checks![c.key])
+                              return (
+                                <span className="hidden shrink-0 items-center gap-1 lg:flex">
+                                  {miss.slice(0, 3).map(c => {
+                                    const manual = !!MANUAL[c.key] && !(c.key === 'contract' && i.pdf) && !(c.key === 'invoice' && i.invAmt)
+                                    return (
+                                      <span key={c.key} role={manual ? 'button' : undefined} title={manual ? 'Отметить: сделано сегодня' : `Нет: ${c.label}`}
+                                        onClick={manual ? e => { e.stopPropagation(); mark(i, c.key) } : undefined}
+                                        className={cn('rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-600', manual && 'cursor-pointer hover:bg-rose-100')}>{c.label}</span>
+                                    )
+                                  })}
+                                  {miss.length > 3 && <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-600" title={`Ещё нет: ${miss.slice(3).map(c => c.label).join(', ')}`}>+{miss.length - 3}</span>}
+                                  <span className={cn('flex items-center gap-0.5 px-1 text-[11px] font-medium tabular-nums', miss.length ? 'text-slate-400' : 'text-emerald-600')}
+                                    title={`Есть: ${all.filter(c => i.checks![c.key]).map(c => c.label).join(', ') || 'ничего'}`}><Check className="size-3" />{all.length - miss.length}/{all.length}</span>
+                                </span>
+                              )
+                            })()}
+                            {d != null && <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600" title={i.since ? `на этом шаге с ${fmtDate(i.since)}` : undefined}>{d} дн.</span>}
+                            <ChevronRight className="size-4 shrink-0 text-slate-300 transition-colors group-hover:text-slate-500" />
                           </>
                         )
-                        const cls = 'flex w-full items-center gap-3 px-4 py-1.5 pl-[100px] text-left hover:bg-slate-50'
+                        const cls = 'group flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50'
                         return (
                           <li key={i.id}>
                             {i.request ? <Link href="/dashboard/cargo-requests" className={cls}>{body}</Link>
@@ -203,7 +212,7 @@ export default function NextPage() {
                         )
                       })}
                       {!full[step.key] && rows.length > SHOW && (
-                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="px-4 py-1.5 pl-[100px] text-[12px] font-medium text-indigo-600 hover:underline">Показать все {rows.length}</button></li>
+                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="w-full px-3 py-2 text-center text-[12px] font-medium text-indigo-600 hover:bg-slate-50">Показать все {rows.length}</button></li>
                       )}
                     </ul>
                   )}
