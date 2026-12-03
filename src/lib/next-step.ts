@@ -5,12 +5,15 @@ export const STEPS = [
   { key: 'req_new', stage: 'Заявка', title: 'Заявка не отправлена перевозчику', tone: 'act' },
   { key: 'req_sent', stage: 'Заявка', title: 'Ждём ответ перевозчика', tone: 'wait' },
   { key: 'req_accepted', stage: 'Заявка', title: 'Перевозчик принял — ждём контейнер', tone: 'wait' },
-  { key: 'loading', stage: 'Загрузка', title: 'Грузится — ждём взвешивание', tone: 'wait' },
-  { key: 'no_packing', stage: 'Загрузка', title: 'Загружен — нет упаковочного листа от клиента', tone: 'act' },
-  { key: 'ready', stage: 'Загрузка', title: 'Загружен, лист есть — поставить дату отправки', tone: 'act' },
+  { key: 'loading', stage: 'Загрузка', title: 'Грузится — ждём вес', tone: 'wait' },
+  { key: 'no_packing', stage: 'Загрузка', title: 'Взвешен — ждём упаковочный лист от клиента', tone: 'act' },
+  { key: 'ready', stage: 'Загрузка', title: 'Упаковочный лист получен — поставить дату отправки', tone: 'act' },
+  { key: 'to_port', stage: 'В пути', title: 'Вышел — едет в порт перевалки', tone: 'ok' },
+  { key: 'in_port', stage: 'В пути', title: 'В порту перевалки — ждём погрузку на судно', tone: 'wait' },
+  { key: 'on_vessel', stage: 'В пути', title: 'Погружен на судно / в пути по трекингу', tone: 'ok' },
+  { key: 'transit', stage: 'В пути', title: 'На транзитной точке (Амирабад, Сарахс, Хоргос…)', tone: 'ok' },
   { key: 'pre_border', stage: 'В пути', title: 'Подходит к КЗ — машина, реквизиты, оплата', tone: 'act' },
   { key: 'stale', stage: 'В пути', title: 'Давно в пути без новостей — проверить или закрыть', tone: 'act' },
-  { key: 'moving', stage: 'В пути', title: 'Едут', tone: 'ok' },
   { key: 'ru_transit', stage: 'Граница КЗ', title: 'Россия: транзит по КЗ — ждём доставку в РФ', tone: 'wait' },
   { key: 'border_no_docs', stage: 'Граница КЗ', title: 'На границе — нет документов', tone: 'act' },
   { key: 'border', stage: 'Граница КЗ', title: 'На границе — ждём таможню', tone: 'wait' },
@@ -22,9 +25,9 @@ export const STEPS = [
 export type StepKey = (typeof STEPS)[number]['key']
 
 export type Ship = {
-  departure_date: string | null; export_date: string | null; arrival_date: string | null; customs_date: string | null
+  departure_date: string | null; export_date: string | null; via_date: string | null; arrival_date: string | null; customs_date: string | null
   release_date: string | null; truck_date: string | null; weight_tons: number | null; pre_border_at: string | null
-  tracking_at: string | null; has_packing: boolean; has_docs: boolean; to_russia: boolean
+  tracking_status: string | null; tracking_at: string | null; has_packing: boolean; has_docs: boolean; to_russia: boolean
 }
 
 const DAY = 86400000
@@ -41,7 +44,11 @@ export function stepOf(s: Ship, now: number): StepKey {
   if (left) {
     if (s.pre_border_at) return 'pre_border'
     const quiet = !s.tracking_at || now - Date.parse(s.tracking_at) > 30 * DAY
-    return quiet && now - Date.parse(left) > STALE_DAYS * DAY ? 'stale' : 'moving'
+    if (quiet && now - Date.parse(left) > STALE_DAYS * DAY) return 'stale'
+    if (s.via_date) return 'transit'
+    // Tracking in the one format («Place → Next · event · date»): moving after the port = on the vessel.
+    if (/· (departed|in transit) ·?/.test(s.tracking_status ?? '')) return 'on_vessel'
+    return s.export_date ? 'in_port' : 'to_port'
   }
   if (!s.weight_tons) return 'loading'
   return s.has_packing ? 'ready' : 'no_packing'
@@ -49,3 +56,13 @@ export function stepOf(s: Ship, now: number): StepKey {
 
 export type Req = { carrier_message_id: number | null; carrier_accepted_at: string | null }
 export const reqStepOf = (r: Req): StepKey => (r.carrier_accepted_at ? 'req_accepted' : r.carrier_message_id ? 'req_sent' : 'req_new')
+
+// What every shipment needs besides moving, checked in parallel with its step.
+export const CHECKS = [
+  { key: 'contract', label: 'Договор' },
+  { key: 'weight', label: 'Вес' },
+  { key: 'packing', label: 'Упак. лист' },
+  { key: 'requisites', label: 'Реквизиты' },
+  { key: 'docs', label: 'Документы' },
+] as const
+export type CheckKey = (typeof CHECKS)[number]['key']
