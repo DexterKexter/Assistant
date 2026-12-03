@@ -40,8 +40,8 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
   const now = new Date()
 
   return (
-    <div className="overflow-x-auto rounded-2xl bg-white px-4 py-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
-      <div className="flex min-w-[840px] items-start">
+    <div className="overflow-x-auto rounded-2xl bg-white px-3 py-2.5 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
+      <div className="flex min-w-[700px] items-start">
         {steps.map((st, i) => {
           const reached = i === 0 || (i <= last && (!!st.date || i === last))
           const skipped = i > 0 && i < last && !st.date
@@ -53,18 +53,18 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
           const editable = canEdit && !!st.field
           return (
             <Fragment key={st.title}>
-              <div className="relative w-[92px] shrink-0">
+              <div className="relative w-[78px] shrink-0">
                 {/* The whole step (circle, title, «+ дата») opens the date picker, not just the circle. */}
                 <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])}
                   aria-label={`${st.title}: ${st.date ? fmtDate(st.date) : 'указать дату'}`}
                   className={cn('group block w-full rounded-xl pb-1 text-center', editable && 'cursor-pointer hover:bg-slate-50')}>
-                  <span className={cn('mx-auto flex size-9 items-center justify-center rounded-full transition',
+                  <span className={cn('mx-auto flex size-8 items-center justify-center rounded-full transition',
                     reached ? (i === steps.length - 1 ? 'bg-emerald-500 text-white' : i === last ? 'bg-indigo-600 text-white ring-4 ring-indigo-100' : 'bg-slate-800 text-white')
                       : 'bg-slate-100 text-slate-400 ring-2 ring-dashed ring-slate-300',
                     editable && 'group-hover:ring-indigo-300')}>
                     <st.icon className="size-4" />
                   </span>
-                  <span className={cn('mt-1.5 block text-[12px] font-bold leading-tight', reached ? 'text-slate-900' : 'text-slate-400')}>{st.title}</span>
+                  <span className={cn('mt-1 block text-[12px] font-bold leading-tight', reached ? 'text-slate-900' : 'text-slate-400')}>{st.title}</span>
                   {st.place && !(st.placeField && canEdit && onPlace) && <span className="block truncate text-[10.5px] text-slate-500" title={st.place}>{st.place}</span>}
                   <span className="mt-0.5 block text-[10.5px] tabular-nums text-slate-500">
                     {st.date ? fmtDate(st.date) : skipped ? <span className="text-slate-300">пропущен</span> : editable ? <span className="text-indigo-500 group-hover:underline">+ дата</span> : '—'}
@@ -86,7 +86,7 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
                   onChange={e => e.target.value && onDate(st.field!, e.target.value)} />}
               </div>
               {i < steps.length - 1 && (
-                <div className="flex min-w-6 flex-1 flex-col items-center" style={{ marginTop: 17 }}>
+                <div className="flex min-w-6 flex-1 flex-col items-center" style={{ marginTop: 15 }}>
                   <div className={cn('h-0.5 w-full rounded-full', i < last ? 'bg-slate-400' : 'bg-slate-200')} />
                   {span !== null && <span className={cn('mt-2 rounded-full px-1.5 py-0.5 text-[10px] font-bold', i === last ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-700')}>{span}д</span>}
                 </div>

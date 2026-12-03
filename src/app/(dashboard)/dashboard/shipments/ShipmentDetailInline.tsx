@@ -612,8 +612,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       {/* === SHIPMENT TAB === */}
       {tab === 'shipment' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
-            <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Контейнер</p>
+          <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-4 py-3">
+            <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-2">Контейнер</p>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
               <EditField icon={<Ship className="w-3.5 h-3.5" />} label="Номер" field="container_number" bold />
               <EditField icon={<Package className="w-3.5 h-3.5" />} label="Размер" field="container_size" type="select"
@@ -630,8 +630,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               )}
             </div>
           </div>
-          <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
-            <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Участники</p>
+          <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-4 py-3">
+            <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-2">Участники</p>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
               {!editing && shipment.client_id ? (
                 <a href={`/dashboard/clients/${shipment.client_id}`} onClick={e => { e.stopPropagation(); onClose() }} className="hover:bg-indigo-50/50 rounded-lg transition-colors -m-1 p-1">

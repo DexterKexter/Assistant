@@ -36,22 +36,22 @@ export function ShipmentChecklist({ shipment: s, toRussia, canEdit, onChange }: 
   }
 
   return (
-    <div className="rounded-2xl bg-white p-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
-      <div className="mb-3 flex items-center gap-3">
+    <div className="rounded-2xl bg-white px-4 py-3 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
+      <div className="mb-2 flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{st.stage}</p>
           <p className="truncate text-[14px] font-semibold text-slate-900">{st.title}</p>
         </div>
         <span className="shrink-0 text-[12px] tabular-nums text-slate-500">Документы {have} из {all.length}</span>
       </div>
-      <div className="mb-3 h-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${(have / all.length) * 100}%` }} /></div>
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+      <div className="mb-2 h-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${(have / all.length) * 100}%` }} /></div>
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5 lg:grid-cols-9">
         {all.map(c => {
           const ok = !!checks[c.key], can = canEdit && manual(c.key)
           return (
             <button key={c.key} type="button" disabled={!can} onClick={() => toggle(c.key)}
               title={can ? (ok ? 'Снять отметку' : 'Отметить: сделано сегодня') : ok ? 'Есть' : 'Появится само, когда добавят в перевозку'}
-              className={cn('flex h-9 items-center gap-2 rounded-lg bg-slate-100 px-2.5 text-left text-[12px] font-medium transition-colors',
+              className={cn('flex h-8 items-center gap-2 rounded-lg bg-slate-100 px-2.5 text-left text-[12px] font-medium transition-colors',
                 ok ? 'text-slate-800' : 'text-slate-400', can ? 'cursor-pointer hover:bg-slate-200/70' : 'cursor-default')}>
               <span className={cn('flex size-4 shrink-0 items-center justify-center rounded-full', ok ? 'bg-indigo-600 text-white' : 'border-[1.5px] border-slate-300 bg-white')}>
                 {ok && <Check className="size-3" strokeWidth={3} />}
