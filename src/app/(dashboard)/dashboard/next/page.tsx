@@ -128,7 +128,7 @@ export default function NextPage() {
       {items && stages.map(stage => {
         const steps = STEPS.filter(s => s.stage === stage)
         const inStage = shown.filter(i => steps.some(s => s.key === i.step))
-        if (!inStage.length) return null
+        // Every stage and step stays on the page (empty = grey 0): the whole chain is visible, not only what is busy now.
         return (
           <section key={stage} className="rounded-2xl border border-slate-200 bg-white">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
@@ -137,7 +137,13 @@ export default function NextPage() {
             </div>
             {steps.map(step => {
               const rows = inStage.filter(i => i.step === step.key).sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''))
-              if (!rows.length) return null
+              if (!rows.length) return (
+                <div key={step.key} className="flex items-center gap-3 border-b border-slate-100 px-4 py-2.5 last:border-0">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-slate-200" />
+                  <span className="min-w-0 flex-1 truncate text-[13px] text-slate-400">{step.title}</span>
+                  <span className="mr-7 text-[13px] tabular-nums text-slate-300">0</span>
+                </div>
+              )
               const isOpen = open[step.key] ?? (step.tone === 'act' && step.key !== 'stale') // the old backlog stays folded
               return (
                 <div key={step.key} className="border-b border-slate-100 last:border-0">
