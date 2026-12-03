@@ -15,7 +15,7 @@ import { cn, fmtDate } from '@/lib/utils'
 
 type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean | null>; pdf?: boolean; invAmt?: boolean } // null = check not applicable
 
-const COLS = 'id, container_number, container_size, container_type, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, delivery_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, invoice_at, invoice_amount, bl_at, photos, paid_at, returned_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
+const COLS = 'id, container_number, container_size, container_type, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, delivery_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, invoice_at, invoice_amount, bl_at, packing_at, client_payment, photos, paid_at, returned_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
 // Icons in the house style (StatCard): white tile, grey icon. Color only on the count: indigo = our move, amber = waiting, grey = moving.
 const COUNT: Record<Tone, string> = { act: 'bg-indigo-600 text-white', wait: 'bg-amber-100 text-amber-800', ok: 'bg-slate-100 text-slate-600' }
 const STEP_ICON: Record<StepKey, LucideIcon> = {
@@ -50,18 +50,20 @@ export default function NextPage() {
     Promise.all([
       db.from('shipments').select(COLS).eq('kind', 'shipment').is('delivery_date', null).eq('is_completed', false).limit(2000),
       db.from('loading_links').select('shipment_id').not('submitted_at', 'is', null),
+      db.from('transactions').select('shipment_id').eq('type', 'income').not('shipment_id', 'is', null),
       db.from('cargo_requests').select('id, created_at, client_name, origin, destination, container_number, carrier_message_id, carrier_accepted_at, client:clients(is_russia)')
         .eq('is_demo', false).is('shipment_id', null).eq('status', 'draft'),
       // ponytail: delivered in the last 60 days only — older ones predate the «Возврат» mark
       db.from('shipments').select(COLS).eq('kind', 'shipment').eq('container_type', 'Возвратный').is('returned_at', null)
         .gte('delivery_date', new Date(now - 60 * 86400000).toLocaleDateString('sv-SE')),
-    ]).then(([ships, links, reqs, back]) => {
+    ]).then(([ships, links, txs, reqs, back]) => {
       if (ships.error || reqs.error || back.error) { setError('Не удалось загрузить. Обновите страницу.'); return }
       const sent = new Set((links.data ?? []).map(l => l.shipment_id))
+      const paid = new Set((txs.data ?? []).map(t => t.shipment_id))
       const list: Item[] = [...(ships.data ?? []), ...(back.data ?? [])].map(s => {
         const c = one(s.client)
         const ru = !!c?.is_russia
-        const { step, checks } = shipState(s, { packingSent: sent.has(s.id), toRussia: ru }, now)
+        const { step, checks } = shipState(s, { packingSent: sent.has(s.id), toRussia: ru, paidTx: paid.has(s.id) }, now)
         const since = { return: s.delivery_date, truck: s.truck_date, need_truck: s.release_date || s.customs_date, released_no_docs: s.release_date || s.customs_date, customs: s.customs_date,
           border: s.arrival_date, border_no_docs: s.arrival_date, ru_transit: s.arrival_date, pre_border: s.pre_border_at?.slice(0, 10),
           to_port: s.departure_date, in_port: s.export_date, on_vessel: s.tracking_at?.slice(0, 10), no_bl: s.tracking_at?.slice(0, 10), transit: s.via_date, stale: s.departure_date || s.export_date }[step as string] ?? s.created_at.slice(0, 10)

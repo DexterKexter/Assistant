@@ -991,6 +991,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                         <option value="contract_pdf">Договор (PDF)</option>
                         <option value="excel">Упаковочный лист</option>
                         <option value="invoice">Инвойс</option>
+                        <option value="bl">Коносамент / ЖД накладная</option>
+                        <option value="requisites">Реквизиты клиента</option>
                         <option value="customs">Таможенная декларация</option>
                         <option value="other">Другой документ</option>
                       </select>
@@ -1011,8 +1013,11 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                               setShipment({ ...shipment, contract_pdf: publicUrl })
                             } else {
                               const newFiles = [...(shipment.excel_files || []), publicUrl]
-                              await supabase.from('shipments').update({ excel_files: newFiles }).eq('id', shipment.id)
-                              setShipment({ ...shipment, excel_files: newFiles })
+                              // The file's type ticks its item in the checklist (date = today).
+                              const mark = ({ excel: 'packing_at', invoice: 'invoice_at', bl: 'bl_at', requisites: 'requisites_at' } as Record<string, string>)[fileDocName]
+                              const patch = { excel_files: newFiles, ...(mark ? { [mark]: new Date().toLocaleDateString('sv-SE') } : {}) }
+                              await supabase.from('shipments').update(patch).eq('id', shipment.id)
+                              setShipment({ ...shipment, ...patch })
                               // An invoice or packing list goes to the carrier's Telegram group as the packing list.
                               if (fileDocName === 'invoice' || fileDocName === 'excel') fetch(`/api/shipments/${shipment.id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: publicUrl }) })
                             }

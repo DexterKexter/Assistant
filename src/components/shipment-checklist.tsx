@@ -13,14 +13,17 @@ export function ShipmentChecklist({ shipment: s, toRussia, canEdit, onChange }: 
   shipment: Shipment; toRussia: boolean; canEdit: boolean; onChange: (patch: Partial<Shipment>) => void
 }) {
   const [packingSent, setPackingSent] = useState(false)
+  const [paidTx, setPaidTx] = useState(false)
   const [now] = useState(() => Date.now())
   useEffect(() => {
     createClient().from('loading_links').select('shipment_id').eq('shipment_id', s.id).not('submitted_at', 'is', null).limit(1)
       .then(({ data }) => setPackingSent(!!data?.length))
+    createClient().from('transactions').select('id').eq('shipment_id', s.id).eq('type', 'income').limit(1)
+      .then(({ data }) => setPaidTx(!!data?.length))
   }, [s.id])
 
   if (s.is_completed && !s.delivery_date) return null
-  const { step, checks, manual } = shipState(s as never, { packingSent, toRussia }, now)
+  const { step, checks, manual } = shipState(s as never, { packingSent, toRussia, paidTx }, now)
   const st = STEPS.find(x => x.key === step)!
   const all = CHECKS.filter(c => checks[c.key] !== null)
   const have = all.filter(c => checks[c.key]).length
