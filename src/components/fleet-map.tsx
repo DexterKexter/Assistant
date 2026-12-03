@@ -5,7 +5,9 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { createClient } from '@/lib/supabase/client'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { getCoord, roadRoute } from '@/components/shipment-map'
+import { roadRoute } from '@/components/shipment-map'
+import { getCoord } from '@/lib/places'
+import { savedRoad } from '@/lib/fleet-roads'
 import { bridge, seaPath, splitAtDateline } from '@/lib/sea-route'
 import { FLEET_STATUS, fleetPosition, type FleetShipment, type FleetStatus } from '@/lib/fleet-position'
 import { cn, fmtDate } from '@/lib/utils'
@@ -32,14 +34,15 @@ function toItem(r: Row): Item | null {
   }
 }
 
-// Road geometry of a land leg: asked once (OSRM, one request at a time), then kept in the browser for good.
+// Road geometry of a land leg: the ones we run are in the project (fleet-roads.json, precise). A leg that is not there
+// yet is asked from OSRM (rough, one request at a time) and kept in the browser — rerun scripts/gen-fleet-roads.mts.
 const roads = new Map<string, Promise<LatLng[] | null>>()
 let queue: Promise<unknown> = Promise.resolve()
 function road(a: string, b: string): Promise<LatLng[] | null> {
   const key = `road:${a}|${b}`
   if (!roads.has(key)) {
-    let saved: LatLng[] | null = null
-    try { saved = JSON.parse(localStorage.getItem(key) ?? 'null') } catch {}
+    let saved: LatLng[] | null = savedRoad(getCoord(a)!, getCoord(b)!)
+    if (!saved) try { saved = JSON.parse(localStorage.getItem(key) ?? 'null') } catch {}
     const fetched = () => roadRoute(getCoord(a)!, getCoord(b)!).then(r => {
       if (r) try { localStorage.setItem(key, JSON.stringify(r.path)) } catch {}
       return r?.path ?? null
@@ -76,9 +79,9 @@ export function FleetMap() {
 
   useEffect(() => {
     if (!box.current) return
-    const m = L.map(box.current, { minZoom: 2, maxZoom: 10, scrollWheelZoom: false, maxBounds: [[-85, -180], [85, 180]], maxBoundsViscosity: 1 })
+    const m = L.map(box.current, { minZoom: 2, maxZoom: 7, scrollWheelZoom: false, maxBounds: [[-85, -180], [85, 180]], maxBoundsViscosity: 1 })
     // Same keyless Esri light-gray canvas as the shipment map; no label layer — our own place names are enough.
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 10, noWrap: true, attribution: '© Esri' }).addTo(m)
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 7, noWrap: true, attribution: '© Esri' }).addTo(m)
     m.attributionControl.setPrefix(false)
     m.fitBounds([[0, 30], [57, 142]]) // Suez → Japan, KZ and RF: where nearly everything runs; the rest is a drag away
     m.on('zoomend', () => setZoom(m.getZoom()))
@@ -109,12 +112,12 @@ export function FleetMap() {
     const legs = new Map<string, { a: string; b: string; rows: Item[] }>()
     for (const it of shown) for (const [a, b] of it.legs) { const k = `${a}|${b}`; legs.set(k, { a, b, rows: [...(legs.get(k)?.rows ?? []), it] }) }
     for (const { a, b, rows } of legs.values()) {
-      const ca = getCoord(a)!, cb = getCoord(b)!, weight = 1.2 + Math.min(Math.sqrt(rows.length) * 0.35, 4), truck = rows.every(r => r.status === 'truck')
+      const ca = getCoord(a)!, cb = getCoord(b)!, weight = 1.5 + Math.min(Math.sqrt(rows.length) * 0.3, 3), truck = rows.every(r => r.status === 'truck')
       const land = truck ? FLEET_STATUS.truck.color : FLEET_STATUS.transit.color
       // A line and its wide invisible twin to hover and click.
       const draw = (flat: LatLng[], sea: boolean, what: string) => {
         const path = sea ? splitAtDateline(flat) : flat
-        const line = L.polyline(path, { color: sea ? SEA : land, weight, opacity: 0.7, dashArray: sea ? '5, 7' : undefined, interactive: false }).addTo(g)
+        const line = L.polyline(path, { color: sea ? SEA : land, weight, opacity: 1, dashArray: sea ? '4, 6' : undefined, lineJoin: 'round', lineCap: sea ? 'butt' : 'round', smoothFactor: 1.5, interactive: false }).addTo(g)
         const hit = list(L.polyline(path, { weight: 14, opacity: 0 }).addTo(g), `${a} → ${b}`, what, sea ? SEA : land, rows)
           .bindTooltip(`${a} → ${b} · ${what} · ${rows.length}`, { className: 'map-tooltip', sticky: true })
         return { line, hit }
@@ -122,7 +125,7 @@ export function FleetMap() {
       const byRoad = (x: string, y: string, cx: LatLng, cy: LatLng, what: string) => {
         const { line, hit } = draw([cx, cy], false, what)
         line.setStyle({ opacity: 0.3, dashArray: '2, 6' }) // straight and faint until the road arrives
-        road(x, y).then(path => { if (path && g.hasLayer(line)) { line.setLatLngs(path); line.setStyle({ opacity: 0.7, dashArray: undefined }); hit.setLatLngs(path) } })
+        road(x, y).then(path => { if (path && g.hasLayer(line)) { line.setLatLngs(path); line.setStyle({ opacity: 1, dashArray: undefined }); hit.setLatLngs(path) } })
       }
       const via = bridge(a, b), sea = seaPath(a, b)
       if (via) { byRoad(a, via.name, ca, via.coord, 'ж/д до Баку'); draw(seaPath(via.name, b)?.path ?? [via.coord, cb], true, 'паром') }
