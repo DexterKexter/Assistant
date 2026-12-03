@@ -5,9 +5,8 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { createClient } from '@/lib/supabase/client'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { roadRoute } from '@/components/shipment-map'
+import { arc, smooth } from '@/components/shipment-map'
 import { getCoord } from '@/lib/places'
-import { savedRoad } from '@/lib/fleet-roads'
 import { bridge, seaPath, splitAtDateline } from '@/lib/sea-route'
 import { FLEET_STATUS, fleetPosition, type FleetShipment, type FleetStatus } from '@/lib/fleet-position'
 import { cn, fmtDate } from '@/lib/utils'
@@ -34,30 +33,10 @@ function toItem(r: Row): Item | null {
   }
 }
 
-// Road geometry of a land leg: the ones we run are in the project (fleet-roads.json, precise). A leg that is not there
-// yet is asked from OSRM (rough, one request at a time) and kept in the browser — rerun scripts/gen-fleet-roads.mts.
-const roads = new Map<string, Promise<LatLng[] | null>>()
-let queue: Promise<unknown> = Promise.resolve()
-function road(a: string, b: string): Promise<LatLng[] | null> {
-  const key = `road:${a}|${b}`
-  if (!roads.has(key)) {
-    let saved: LatLng[] | null = savedRoad(getCoord(a)!, getCoord(b)!)
-    if (!saved) try { saved = JSON.parse(localStorage.getItem(key) ?? 'null') } catch {}
-    const fetched = () => roadRoute(getCoord(a)!, getCoord(b)!).then(r => {
-      if (r) try { localStorage.setItem(key, JSON.stringify(r.path)) } catch {}
-      return r?.path ?? null
-    })
-    const p = saved ? Promise.resolve(saved) : queue.then(fetched)
-    if (!saved) queue = p
-    roads.set(key, p)
-  }
-  return roads.get(key)!
-}
-
 // «Обзор»: every container that is not delivered yet.
 // A number on a place = containers standing there, or that left it and are on the way (their routes run from it).
 // Routes follow the same rules as the shipment map: sea legs dashed along the sea lanes, the Trans-Caspian through
-// Baku, land legs along real roads; a port not typed in is the usual one for that border.
+// Baku, land legs one gentle arc (schematic, no road wiggles); a port not typed in is the usual one for that border.
 export function FleetMap() {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
@@ -116,21 +95,17 @@ export function FleetMap() {
       const land = truck ? FLEET_STATUS.truck.color : FLEET_STATUS.transit.color
       // A line and its wide invisible twin to hover and click.
       const draw = (flat: LatLng[], sea: boolean, what: string) => {
-        const path = sea ? splitAtDateline(flat) : flat
-        const line = L.polyline(path, { color: sea ? SEA : land, weight, opacity: 1, dashArray: sea ? '4, 6' : undefined, lineJoin: 'round', lineCap: sea ? 'butt' : 'round', smoothFactor: 1.5, interactive: false }).addTo(g)
+        const path = sea ? splitAtDateline(flat).map(seg => smooth(seg)) : flat
+        const line = L.polyline(path, { color: sea ? SEA : land, weight, opacity: 1, dashArray: sea ? '4, 6' : undefined, lineJoin: 'round', lineCap: sea ? 'butt' : 'round', smoothFactor: 0, interactive: false }).addTo(g)
         const hit = list(L.polyline(path, { weight: 14, opacity: 0 }).addTo(g), `${a} → ${b}`, what, sea ? SEA : land, rows)
           .bindTooltip(`${a} → ${b} · ${what} · ${rows.length}`, { className: 'map-tooltip', sticky: true })
         return { line, hit }
       }
-      const byRoad = (x: string, y: string, cx: LatLng, cy: LatLng, what: string) => {
-        const { line, hit } = draw([cx, cy], false, what)
-        line.setStyle({ opacity: 0.3, dashArray: '2, 6' }) // straight and faint until the road arrives
-        road(x, y).then(path => { if (path && g.hasLayer(line)) { line.setLatLngs(path); line.setStyle({ opacity: 1, dashArray: undefined }); hit.setLatLngs(path) } })
-      }
+      const byLand = (cx: LatLng, cy: LatLng, what: string) => draw(arc(cx, cy), false, what)
       const via = bridge(a, b), sea = seaPath(a, b)
-      if (via) { byRoad(a, via.name, ca, via.coord, 'ж/д до Баку'); draw(seaPath(via.name, b)?.path ?? [via.coord, cb], true, 'паром') }
+      if (via) { byLand(ca, via.coord, 'ж/д до Баку'); draw(seaPath(via.name, b)?.path ?? [via.coord, cb], true, 'паром') }
       else if (sea) draw(sea.path, true, 'море')
-      else byRoad(a, b, ca, cb, truck ? 'авто' : 'по суше')
+      else byLand(ca, cb, truck ? 'авто' : 'по суше')
     }
 
     // Numbers: one per place and status. Two statuses at one place sit side by side.

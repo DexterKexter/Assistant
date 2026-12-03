@@ -15,7 +15,7 @@ const fmt = (d: string | null | undefined) => {
 // Arrives by water: a sea leg, or the Trans-Caspian rail + ferry that ends on the ferry.
 const isSea = (from: string, to: string) => !!seaPath(from, to) || !!bridge(from, to)
 // Chaikin corner cutting: round the corners of a polyline (sea lanes are straight segments between waypoints).
-const smooth = (pts: [number, number][], rounds = 3): [number, number][] => {
+export const smooth = (pts: [number, number][], rounds = 3): [number, number][] => {
   for (let r = 0; r < rounds && pts.length > 2; r++) {
     const out: [number, number][] = [pts[0]]
     for (let i = 0; i < pts.length - 1; i++) {
@@ -27,7 +27,7 @@ const smooth = (pts: [number, number][], rounds = 3): [number, number][] => {
   return pts
 }
 // A gentle arc between two points (quadratic curve bowed 12% of the length to one side).
-const arc = (a: [number, number], b: [number, number]): [number, number][] => {
+export const arc = (a: [number, number], b: [number, number]): [number, number][] => {
   const c: [number, number] = [(a[0] + b[0]) / 2 + (b[1] - a[1]) * 0.12, (a[1] + b[1]) / 2 - (b[0] - a[0]) * 0.12]
   return Array.from({ length: 33 }, (_, i) => {
     const t = i / 32, u = 1 - t
@@ -35,17 +35,6 @@ const arc = (a: [number, number], b: [number, number]): [number, number][] => {
   })
 }
 const kmText = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} км`
-
-// Road geometry from the public OSRM demo router (no key).
-// ponytail: demo server, ~1 req/s fair use; self-host OSRM or a paid router if map traffic grows.
-export async function roadRoute(a: [number, number], b: [number, number]): Promise<{ path: [number, number][]; km: number } | null> {
-  try {
-    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=simplified&geometries=geojson`)
-    const d = await r.json()
-    const c: [number, number][] | undefined = d.routes?.[0]?.geometry?.coordinates
-    return c ? { path: c.map(([lng, lat]) => [lat, lng]), km: d.routes[0].distance / 1000 } : null
-  } catch { return null }
-}
 
 interface Props {
   origin: string | null
