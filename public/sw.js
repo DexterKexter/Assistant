@@ -2,7 +2,7 @@
 // Cache-first for static assets, network-first for pages and API, offline fallback.
 
 const VERSION = 'v3'
-const SUPABASE_STORAGE_HOST = 'xkrxmtjxicdiyawldeyp.supabase.co'
+const SUPABASE_STORAGE_HOST = 'wrmnnoznxiskbbcvzaow.supabase.co'
 const IMAGE_CACHE = `images-${VERSION}`
 const STATIC_CACHE = `static-${VERSION}`
 const PAGE_CACHE = `pages-${VERSION}`

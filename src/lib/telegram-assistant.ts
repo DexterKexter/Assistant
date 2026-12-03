@@ -15,7 +15,7 @@ export type Turn = { role: 'user' | 'assistant'; content: string }
 export type FileOut = { name: string; bytes: Uint8Array } | { name: string; url: string }
 
 // Files the bot may forward: our storage bucket and the old Google Storage contract links. Nothing else from the model.
-const SENDABLE = /^https:\/\/(xkrxmtjxicdiyawldeyp\.supabase\.co\/storage\/v1\/object\/public\/|storage\.googleapis\.com\/|assistant-gamma-one\.vercel\.app\/test\/)/
+const SENDABLE = /^https:\/\/(wrmnnoznxiskbbcvzaow\.supabase\.co\/storage\/v1\/object\/public\/|storage\.googleapis\.com\/|assistant-gamma-one\.vercel\.app\/test\/)/
 
 const SCHEMA_SQL =
   "select table_name, string_agg(column_name || ' ' || data_type, ', ' order by ordinal_position) cols from information_schema.columns " +

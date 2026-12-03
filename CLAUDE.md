@@ -4,7 +4,7 @@
 
 ## Стек
 - **Frontend**: Next.js 16 + TypeScript + Tailwind CSS v4 + shadcn/ui
-- **Backend/DB**: Supabase (Postgres) — проект `xkrxmtjxicdiyawldeyp`
+- **Backend/DB**: Supabase (Postgres) — проект `wrmnnoznxiskbbcvzaow`
 - **Деплой**: Vercel — https://assistant-gamma-one.vercel.app
 - **GitHub**: https://github.com/DexterKexter/Assistant
 - **Шрифты**: Manrope (заголовки) + Inter (body) + JetBrains Mono (моно)
@@ -126,7 +126,7 @@ else → Загрузка (серый)
 - Карточки-показатели (KPI: число + подпись) — только компонент `StatCard` (`src/components/stat-card.tsx`): серый фон без рамки, иконка слева. Новые карточки не верстать вручную. Вид у всех одинаковый: белый квадрат с серой иконкой, без цветных вариантов
 
 ## Supabase Keys
-- URL: https://xkrxmtjxicdiyawldeyp.supabase.co
+- URL: https://wrmnnoznxiskbbcvzaow.supabase.co
 - Anon key: в .env.local
 - Service role key: используется для миграций
 
