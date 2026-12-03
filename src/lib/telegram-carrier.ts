@@ -332,12 +332,18 @@ const EVENTS = ['loading', 'departed', 'in transit', 'arrived', 'in port', 'at b
 const MILESTONES = ['none', 'departed_origin', 'at_port', 'at_transit', 'at_kz_border', 'kz_customs'] as const
 const FIELD = { departed_origin: ['departure_date', 'Departure'], at_port: ['export_date', 'Port'], at_transit: ['via_date', 'Transit'], at_kz_border: ['arrival_date', 'KZ border'], kz_customs: ['customs_date', 'Customs'] } as const
 type DateField = (typeof FIELD)[keyof typeof FIELD][0]
-// The shipment follows its tracking: the milestone's date is filled if it is still empty. Never overwrites a date
-// someone typed, never a future or malformed date, never «delivered» (that closes the shipment — people do it).
-export function trackPatch(r: Pick<TrackRow, 'milestone' | 'date'>, s: Partial<Record<DateField, string | null>>, today: string): { field: DateField; label: string; date: string } | null {
+// Places a shipment can name as its port / transit point, as they are written in shipments (lib/places).
+const STOPS = ['', 'Бандар-Аббас', 'Поти', 'Циндао', 'Амирабад', 'Баку', 'Сарахс', 'Хоргос'] as const
+// The shipment follows its tracking: the milestone's date — and for a port / transit point its name — is filled if still
+// empty. Never overwrites what someone typed, never a future or malformed date, never «delivered» (people close shipments).
+export function trackPatch(r: Pick<TrackRow, 'milestone' | 'date' | 'stop'>, s: Partial<Record<DateField | 'port' | 'via', string | null>>, today: string): { patch: Record<string, string>; label: string } | null {
   const f = r.milestone && r.milestone !== 'none' ? FIELD[r.milestone] : null
-  if (!f || !r.date || !/^\d{4}-\d\d-\d\d$/.test(r.date) || r.date > today || s[f[0]]) return null
-  return { field: f[0], label: f[1], date: r.date }
+  if (!f) return null
+  const date = r.date && /^\d{4}-\d\d-\d\d$/.test(r.date) && r.date <= today && !s[f[0]] ? r.date : null
+  const pf = r.milestone === 'at_port' ? 'port' : r.milestone === 'at_transit' ? 'via' : null
+  const place = pf && r.stop && !s[pf] ? r.stop : null
+  if (!date && !place) return null
+  return { patch: { ...(date ? { [f[0]]: date } : {}), ...(place ? { [pf!]: place } : {}) }, label: [f[1], place, date?.split('-').reverse().join('.')].filter(Boolean).join(' ') }
 }
 const TRACK = z.object({
   rows: z.array(z.object({
@@ -349,11 +355,12 @@ const TRACK = z.object({
     note: z.string().describe('only facts not already in the other fields, at most 8 words, dates as dd.mm: vessel / train number, ETA, next step — e.g. "train 187 to Khorgos, 02.12". No commentary, no original text, no remarks about how you read it. Empty if none'),
     before_kz: z.boolean().describe('true only if the container is now at the last point before entering Kazakhstan or on the final leg into it: Chinese side of the border (Khorgos China, Alashankou) heading to Altynkol / Dostyk; Amirabad, Baku, Turkmenbashi, Alat heading by sea to Aktau / Kuryk; Serakhs / Turkmen border heading to Bolashak / Temir-Baba; Russian side heading into KZ. False if still further away or already in Kazakhstan'),
     milestone: z.enum(MILESTONES).describe('which point of OUR route that latest event is, only if the row says so plainly: departed_origin = left the loading city / origin terminal; at_port = arrived at (or sailed from) the transshipment sea port — Bandar Abbas, Poti, Qingdao; at_transit = at an intermediate point on the way to Kazakhstan — Amirabad, Baku, Serakhs, Khorgos China side; at_kz_border = arrived in Kazakhstan at the border crossing / port — Aktau, Kuryk, Altynkol, Dostyk, Bolashak, Saryagash; kz_customs = in customs clearance in Kazakhstan. none = anything else or unsure'),
+    stop: z.enum(STOPS).describe('for milestone at_port / at_transit only: that place, if it is one of these — Bandar Abbas = Бандар-Аббас, Poti = Поти, Qingdao = Циндао, Amirabad = Амирабад, Baku = Баку, Serakhs = Сарахс, Khorgos = Хоргос. Empty otherwise'),
   })).describe('one row per container; empty if this is not a container tracking / status list'),
 })
 export const trackStatus = (r: { place: string; to: string; event: string; date: string; note: string }) =>
   [[r.place.trim(), r.to.trim()].filter(Boolean).join(' → '), r.event, /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date.split('-').reverse().join('.') : '', r.note.trim()].filter(Boolean).join(' · ')
-export type TrackRow = { container: string; status: string; before_kz?: boolean; milestone?: (typeof MILESTONES)[number]; date?: string }
+export type TrackRow = { container: string; status: string; before_kz?: boolean; milestone?: (typeof MILESTONES)[number]; date?: string; stop?: string }
 
 export const containersIn = (text: string) =>
   [...new Set([...text.toUpperCase().matchAll(new RegExp(CONTAINER, 'g'))].map(c => c[1] + c[2] + c[3]))]
@@ -403,12 +410,12 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
   })
   const seen = new Set<string>()
   return (output as z.infer<typeof TRACK>).rows
-    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r), before_kz: r.before_kz, milestone: r.milestone, date: r.date }))
+    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r), before_kz: r.before_kz, milestone: r.milestone, date: r.date, stop: r.stop }))
     .filter(r => !seen.has(r.container) && seen.add(r.container))
 }
 
 // owner: 'ours' = shipment of this group's carrier (status saved), 'other' = another carrier's shipment, absent = not in the system.
-// filled: container → the shipment date this tracking set («Port 02.12.2026»).
+// filled: container → what this tracking set in the shipment («Port Бандар-Аббас 02.12.2026»).
 export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean, filled = new Map<string, string>()) {
   const ok = rows.filter(r => owner.get(r.container) === 'ours')
   const list = (title: string, items: TrackRow[]) => (items.length ? ['', `${title} (${items.length}):`, ...items.map(r => `${r.container} — ${r.status}`)] : [])
@@ -435,7 +442,7 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
   if (rows.length < (force ? 1 : 2)) return force ? say('⚠️ No container statuses found in this message.') : undefined
   const db = createServiceClient()
   const { data: carrier } = await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
-  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, pre_border_at')
+  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, port, via, pre_border_at')
     .in('container_number', rows.map(r => r.container)).order('created_at', { ascending: false })
   const pick = new Map<string, NonNullable<typeof ships>[number]>()
   // The same number can sit on several shipments: this carrier's own one first, then one still on the way.
@@ -451,9 +458,9 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
     const ours = !!carrier && s.carrier_id === carrier.id
     if (ours) {
       const p = trackPatch(r, s, now.slice(0, 10))
-      const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now, ...(p ? { [p.field]: p.date } : {}) }).eq('id', s.id)
+      const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now, ...p?.patch }).eq('id', s.id)
       if (error) { console.error('tracking save', error); continue }
-      if (p) filled.set(r.container, `${p.label} ${p.date.split('-').reverse().join('.')}`)
+      if (p) filled.set(r.container, p.label)
       if (r.before_kz && !s.pre_border_at && !s.arrival_date) await preBorder(db, s.id, r.status).catch(e => console.error('pre-border', e))
     }
     owner.set(r.container, ours ? 'ours' : 'other')

@@ -44,10 +44,11 @@ assert.match(trackingText(rows, new Map(), false), /^📍 Tracking — 4 contain
 import { readFileSync, existsSync } from 'node:fs'
 if (existsSync(process.env.XLSX_SAMPLE ?? '')) assert.equal(xlsxText(readFileSync(process.env.XLSX_SAMPLE!)), 'Container\tStatus\nCSQU3054383\tIn Amirabad & port\nWHLU0707294\t42')
 
-// Tracking fills the shipment's date for that point of the route — only an empty one, never a future or broken date.
-assert.deepEqual(trackPatch({ milestone: 'at_port', date: '2026-12-01' }, {}, '2026-12-04'), { field: 'export_date', label: 'Port', date: '2026-12-01' })
-assert.equal(trackPatch({ milestone: 'at_port', date: '2026-12-01' }, { export_date: '2026-11-30' }, '2026-12-04'), null) // typed by a person: kept
-assert.equal(trackPatch({ milestone: 'at_kz_border', date: '2026-12-09' }, {}, '2026-12-04'), null) // an ETA, not an arrival
-assert.equal(trackPatch({ milestone: 'at_kz_border', date: '' }, {}, '2026-12-04'), null)
+// Tracking fills the shipment's date (and port / transit name) for that point of the route — only what is empty, never a future or broken date.
+assert.deepEqual(trackPatch({ milestone: 'at_port', date: '2026-12-01', stop: 'Бандар-Аббас' }, {}, '2026-12-04'), { patch: { export_date: '2026-12-01', port: 'Бандар-Аббас' }, label: 'Port Бандар-Аббас 01.12.2026' })
+assert.deepEqual(trackPatch({ milestone: 'at_port', date: '2026-12-01', stop: 'Поти' }, { export_date: '2026-11-30', port: 'Бандар-Аббас' }, '2026-12-04'), null) // typed by a person: kept
+assert.deepEqual(trackPatch({ milestone: 'at_transit', date: '2026-12-09', stop: 'Амирабад' }, {}, '2026-12-04')?.patch, { via: 'Амирабад' }) // an ETA: the place, not the date
+assert.equal(trackPatch({ milestone: 'at_kz_border', date: '2026-12-09' }, {}, '2026-12-04'), null)
+assert.equal(trackPatch({ milestone: 'at_kz_border', date: '', stop: 'Баку' }, {}, '2026-12-04'), null) // no place field for the border
 assert.equal(trackPatch({ milestone: 'none', date: '2026-12-01' }, {}, '2026-12-04'), null)
-assert.equal(trackPatch({ milestone: 'kz_customs', date: '2026-12-03' }, {}, '2026-12-04')?.field, 'customs_date')
+assert.deepEqual(trackPatch({ milestone: 'kz_customs', date: '2026-12-03' }, {}, '2026-12-04')?.patch, { customs_date: '2026-12-03' })
