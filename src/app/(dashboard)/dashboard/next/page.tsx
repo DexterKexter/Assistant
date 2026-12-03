@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ChevronDown, CircleAlert, Hourglass, Truck, Flag, Inbox, Package, Ship, Stamp, RotateCcw, type LucideIcon } from 'lucide-react'
+import { ChevronDown, CircleAlert, Hourglass, Truck, Flag, Inbox, Package, Ship, Stamp, RotateCcw, FilePen, Clock, Handshake, Container, ClipboardList, Receipt, CalendarPlus, Anchor, FileText, Milestone, MapPinned, TriangleAlert, ArrowRightLeft, FileX2, Navigation, Undo2, type LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
@@ -16,7 +16,15 @@ import { cn, fmtDate } from '@/lib/utils'
 type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean | null>; pdf?: boolean; invAmt?: boolean } // null = check not applicable
 
 const COLS = 'id, container_number, container_size, container_type, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, delivery_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, invoice_at, invoice_amount, bl_at, photos, paid_at, returned_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
-// Stage icons in the house style (StatCard): white tile, grey icon. Steps have no icons; our move = dark count pill.
+// Icons in the house style (StatCard): white tile, grey icon. Color only on the count: indigo = our move, amber = waiting, grey = moving.
+const COUNT: Record<Tone, string> = { act: 'bg-indigo-600 text-white', wait: 'bg-amber-100 text-amber-800', ok: 'bg-slate-100 text-slate-600' }
+const STEP_ICON: Record<StepKey, LucideIcon> = {
+  req_new: FilePen, req_sent: Clock, req_accepted: Handshake,
+  loading: Container, no_packing: ClipboardList, no_invoice: Receipt, ready: CalendarPlus,
+  to_port: Truck, in_port: Anchor, no_bl: FileText, on_vessel: Ship, transit: Milestone, pre_border: MapPinned, stale: TriangleAlert,
+  ru_transit: ArrowRightLeft, border_no_docs: FileX2, border: Hourglass, customs: Stamp,
+  released_no_docs: FileX2, need_truck: Truck, truck: Navigation, return: Undo2,
+}
 const STAGE_ICON: Record<string, LucideIcon> = { 'Заявка': Inbox, 'Загрузка': Package, 'В пути': Ship, 'Граница КЗ': Flag, 'Таможня': Stamp, 'После таможни': Truck, 'Возврат': RotateCcw }
 const SHOW = 30
 const one = <T,>(v: T | T[] | null) => (Array.isArray(v) ? v[0] : v)
@@ -139,8 +147,10 @@ export default function NextPage() {
             </div>
             {steps.map(step => {
               const rows = inStage.filter(i => i.step === step.key).sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''))
+              const Icon = STEP_ICON[step.key]
               if (!rows.length) return (
-                <div key={step.key} className="flex items-center gap-3 border-b border-slate-100 px-4 py-2.5 pl-[60px] last:border-0">
+                <div key={step.key} className="flex items-center gap-3 border-b border-slate-100 px-4 py-2 pl-[60px] last:border-0">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-lg ring-1 ring-slate-100 text-slate-300"><Icon className="size-3.5" strokeWidth={1.8} /></span>
                   <span className="min-w-0 flex-1 truncate text-[13px] text-slate-400">{step.title}</span>
                   <span className="mr-7 text-[12px] tabular-nums text-slate-300">0</span>
                 </div>
@@ -148,9 +158,10 @@ export default function NextPage() {
               const isOpen = open[step.key] ?? (step.tone === 'act' && step.key !== 'stale') // the old backlog stays folded
               return (
                 <div key={step.key} className="border-b border-slate-100 last:border-0">
-                  <button type="button" onClick={() => setOpen({ ...open, [step.key]: !isOpen })} className="flex w-full items-center gap-3 px-4 py-2.5 pl-[60px] text-left hover:bg-slate-50">
+                  <button type="button" onClick={() => setOpen({ ...open, [step.key]: !isOpen })} className="flex w-full items-center gap-3 px-4 py-2 pl-[60px] text-left hover:bg-slate-50">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-sm ring-1 ring-slate-200"><Icon className="size-3.5" strokeWidth={1.8} /></span>
                     <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-800">{step.title}</span>
-                    <span className={cn('min-w-7 rounded-full px-2 py-0.5 text-center text-[12px] font-semibold tabular-nums', step.tone === 'act' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600')}>{rows.length}</span>
+                    <span className={cn('min-w-7 rounded-full px-2 py-0.5 text-center text-[12px] font-semibold tabular-nums', COUNT[step.tone])}>{rows.length}</span>
                     <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
                   </button>
                   {isOpen && (
@@ -183,7 +194,7 @@ export default function NextPage() {
                             <span className="shrink-0 text-right text-[11px] tabular-nums text-slate-500" title={i.since ? `с ${fmtDate(i.since)}` : undefined}>{d != null ? `${d} дн.` : ''}</span>
                           </>
                         )
-                        const cls = 'flex w-full items-center gap-3 px-4 py-1.5 pl-[60px] text-left hover:bg-slate-50'
+                        const cls = 'flex w-full items-center gap-3 px-4 py-1.5 pl-[100px] text-left hover:bg-slate-50'
                         return (
                           <li key={i.id}>
                             {i.request ? <Link href="/dashboard/cargo-requests" className={cls}>{body}</Link>
@@ -192,7 +203,7 @@ export default function NextPage() {
                         )
                       })}
                       {!full[step.key] && rows.length > SHOW && (
-                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="px-4 py-1.5 pl-[60px] text-[12px] font-medium text-indigo-600 hover:underline">Показать все {rows.length}</button></li>
+                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="px-4 py-1.5 pl-[100px] text-[12px] font-medium text-indigo-600 hover:underline">Показать все {rows.length}</button></li>
                       )}
                     </ul>
                   )}
