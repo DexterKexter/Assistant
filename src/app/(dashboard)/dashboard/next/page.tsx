@@ -10,12 +10,12 @@ import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { CHECKS, STEPS, reqStepOf, stepOf, type CheckKey, type StepKey, type Tone } from '@/lib/next-step'
+import { CHECKS, MANUAL, STEPS, reqStepOf, stepOf, type CheckKey, type StepKey, type Tone } from '@/lib/next-step'
 import { cn, fmtDate } from '@/lib/utils'
 
-type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean>; pdf?: boolean }
+type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean | null>; pdf?: boolean } // null = check not applicable
 
-const COLS = 'id, container_number, container_size, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
+const COLS = 'id, container_number, container_size, container_type, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, delivery_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, paid_at, returned_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
 const DOT: Record<Tone, string> = { act: 'bg-rose-500', wait: 'bg-amber-400', ok: 'bg-slate-300' }
 const SHOW = 30
 const one = <T,>(v: T | T[] | null) => (Array.isArray(v) ? v[0] : v)
@@ -42,18 +42,22 @@ export default function NextPage() {
       db.from('loading_links').select('shipment_id').not('submitted_at', 'is', null),
       db.from('cargo_requests').select('id, created_at, client_name, origin, destination, container_number, carrier_message_id, carrier_accepted_at, client:clients(is_russia)')
         .eq('is_demo', false).is('shipment_id', null).eq('status', 'draft'),
-    ]).then(([ships, links, reqs]) => {
-      if (ships.error || reqs.error) { setError('Не удалось загрузить. Обновите страницу.'); return }
+      // ponytail: delivered in the last 60 days only — older ones predate the «Возврат» mark
+      db.from('shipments').select(COLS).eq('kind', 'shipment').eq('container_type', 'Возвратный').is('returned_at', null)
+        .gte('delivery_date', new Date(now - 60 * 86400000).toLocaleDateString('sv-SE')),
+    ]).then(([ships, links, reqs, back]) => {
+      if (ships.error || reqs.error || back.error) { setError('Не удалось загрузить. Обновите страницу.'); return }
       const sent = new Set((links.data ?? []).map(l => l.shipment_id))
-      const list: Item[] = (ships.data ?? []).map(s => {
+      const list: Item[] = [...(ships.data ?? []), ...(back.data ?? [])].map(s => {
         const c = one(s.client)
         const ru = !!c?.is_russia
         const has_packing = sent.has(s.id) || (Array.isArray(s.packing_list) && s.packing_list.length > 0)
         // ponytail: «documents» = an Excel (invoice / packing) or the contract PDF attached to the shipment
         const has_docs = (s.excel_files?.length ?? 0) > 0 || !!s.contract_pdf
-        const step = stepOf({ ...s, to_russia: ru, has_packing, has_docs }, now)
-        const checks = { contract: !!s.contract_pdf || !!s.contract_at, weight: !!s.weight_tons, packing: has_packing, requisites: !!s.requisites_at, docs: has_docs }
-        const since = { truck: s.truck_date, need_truck: s.release_date || s.customs_date, released_no_docs: s.release_date || s.customs_date, customs: s.customs_date,
+        const step = s.delivery_date ? 'return' : stepOf({ ...s, to_russia: ru, has_packing, has_docs }, now)
+        const checks = { contract: !!s.contract_pdf || !!s.contract_at, weight: !!s.weight_tons, packing: has_packing, requisites: !!s.requisites_at, docs: has_docs,
+          paid: !!s.paid_at, returned: s.container_type === 'Возвратный' ? !!s.returned_at : null }
+        const since = { return: s.delivery_date, truck: s.truck_date, need_truck: s.release_date || s.customs_date, released_no_docs: s.release_date || s.customs_date, customs: s.customs_date,
           border: s.arrival_date, border_no_docs: s.arrival_date, ru_transit: s.arrival_date, pre_border: s.pre_border_at?.slice(0, 10),
           to_port: s.departure_date, in_port: s.export_date, on_vessel: s.tracking_at?.slice(0, 10), transit: s.via_date, stale: s.departure_date || s.export_date }[step as string] ?? s.created_at.slice(0, 10)
         return {
@@ -76,14 +80,16 @@ export default function NextPage() {
   const toneOf = (k: StepKey) => STEPS.find(s => s.key === k)!.tone
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return byDir.filter(i => (!tone || toneOf(i.step) === tone) && (miss === 'all' || (i.checks && !i.checks[miss])) && (!q || `${i.number} ${i.client} ${i.route}`.toLowerCase().includes(q)))
+    return byDir.filter(i => (!tone || toneOf(i.step) === tone) && (miss === 'all' || i.checks?.[miss] === false) && (!q || `${i.number} ${i.client} ${i.route}`.toLowerCase().includes(q)))
   }, [byDir, tone, search, miss])
-  // Договор / Реквизиты are marked by hand (today's date); the rest follow from the shipment itself.
-  async function mark(i: Item, k: 'contract' | 'requisites') {
+  // Договор / Реквизиты / Оплата / Возврат are marked by hand (today's date); the rest follow from the shipment itself.
+  async function mark(i: Item, k: CheckKey) {
     const on = !i.checks![k]
-    const { error } = await createClient().from('shipments').update({ [k === 'contract' ? 'contract_at' : 'requisites_at']: on ? new Date().toLocaleDateString('sv-SE') : null }).eq('id', i.id)
+    const { error } = await createClient().from('shipments').update({ [MANUAL[k]!]: on ? new Date().toLocaleDateString('sv-SE') : null }).eq('id', i.id)
     if (error) return setError('Не сохранилось: ' + error.message)
-    setItems(list => list!.map(x => (x.id === i.id ? { ...x, checks: { ...x.checks!, [k]: on } } : x)))
+    // A returned container leaves the «Возврат» step at once.
+    setItems(list => list!.filter(x => !(x.id === i.id && k === 'returned' && on && x.step === 'return'))
+      .map(x => (x.id === i.id ? { ...x, checks: { ...x.checks!, [k]: on } } : x)))
   }
   const count = (t: Tone) => byDir.filter(i => toneOf(i.step) === t).length
   const stages = [...new Set(STEPS.map(s => s.stage))]
@@ -107,7 +113,7 @@ export default function NextPage() {
         ]} />
         <FilterTabs label="Не хватает" value={miss} onChange={setMiss} options={[
           { key: 'all', label: 'Всё' },
-          ...CHECKS.map(c => ({ key: c.key, label: c.label, count: byDir.filter(i => i.checks && !i.checks[c.key]).length })),
+          ...CHECKS.map(c => ({ key: c.key, label: c.label, count: byDir.filter(i => i.checks?.[c.key] === false).length })),
         ]} />
         <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент, город" />
       </FilterBar>
@@ -151,10 +157,11 @@ export default function NextPage() {
                               <span className="hidden shrink-0 gap-1 md:flex">
                                 {CHECKS.map(c => {
                                   const ok = i.checks![c.key]
-                                  const manual = (c.key === 'requisites' || (c.key === 'contract' && !i.pdf))
+                                  if (ok === null) return null
+                                  const manual = !!MANUAL[c.key] && !(c.key === 'contract' && i.pdf)
                                   return (
-                                    <span key={c.key} role={manual ? 'button' : undefined} title={manual ? (ok ? 'Снять отметку' : 'Отметить: получено сегодня') : undefined}
-                                      onClick={manual ? e => { e.stopPropagation(); mark(i, c.key as 'contract' | 'requisites') } : undefined}
+                                    <span key={c.key} role={manual ? 'button' : undefined} title={manual ? (ok ? 'Снять отметку' : 'Отметить: сделано сегодня') : undefined}
+                                      onClick={manual ? e => { e.stopPropagation(); mark(i, c.key) } : undefined}
                                       className={cn('rounded-md px-1.5 py-0.5 text-[10px] font-medium', ok ? 'bg-slate-100 text-slate-500' : 'bg-rose-50 text-rose-600 ring-1 ring-rose-200', manual && 'cursor-pointer hover:ring-indigo-300')}>
                                       {ok ? '✓' : '✗'} {c.label}
                                     </span>

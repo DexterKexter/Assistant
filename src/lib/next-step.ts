@@ -21,6 +21,7 @@ export const STEPS = [
   { key: 'released_no_docs', stage: 'После таможни', title: 'Вышел с таможни — нет документов', tone: 'act' },
   { key: 'need_truck', stage: 'После таможни', title: 'Вышел с таможни — нужна машина', tone: 'act' },
   { key: 'truck', stage: 'После таможни', title: 'Машина везёт клиенту', tone: 'ok' },
+  { key: 'return', stage: 'Возврат', title: 'Доставлен — вернуть порожний контейнер', tone: 'act' },
 ] as const satisfies readonly { key: string; stage: string; title: string; tone: Tone }[]
 export type StepKey = (typeof STEPS)[number]['key']
 
@@ -64,5 +65,9 @@ export const CHECKS = [
   { key: 'packing', label: 'Упак. лист' },
   { key: 'requisites', label: 'Реквизиты' },
   { key: 'docs', label: 'Документы' },
+  { key: 'paid', label: 'Оплата' },
+  { key: 'returned', label: 'Возврат' }, // only for «Возвратный» containers
 ] as const
+// Marked by hand on the page: check → its date column (today / null).
+export const MANUAL: Partial<Record<CheckKey, string>> = { contract: 'contract_at', requisites: 'requisites_at', paid: 'paid_at', returned: 'returned_at' }
 export type CheckKey = (typeof CHECKS)[number]['key']
