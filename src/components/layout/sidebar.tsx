@@ -50,9 +50,9 @@ const sections: { label: string | null; items: { href: string; label: string; ic
 ]
 
 // Roles not listed here see everything.
-const ROLE_ALLOWED: Record<string, string[]> = {
+export const ROLE_ALLOWED: Record<string, string[]> = {
   accountant: ['/dashboard/shipments', '/dashboard/clients', '/dashboard/finance', '/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
-  declarant: ['/dashboard/customs', '/dashboard/shipments', '/dashboard/documents'],
+  declarant: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/documents'], // брокеры: задачи, таможня, документы
   client: ['/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
 }
 

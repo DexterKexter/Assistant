@@ -12,6 +12,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { cn } from '@/lib/utils'
 import { APP_VERSION, BUILD_DATE } from '@/lib/version'
+import { ROLE_ALLOWED } from '@/components/layout/sidebar'
 
 const items = [
   { href: '/dashboard', label: 'Обзор', icon: LayoutGrid },
@@ -89,6 +90,8 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
 
   // Same as the sidebar: staff open the WhatsApp CRM; other roles keep the team chat.
   const linkFor = (href: string) => href === '/dashboard/messages' && hasRole('admin', 'manager') ? '/dashboard/crm' : href
+  // Brokers (declarant) see only their sections, as in the sidebar. ponytail: other roles keep the full phone menu.
+  const canSee = (href: string) => profile?.role !== 'declarant' || ROLE_ALLOWED.declarant.includes(href)
   const isActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard'
     if (href === '/dashboard/messages' && pathname.startsWith('/dashboard/crm')) return true
@@ -116,7 +119,7 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
         className="md:hidden fixed left-3 right-3 z-50 rounded-[28px] bg-gradient-to-br from-indigo-50/40 via-white/30 to-violet-50/40 backdrop-blur-[24px] backdrop-saturate-200 border border-white/50 shadow-[0_12px_40px_-4px_rgba(79,70,229,0.18),0_4px_12px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_0_rgba(255,255,255,0.7),inset_0_-1px_0_0_rgba(255,255,255,0.2)]"
       >
         <div className="flex items-center justify-around px-1.5 py-2">
-          {items.map((item) => {
+          {items.filter(i => canSee(i.href)).map((item) => {
             const active = isActive(item.href)
             return (
               <Link
@@ -193,7 +196,7 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
                 <div key={section.label} className="mb-2">
                   <p className="px-3 py-1.5 text-[11px] uppercase tracking-[0.1em] text-slate-400 font-semibold">{section.label}</p>
                   <div className="space-y-0.5">
-                    {section.items.filter(item => item.href !== '/dashboard/cargo-requests' || hasRole('admin', 'manager')).map((item) => {
+                    {section.items.filter(item => canSee(item.href) && (item.href !== '/dashboard/cargo-requests' || hasRole('admin', 'manager'))).map((item) => {
                       const active = isActive(item.href)
                       return (
                         <Link
