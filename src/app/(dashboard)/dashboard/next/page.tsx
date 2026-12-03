@@ -166,16 +166,16 @@ export default function NextPage() {
                     <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
                   </button>
                   {isOpen && (
-                    <ul className="mx-2 mb-2 space-y-1 rounded-xl bg-slate-100 p-1.5">
+                    <ul className="space-y-1.5 px-3 pb-3">
                       {(full[step.key] ? rows : rows.slice(0, SHOW)).map(i => {
                         const d = daysSince(i.since, now)
                         const body = (
                           <>
-                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">{initials(i.client)}</span>
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-[11px] font-semibold text-slate-600 shadow-sm">{initials(i.client)}</span>
                             <span className="min-w-0 flex-1">
                               <span className="flex min-w-0 items-center gap-2">
                                 <span className="truncate text-[13px] font-medium text-slate-900">{i.client}{i.ru && ' 🇷🇺'}</span>
-                                {i.number && <span className="shrink-0 rounded bg-slate-100 px-1.5 py-px font-mono text-[11px] text-slate-600">{i.number}</span>}
+                                {i.number && <span className="shrink-0 rounded bg-white px-1.5 py-px font-mono text-[11px] text-slate-600">{i.number}</span>}
                               </span>
                               <span className="mt-0.5 block truncate text-[12px] text-slate-500">{i.route}{i.note && ` · ${i.note}`}</span>
                             </span>
@@ -187,11 +187,11 @@ export default function NextPage() {
                               return (
                                 <span className="hidden shrink-0 items-center gap-3 lg:flex">
                                   <span className="flex gap-0.5">
-                                    {all.map(c => <span key={c.key} title={`${c.label}: ${i.checks![c.key] ? 'есть' : 'нет'}`} className={cn('h-3.5 w-1.5 rounded-full', i.checks![c.key] ? 'bg-indigo-500' : 'bg-slate-200')} />)}
+                                    {all.map(c => <span key={c.key} title={`${c.label}: ${i.checks![c.key] ? 'есть' : 'нет'}`} className={cn('h-3.5 w-1.5 rounded-full', i.checks![c.key] ? 'bg-indigo-500' : 'bg-slate-300')} />)}
                                   </span>
                                   <span role={manual ? 'button' : undefined} title={manual ? 'Отметить: сделано сегодня' : undefined}
                                     onClick={manual ? e => { e.stopPropagation(); mark(i, next!.key) } : undefined}
-                                    className={cn('w-[128px] truncate rounded-md px-2 py-0.5 text-[11px] font-medium', next ? 'bg-slate-100 text-slate-700' : 'text-emerald-600', manual && 'cursor-pointer hover:bg-indigo-50 hover:text-indigo-700')}>
+                                    className={cn('w-[128px] truncate rounded-md px-2 py-0.5 text-[11px] font-medium', next ? 'bg-white text-slate-700' : 'text-emerald-600', manual && 'cursor-pointer hover:bg-indigo-50 hover:text-indigo-700')}>
                                     {next ? `Нужно: ${next.label}` : 'Всё есть'}
                                   </span>
                                 </span>
@@ -201,7 +201,7 @@ export default function NextPage() {
                             <ChevronRight className="size-4 shrink-0 text-slate-300 transition-colors group-hover:text-slate-500" />
                           </>
                         )
-                        const cls = 'group flex w-full items-center gap-3 rounded-lg bg-white px-3 py-2 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_2px_8px_rgba(15,23,42,0.08)]'
+                        const cls = 'group flex w-full items-center gap-3 rounded-xl bg-slate-100 px-3 py-2.5 text-left transition-colors hover:bg-slate-200/70'
                         return (
                           <li key={i.id}>
                             {i.request ? <Link href="/dashboard/cargo-requests" className={cls}>{body}</Link>
@@ -210,7 +210,7 @@ export default function NextPage() {
                         )
                       })}
                       {!full[step.key] && rows.length > SHOW && (
-                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="rounded-lg px-3 py-2 text-[12px] font-medium text-indigo-600 hover:bg-slate-200/70">Показать все {rows.length}</button></li>
+                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="rounded-lg px-3 py-2 text-[12px] font-medium text-indigo-600 hover:bg-slate-100">Показать все {rows.length}</button></li>
                       )}
                     </ul>
                   )}
