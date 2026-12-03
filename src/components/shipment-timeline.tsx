@@ -28,7 +28,7 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
     // Only shipments made from a cargo request have this step; its date is not editable.
     ...(requestDate ? [{ title: 'Заявка', icon: ClipboardList, date: requestDate }] : []),
     { title: 'Загрузка', place: s.origin, icon: Package, date: loaded, field: 'loading_date' },
-    { title: 'В пути', icon: Truck, date: s.departure_date, field: 'departure_date' },
+    { title: 'Экспорт', icon: Truck, date: s.departure_date, field: 'departure_date' },
     { title: 'Порт', place: s.port, placeField: 'port', icon: Anchor, date: s.export_date, field: 'export_date' },
     { title: 'Транзит', place: s.via, placeField: 'via', icon: MapPin, date: s.via_date ?? null, field: 'via_date' },
     { title: 'Граница', place: s.destination_station, icon: Flag, date: s.arrival_date, field: 'arrival_date' },
