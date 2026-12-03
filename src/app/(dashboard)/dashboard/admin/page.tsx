@@ -7,17 +7,18 @@ import { useRouter } from 'next/navigation'
 import type { Profile, UserRole } from '@/types/database'
 
 type AdminUser = Profile & { last_sign_in_at: string | null }
-import { Shield, Users, ChevronDown, Check, Search, UserPlus, Calculator, BookOpen } from 'lucide-react'
+import { Shield, Users, ChevronDown, Check, Search, UserPlus, Calculator, BookOpen, Stamp } from 'lucide-react'
 import Link from 'next/link'
 import { StatCard } from '@/components/stat-card'
 import { PageHeader } from '@/components/page-header'
 
-const ALL_ROLES: UserRole[] = ['admin', 'manager', 'accountant', 'client']
+const ALL_ROLES: UserRole[] = ['admin', 'manager', 'accountant', 'declarant', 'client']
 
 const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'Администратор',
   manager: 'Менеджер',
   accountant: 'Бухгалтер',
+  declarant: 'Декларант',
   client: 'Клиент',
 }
 
@@ -25,6 +26,7 @@ const ROLE_COLORS: Record<UserRole, string> = {
   admin: 'bg-red-50 text-red-600 border-red-100',
   manager: 'bg-indigo-50 text-indigo-600 border-indigo-100',
   accountant: 'bg-amber-50 text-amber-600 border-amber-100',
+  declarant: 'bg-sky-50 text-sky-600 border-sky-100',
   client: 'bg-slate-50 text-slate-600 border-slate-100',
 }
 
@@ -32,6 +34,7 @@ const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
   admin: 'Полный доступ ко всем разделам и управлению пользователями',
   manager: 'Доступ ко всем перевозкам, клиентам, финансам и документам',
   accountant: 'Доступ к финансам, клиентам и документам',
+  declarant: 'Таможня: загрузочные листы клиентов, декларации; уведомления в Telegram',
   client: 'Только свои перевозки и документы',
 }
 
@@ -106,7 +109,7 @@ export default function AdminPage() {
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         {ALL_ROLES.map((role) => (
           <StatCard key={role} label={ROLE_LABELS[role]} value={roleCounts[role] || 0}
-            icon={role === 'admin' ? Shield : role === 'manager' ? Users : role === 'accountant' ? Calculator : UserPlus}
+            icon={role === 'admin' ? Shield : role === 'manager' ? Users : role === 'accountant' ? Calculator : role === 'declarant' ? Stamp : UserPlus}
             />
         ))}
       </div>
@@ -133,15 +136,16 @@ export default function AdminPage() {
               </thead>
               <tbody>
                 {[
-                  { section: 'Обзор (Dashboard)', admin: true, manager: true, accountant: false, client: true },
-                  { section: 'Все перевозки', admin: true, manager: true, accountant: false, client: false },
-                  { section: 'Свои перевозки', admin: true, manager: true, accountant: false, client: true },
-                  { section: 'Клиенты', admin: true, manager: true, accountant: true, client: false },
-                  { section: 'Финансы', admin: true, manager: true, accountant: true, client: false },
-                  { section: 'Документы (все)', admin: true, manager: true, accountant: true, client: false },
-                  { section: 'Документы (свои)', admin: true, manager: true, accountant: true, client: true },
-                  { section: 'Создание/редактирование', admin: true, manager: true, accountant: false, client: false },
-                  { section: 'Админка', admin: true, manager: false, accountant: false, client: false },
+                  { section: 'Обзор (Dashboard)', admin: true, manager: true, accountant: false, declarant: false, client: true },
+                  { section: 'Все перевозки', admin: true, manager: true, accountant: false, declarant: true, client: false },
+                  { section: 'Свои перевозки', admin: true, manager: true, accountant: false, declarant: true, client: true },
+                  { section: 'Клиенты', admin: true, manager: true, accountant: true, declarant: false, client: false },
+                  { section: 'Финансы', admin: true, manager: true, accountant: true, declarant: false, client: false },
+                  { section: 'Таможня, декларации', admin: true, manager: true, accountant: false, declarant: true, client: false },
+                  { section: 'Документы (все)', admin: true, manager: true, accountant: true, declarant: true, client: false },
+                  { section: 'Документы (свои)', admin: true, manager: true, accountant: true, declarant: true, client: true },
+                  { section: 'Создание/редактирование', admin: true, manager: true, accountant: false, declarant: false, client: false },
+                  { section: 'Админка', admin: true, manager: false, accountant: false, declarant: false, client: false },
                 ].map((row) => (
                   <tr key={row.section} className="border-b border-slate-50 last:border-0">
                     <td className="py-2 px-5 text-slate-700">{row.section}</td>

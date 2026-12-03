@@ -302,7 +302,7 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
                   <p className="text-[11px] text-slate-500 truncate">{profile?.email}</p>
                   {profile?.role && (
                     <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-700">
-                      {profile.role === 'admin' ? 'Администратор' : profile.role === 'manager' ? 'Менеджер' : profile.role === 'accountant' ? 'Бухгалтер' : 'Клиент'}
+                      {profile.role === 'admin' ? 'Администратор' : profile.role === 'manager' ? 'Менеджер' : profile.role === 'accountant' ? 'Бухгалтер' : profile.role === 'declarant' ? 'Декларант' : 'Клиент'}
                     </span>
                   )}
                 </div>

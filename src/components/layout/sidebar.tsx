@@ -52,6 +52,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
 // Roles not listed here see everything.
 const ROLE_ALLOWED: Record<string, string[]> = {
   accountant: ['/dashboard/shipments', '/dashboard/clients', '/dashboard/finance', '/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
+  declarant: ['/dashboard/customs', '/dashboard/shipments', '/dashboard/documents'],
   client: ['/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
 }
 
@@ -65,6 +66,7 @@ const ROLE_LABELS: Record<string, string> = {
   admin: 'Администратор',
   manager: 'Менеджер',
   accountant: 'Бухгалтер',
+  declarant: 'Декларант',
   client: 'Клиент',
 }
 

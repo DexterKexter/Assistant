@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'manager' | 'accountant' | 'client'
+export type UserRole = 'admin' | 'manager' | 'accountant' | 'declarant' | 'client'
 export type TransactionType = 'income' | 'expense'
 export type DocumentType = 'invoice' | 'bill_of_lading' | 'customs_declaration' | 'contract' | 'other'
 
@@ -86,6 +86,8 @@ export interface Shipment {
   invoice_at?: string | null
   bl_at?: string | null
   packing_at?: string | null
+  declarant_request_at?: string | null // client's packing list came in → card for the declarants
+  declaration_at?: string | null
   paid_at?: string | null
   returned_at?: string | null
   weighbridge_ticket: string | null

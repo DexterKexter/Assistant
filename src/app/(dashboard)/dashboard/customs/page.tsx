@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Plus, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight } from 'lucide-react'
+import { Plus, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Check } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
@@ -21,6 +21,9 @@ type Job = {
 }
 type Opt = { value: string; label: string }
 
+// A shipment whose packing list came in: the declarant makes the declaration from it.
+type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
+const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
 const COLS = 'id, container_number, cargo_description, client:clients(name), destination_station, destination_city, price, customs_date, release_date, truck_date, delivery_date, is_completed'
 const ICONS: Record<CustomsStage, typeof Stamp> = { customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
 const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
@@ -44,6 +47,17 @@ export default function CustomsJobsPage() {
   const { openShipment, selectedId } = useShipmentModal()
   const { hasRole } = useProfile()
   const canEdit = hasRole('admin', 'manager')
+  const canDeclare = hasRole('admin', 'manager', 'declarant')
+  const [decls, setDecls] = useState<Decl[]>([])
+  useEffect(() => {
+    createClient().from('shipments').select(DECL_COLS).not('declarant_request_at', 'is', null).is('declaration_at', null)
+      .order('declarant_request_at').limit(200).then(({ data }) => setDecls((data as unknown as Decl[]) ?? []))
+  }, [selectedId, version])
+  const declared = async (id: string) => {
+    const { error } = await createClient().from('shipments').update({ declaration_at: new Date().toLocaleDateString('sv-SE') }).eq('id', id)
+    if (error) { setError(`Не сохранилось: ${error.message}`); return }
+    setDecls(d => d.filter(x => x.id !== id))
+  }
 
   useEffect(() => {
     createClient().from('shipments').select(COLS).eq('kind', 'customs').order('customs_date', { ascending: false, nullsFirst: true }).limit(1000)
@@ -92,6 +106,40 @@ export default function CustomsJobsPage() {
       <PageHeader title="Таможня" subtitle="Растаможка в Казахстане и авто до клиента">
         {canEdit && <PageAction icon={Plus} onClick={() => { setError(''); setDraft(emptyDraft) }}>Новый заказ</PageAction>}
       </PageHeader>
+
+      {decls.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white">
+          <div className="flex items-center gap-3 rounded-t-2xl border-b border-slate-100 bg-slate-50 px-4 py-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-sm"><FileText className="size-4" /></span>
+            <h2 className="flex-1 text-[14px] font-semibold text-slate-900 font-heading">Ждут декларацию</h2>
+            <span className="text-[12px] tabular-nums text-slate-500">{decls.length}</span>
+          </div>
+          <ul className="space-y-1.5 p-3">
+            {decls.map(d => {
+              const days = Math.floor((Date.now() - Date.parse(d.declarant_request_at)) / 86400000)
+              return (
+                <li key={d.id} className="flex items-center gap-3 rounded-xl bg-slate-100 px-3 py-2.5">
+                  <button type="button" onClick={() => openShipment(d.id)} className="min-w-0 flex-1 text-left">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate text-[13px] font-medium text-slate-900">{d.client?.name || 'Без клиента'}</span>
+                      <span className="shrink-0 rounded bg-white px-1.5 py-px font-mono text-[11px] text-slate-600">{d.container_number || 'без номера'}</span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-[12px] text-slate-500">
+                      {[d.origin, d.destination_station, d.destination_city].filter(Boolean).join(' → ') || '—'}{d.container_size ? ` · ${d.container_size} ft` : ''} · загрузочный лист {fmtDate(d.declarant_request_at.slice(0, 10))}{d.packing_list?.length ? ` · ${d.packing_list.length} поз.` : ''}
+                    </span>
+                  </button>
+                  <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-500">{days} дн.</span>
+                  {canDeclare && (
+                    <button type="button" onClick={() => declared(d.id)} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[12px] font-medium text-white hover:bg-slate-800">
+                      <Check className="size-3.5" /> Декларация готова
+                    </button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {CUSTOMS_STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}

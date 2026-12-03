@@ -5,7 +5,7 @@ import { useProfile } from '@/lib/useProfile'
 import { useNotifications } from '@/lib/useNotifications'
 import { useTaskModal } from '@/lib/task-modal'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { Bell, CheckCheck, UserPlus, MessageSquare, X, HelpCircle, Eye, Shield, Users, Wallet, FileText, Camera, Calendar, DollarSign, Send } from 'lucide-react'
+import { Bell, CheckCheck, UserPlus, MessageSquare, X, HelpCircle, Eye, Shield, Users, Wallet, FileText, Camera, Calendar, DollarSign, Send, Stamp } from 'lucide-react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 
@@ -157,6 +157,7 @@ export function Header() {
                       { role: 'admin', label: 'Администратор', icon: Shield },
                       { role: 'manager', label: 'Менеджер', icon: Users },
                       { role: 'accountant', label: 'Бухгалтер', icon: Wallet },
+                      { role: 'declarant', label: 'Декларант', icon: Stamp },
                     ].map(r => (
                       <button
                         key={r.role}
