@@ -29,10 +29,12 @@ const sections: { label: string | null; items: { href: string; label: string; ic
     { href: '/dashboard', label: 'Обзор', icon: LayoutGrid },
     { href: '/dashboard/next', label: 'Что дальше', icon: ListChecks },
     { href: '/dashboard/pipeline', label: 'Воронка', icon: Kanban },
+    { href: '/dashboard/tasks', label: 'Задачи', icon: CheckSquare },
+  ] },
+  { label: 'Операции', items: [
     { href: '/dashboard/shipments', label: 'Перевозки', icon: Ship },
     { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
     { href: '/dashboard/auto', label: 'Авто', icon: Truck },
-    { href: '/dashboard/tasks', label: 'Задачи', icon: CheckSquare },
   ] },
   { label: 'Клиенты', items: [
     { href: '/dashboard/clients', label: 'Клиенты', icon: Users },
