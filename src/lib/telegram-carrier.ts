@@ -323,9 +323,22 @@ export async function parseTicket(chatId: number, replyTo: number, file: TgFile,
 }
 
 // Tracking from a carrier group: a status table as a photo, PDF or Excel, or plain text. Read automatically.
-// Strict by chat: a container's status is saved only if its shipment belongs to the carrier this group is linked to.
+// Strict by chat: a container's status is saved only if its shipment belongs to the carrier this group is linked to
+// (container number + carrier + the carrier's Telegram chat must all match). A saved status also fills the shipment's
+// date for that point of the route (trackPatch).
 // One format for every carrier, whatever language or layout they send: «Place [→ Next] · event · dd.mm.yyyy · note», in English.
 const EVENTS = ['loading', 'departed', 'in transit', 'arrived', 'in port', 'at border', 'customs', 'delivered'] as const
+// Tracking milestone → the shipment's date it fills.
+const MILESTONES = ['none', 'departed_origin', 'at_port', 'at_transit', 'at_kz_border', 'kz_customs'] as const
+const FIELD = { departed_origin: ['departure_date', 'Departure'], at_port: ['export_date', 'Port'], at_transit: ['via_date', 'Transit'], at_kz_border: ['arrival_date', 'KZ border'], kz_customs: ['customs_date', 'Customs'] } as const
+type DateField = (typeof FIELD)[keyof typeof FIELD][0]
+// The shipment follows its tracking: the milestone's date is filled if it is still empty. Never overwrites a date
+// someone typed, never a future or malformed date, never «delivered» (that closes the shipment — people do it).
+export function trackPatch(r: Pick<TrackRow, 'milestone' | 'date'>, s: Partial<Record<DateField, string | null>>, today: string): { field: DateField; label: string; date: string } | null {
+  const f = r.milestone && r.milestone !== 'none' ? FIELD[r.milestone] : null
+  if (!f || !r.date || !/^\d{4}-\d\d-\d\d$/.test(r.date) || r.date > today || s[f[0]]) return null
+  return { field: f[0], label: f[1], date: r.date }
+}
 const TRACK = z.object({
   rows: z.array(z.object({
     container: z.string().describe('container number, 4 letters + 7 digits'),
@@ -335,11 +348,12 @@ const TRACK = z.object({
     date: z.string().describe('date of that latest event as YYYY-MM-DD; empty if not stated'),
     note: z.string().describe('only facts not already in the other fields, at most 8 words, dates as dd.mm: vessel / train number, ETA, next step — e.g. "train 187 to Khorgos, 02.12". No commentary, no original text, no remarks about how you read it. Empty if none'),
     before_kz: z.boolean().describe('true only if the container is now at the last point before entering Kazakhstan or on the final leg into it: Chinese side of the border (Khorgos China, Alashankou) heading to Altynkol / Dostyk; Amirabad, Baku, Turkmenbashi, Alat heading by sea to Aktau / Kuryk; Serakhs / Turkmen border heading to Bolashak / Temir-Baba; Russian side heading into KZ. False if still further away or already in Kazakhstan'),
+    milestone: z.enum(MILESTONES).describe('which point of OUR route that latest event is, only if the row says so plainly: departed_origin = left the loading city / origin terminal; at_port = arrived at (or sailed from) the transshipment sea port — Bandar Abbas, Poti, Qingdao; at_transit = at an intermediate point on the way to Kazakhstan — Amirabad, Baku, Serakhs, Khorgos China side; at_kz_border = arrived in Kazakhstan at the border crossing / port — Aktau, Kuryk, Altynkol, Dostyk, Bolashak, Saryagash; kz_customs = in customs clearance in Kazakhstan. none = anything else or unsure'),
   })).describe('one row per container; empty if this is not a container tracking / status list'),
 })
 export const trackStatus = (r: { place: string; to: string; event: string; date: string; note: string }) =>
   [[r.place.trim(), r.to.trim()].filter(Boolean).join(' → '), r.event, /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date.split('-').reverse().join('.') : '', r.note.trim()].filter(Boolean).join(' · ')
-export type TrackRow = { container: string; status: string; before_kz?: boolean }
+export type TrackRow = { container: string; status: string; before_kz?: boolean; milestone?: (typeof MILESTONES)[number]; date?: string }
 
 export const containersIn = (text: string) =>
   [...new Set([...text.toUpperCase().matchAll(new RegExp(CONTAINER, 'g'))].map(c => c[1] + c[2] + c[3]))]
@@ -389,17 +403,18 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
   })
   const seen = new Set<string>()
   return (output as z.infer<typeof TRACK>).rows
-    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r), before_kz: r.before_kz }))
+    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r), before_kz: r.before_kz, milestone: r.milestone, date: r.date }))
     .filter(r => !seen.has(r.container) && seen.add(r.container))
 }
 
 // owner: 'ours' = shipment of this group's carrier (status saved), 'other' = another carrier's shipment, absent = not in the system.
-export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean) {
+// filled: container → the shipment date this tracking set («Port 02.12.2026»).
+export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean, filled = new Map<string, string>()) {
   const ok = rows.filter(r => owner.get(r.container) === 'ours')
   const list = (title: string, items: TrackRow[]) => (items.length ? ['', `${title} (${items.length}):`, ...items.map(r => `${r.container} — ${r.status}`)] : [])
   return [
     saved ? `✅ Tracking updated — ${ok.length} of ${rows.length} containers` : `📍 Tracking — ${rows.length} containers (not saved: this group is not linked to a carrier)`,
-    '', ...(saved ? ok : rows).map(r => `${r.container} — ${r.status}`),
+    '', ...(saved ? ok : rows).map(r => `${r.container} — ${r.status}${filled.has(r.container) ? `\n   ↳ shipment updated: ${filled.get(r.container)}` : ''}`),
     ...(saved ? [
       ...list('⛔ Another carrier’s shipment — not updated', rows.filter(r => owner.get(r.container) === 'other')),
       ...list('⚠️ Check the number — not updated', rows.filter(r => !owner.has(r.container) && !containerValid(r.container))),
@@ -420,7 +435,7 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
   if (rows.length < (force ? 1 : 2)) return force ? say('⚠️ No container statuses found in this message.') : undefined
   const db = createServiceClient()
   const { data: carrier } = await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
-  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed, arrival_date, pre_border_at')
+  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, pre_border_at')
     .in('container_number', rows.map(r => r.container)).order('created_at', { ascending: false })
   const pick = new Map<string, NonNullable<typeof ships>[number]>()
   // The same number can sit on several shipments: this carrier's own one first, then one still on the way.
@@ -428,19 +443,22 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
     if (!pick.has(s.container_number) && (!ours || s.carrier_id === carrier?.id) && (!open || (!s.delivery_date && !s.is_completed))) pick.set(s.container_number, s)
   }
   const owner = new Map<string, 'ours' | 'other'>()
+  const filled = new Map<string, string>()
   const now = new Date().toISOString()
   for (const r of rows) {
     const s = pick.get(r.container)
     if (!s) continue
     const ours = !!carrier && s.carrier_id === carrier.id
     if (ours) {
-      const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now }).eq('id', s.id)
+      const p = trackPatch(r, s, now.slice(0, 10))
+      const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now, ...(p ? { [p.field]: p.date } : {}) }).eq('id', s.id)
       if (error) { console.error('tracking save', error); continue }
+      if (p) filled.set(r.container, `${p.label} ${p.date.split('-').reverse().join('.')}`)
       if (r.before_kz && !s.pre_border_at && !s.arrival_date) await preBorder(db, s.id, r.status).catch(e => console.error('pre-border', e))
     }
     owner.set(r.container, ours ? 'ours' : 'other')
   }
-  return say(trackingText(rows, owner, !!carrier))
+  return say(trackingText(rows, owner, !!carrier, filled))
 }
 
 // The container is one point away from Kazakhstan: every admin / manager with Telegram gets a message,

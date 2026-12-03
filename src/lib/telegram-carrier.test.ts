@@ -1,6 +1,6 @@
 // Run: OPENROUTER_API_KEY=x npx tsx src/lib/telegram-carrier.test.ts
 import assert from 'node:assert/strict'
-import { cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText, trackStatus, xlsxText } from './telegram-carrier'
+import { trackPatch, cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText, trackStatus, xlsxText } from './telegram-carrier'
 
 assert.deepEqual(parseProvided('request 0022 container provided'), { number: 22, container: null, said: true })
 assert.deepEqual(parseProvided('Request #0022 container provided msku 123456 5'), { number: 22, container: 'MSKU1234565', said: true })
@@ -43,3 +43,11 @@ assert.match(trackingText(rows, new Map(), false), /^📍 Tracking — 4 contain
 // .xlsx built by scripts: shared strings + inline strings + numbers
 import { readFileSync, existsSync } from 'node:fs'
 if (existsSync(process.env.XLSX_SAMPLE ?? '')) assert.equal(xlsxText(readFileSync(process.env.XLSX_SAMPLE!)), 'Container\tStatus\nCSQU3054383\tIn Amirabad & port\nWHLU0707294\t42')
+
+// Tracking fills the shipment's date for that point of the route — only an empty one, never a future or broken date.
+assert.deepEqual(trackPatch({ milestone: 'at_port', date: '2026-12-01' }, {}, '2026-12-04'), { field: 'export_date', label: 'Port', date: '2026-12-01' })
+assert.equal(trackPatch({ milestone: 'at_port', date: '2026-12-01' }, { export_date: '2026-11-30' }, '2026-12-04'), null) // typed by a person: kept
+assert.equal(trackPatch({ milestone: 'at_kz_border', date: '2026-12-09' }, {}, '2026-12-04'), null) // an ETA, not an arrival
+assert.equal(trackPatch({ milestone: 'at_kz_border', date: '' }, {}, '2026-12-04'), null)
+assert.equal(trackPatch({ milestone: 'none', date: '2026-12-01' }, {}, '2026-12-04'), null)
+assert.equal(trackPatch({ milestone: 'kz_customs', date: '2026-12-03' }, {}, '2026-12-04')?.field, 'customs_date')
