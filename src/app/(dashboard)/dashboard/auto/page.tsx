@@ -146,33 +146,33 @@ export default function AutoPage() {
         <div data-overlay className="fixed inset-0 z-[100] flex items-end justify-center md:items-center md:p-4" onClick={() => !saving && setDraft(null)}>
           <div className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-in fade-in duration-150" />
           <form onSubmit={submit} onClick={e => e.stopPropagation()}
-            className="relative mx-3 mb-3 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[28px] border border-white/60 bg-gradient-to-br from-indigo-50/70 via-white/60 to-violet-50/70 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_12px_40px_-4px_rgba(79,70,229,0.25),0_4px_12px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_0_rgba(255,255,255,0.8)] backdrop-blur-[24px] backdrop-saturate-200 animate-in slide-in-from-bottom duration-200 md:mx-0 md:mb-0 md:max-w-[560px]">
-            <div className="flex items-center gap-3 border-b border-white/60 px-5 py-3">
+            className="relative mx-3 mb-3 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[24px] bg-white pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_12px_40px_-4px_rgba(15,23,42,0.25)] animate-in slide-in-from-bottom duration-200 md:mx-0 md:mb-0 md:max-w-[560px] md:pb-3">
+            <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-heading text-[15px] font-bold text-slate-900">Авто · {draft.row.container_number || 'Без номера'}</p>
                 <p className="flex min-w-0 items-center gap-1 truncate text-[12px] text-slate-500">
                   {draft.row.client?.name || 'Без клиента'} · {draft.row.destination_station || '—'}<ArrowRight className="size-3 shrink-0" aria-hidden="true" />{draft.row.destination_city || '—'}
                 </p>
               </div>
-              <button type="button" onClick={() => { openShipment(draft.row.id); setDraft(null) }} title="Открыть перевозку" aria-label="Открыть перевозку" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/50 active:bg-white/80"><ExternalLink className="size-4 text-slate-500" /></button>
-              <button type="button" onClick={() => setDraft(null)} aria-label="Закрыть" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/50 active:bg-white/80"><X className="size-4 text-slate-500" /></button>
+              <button type="button" onClick={() => { openShipment(draft.row.id); setDraft(null) }} title="Открыть перевозку" aria-label="Открыть перевозку" className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-slate-100"><ExternalLink className="size-4 text-slate-500" /></button>
+              <button type="button" onClick={() => setDraft(null)} aria-label="Закрыть" className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-slate-100"><X className="size-4 text-slate-500" /></button>
             </div>
             <fieldset disabled={!canEdit} className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-              <div className="grid grid-cols-1 gap-3 rounded-2xl bg-white/60 p-4 ring-1 ring-white/80 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label><span className={label}>Номер машины</span><input className={cn(inp, 'w-full uppercase placeholder:normal-case')} placeholder="123ABC02" value={draft.truck_number} onChange={e => set({ truck_number: e.target.value })} /></label>
                 <label><span className={label}>Водитель, телефон</span><input className={cn(inp, 'w-full')} placeholder="Имя, +7…" value={draft.truck_driver} onChange={e => set({ truck_driver: e.target.value })} /></label>
                 <div><span className={label}>Авто-перевозчик</span><SearchableSelect placeholder="Выберите..." options={Object.entries(carriers).map(([value, label]) => ({ value, label }))} value={draft.truck_carrier_id} onChange={v => set({ truck_carrier_id: v })} /></div>
                 <label><span className={label}>Стоимость авто, $</span><input inputMode="decimal" className={cn(inp, 'w-full')} placeholder="—" value={draft.truck_cost} onChange={e => set({ truck_cost: e.target.value })} /></label>
               </div>
-              <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white/60 p-4 ring-1 ring-white/80">
+              <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                 <label><span className={label}>Авто отправлено</span><input type="date" className={cn(inp, 'w-full')} value={draft.truck_date} onChange={e => set({ truck_date: e.target.value })} /></label>
                 <label><span className={label}>Доставлен клиенту</span><input type="date" className={cn(inp, 'w-full')} value={draft.delivery_date} onChange={e => set({ delivery_date: e.target.value })} /></label>
               </div>
             </fieldset>
             {canEdit && (
-              <div className="flex items-center gap-2 border-t border-white/60 bg-white/20 px-5 pt-3">
-                <button type="button" onClick={() => setDraft(null)} className="h-10 flex-1 rounded-xl border border-white/80 bg-white/60 text-[13px] font-medium text-slate-600 active:bg-white/90">Отмена</button>
-                <button type="submit" disabled={saving} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 text-[13px] font-semibold text-white shadow-md shadow-indigo-500/25 active:bg-indigo-700 disabled:opacity-50">
+              <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 pt-3">
+                <button type="button" onClick={() => setDraft(null)} className="h-9 rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50 max-md:flex-1">Отмена</button>
+                <button type="submit" disabled={saving} className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-50 max-md:flex-1">
                   <Save className="size-3.5" /> {saving ? 'Сохраняем…' : 'Сохранить'}
                 </button>
               </div>
