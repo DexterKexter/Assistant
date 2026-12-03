@@ -68,7 +68,6 @@ export default async function DashboardPage() {
     },
     topCarriers: stats.topCarriers.map(c => ({ name: c.name, count: c.cnt })),
     topRoutes: stats.topRoutes.map(r => ({ route: r.route, count: r.cnt })),
-    originAgg: stats.originAgg,
     recentActive: (active as unknown as Shipment[]) || [],
   }
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { bridge, km, seaPath } from '@/lib/sea-route'
+import { bridge, impliedStops, km, seaPath } from '@/lib/sea-route'
 
 const fmt = (d: string | null | undefined) => {
   if (!d) return ''
@@ -101,7 +101,7 @@ const kmText = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} км`
 
 // Road geometry from the public OSRM demo router (no key).
 // ponytail: demo server, ~1 req/s fair use; self-host OSRM or a paid router if map traffic grows.
-async function roadRoute(a: [number, number], b: [number, number]): Promise<{ path: [number, number][]; km: number } | null> {
+export async function roadRoute(a: [number, number], b: [number, number]): Promise<{ path: [number, number][]; km: number } | null> {
   try {
     const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=simplified&geometries=geojson`)
     const d = await r.json()
@@ -110,7 +110,7 @@ async function roadRoute(a: [number, number], b: [number, number]): Promise<{ pa
   } catch { return null }
 }
 
-function getCoord(name: string | null): [number, number] | null {
+export function getCoord(name: string | null): [number, number] | null {
   if (!name) return null
   const trimmed = name.trim()
   if (COORDS[trimmed]) return COORDS[trimmed]
@@ -176,6 +176,11 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
     for (const [name, title] of [[port, 'Порт перевалки'], [via, 'Промежуточный пункт']] as const) {
       const c = getCoord(name ?? null)
       if (c) points.push({ coord: c, label: name!, color: '#818cf8', tooltip: `<b>${title}</b><br/>${name}`, hasDate: true })
+    }
+    // Neither typed in: the usual port for this border, marked as a guess — otherwise a ship «drives» across a continent.
+    if (!port && !via) for (const name of impliedStops(origin, border)) {
+      const c = getCoord(name)
+      if (c) points.push({ coord: c, label: `${name}?`, color: '#cbd5e1', tooltip: `<b>Порт перевалки — предположительно</b><br/>${name}<br/><span style="color:#fca5a5">Порт не указан в перевозке</span>`, hasDate: true })
     }
 
     // Граница: с отправки до границы

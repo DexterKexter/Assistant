@@ -7,12 +7,11 @@ import Link from 'next/link'
 import { useProfile } from '@/lib/useProfile'
 import { Ship, ArrowRight, MapPin, Truck, Clock, CheckCircle2, Sparkles } from 'lucide-react'
 import { type Shipment } from '@/types/database'
-import type { OriginAgg } from '@/components/dashboard-map'
 import { StatCard } from '@/components/stat-card'
 
-const DashboardMap = dynamic(() => import('@/components/dashboard-map').then(m => ({ default: m.DashboardMap })), {
+const FleetMap = dynamic(() => import('@/components/fleet-map').then(m => ({ default: m.FleetMap })), {
   ssr: false,
-  loading: () => <div className="h-[280px] md:h-[360px] bg-slate-50 animate-pulse" />,
+  loading: () => <div className="h-[350px] md:h-[470px] rounded-2xl bg-slate-50 animate-pulse" />,
 })
 
 export interface DashboardData {
@@ -20,12 +19,11 @@ export interface DashboardData {
   prev: { loaded: number; delivered: number }
   topCarriers: { name: string; count: number }[]
   topRoutes: { route: string; count: number }[]
-  originAgg: OriginAgg[]
   recentActive: Shipment[]
 }
 
 export function DashboardView({ data }: { data: DashboardData }) {
-  const { cur, prev, topCarriers, topRoutes, originAgg, recentActive } = data
+  const { cur, prev, topCarriers, topRoutes, recentActive } = data
   const router = useRouter()
   const { hasRole } = useProfile()
   const { openShipment } = useShipmentModal()
@@ -45,9 +43,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <div className="-mx-3 -mt-3 md:-mx-5 md:-mt-4 mb-1 hidden md:block">
-        {originAgg.length > 0 && <DashboardMap aggregates={originAgg} />}
-      </div>
+      <FleetMap />
 
       {hasRole('admin', 'manager') && (
         <Link href="/dashboard/agent"

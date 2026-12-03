@@ -92,3 +92,18 @@ export const BAKU = { name: 'Баку', coord: [40.4093, 49.8671] as LatLng }
 export function bridge(from: string, to: string): typeof BAKU | null {
   return (BLACK_SEA.test(from) && CASPIAN.test(to)) || (CASPIAN.test(from) && BLACK_SEA.test(to)) ? BAKU : null
 }
+
+// Port not typed in: the usual way to that border, so the map does not send a ship by road across a continent.
+// A guess, shown as one — a port typed into the shipment always wins.
+// ponytail: three rules for the corridors we run; add a rule when a new corridor appears.
+const CHINA_BORDER = /алтынкол|достык|калжат|нурлы жол|хоргос/i
+const CHINA_MAINLAND = /циндао|чингдао|шаньдун|тяньцзинь|шанхай|шэньчжень|гуаньчжоу|чжуншань|чэнгду|чуньцинь|дэчжоу/i
+const SOUTH_BORDER = /темир-баба|сары-агаш|конысбаев|сарахс/i
+const ATLANTIC = /сша|нью-йорк|англия|великобритания|феликстоу|германия|гамбург/i
+export function impliedStops(origin: string | null, border: string | null): string[] {
+  if (!origin || !border || !PORTS.some(p => p[0].test(origin)) || CHINA_MAINLAND.test(origin)) return [] // inland or China mainland: by land
+  if (CHINA_BORDER.test(border)) return ['Циндао'] // by sea to China, then rail to the border
+  if (/актау/i.test(border)) return ATLANTIC.test(origin) ? ['Поти'] : ['Бандар-Аббас', 'Амирабад'].filter(p => !origin.includes(p)) // Black Sea + Baku ferry, or Iran + Caspian ferry
+  if (SOUTH_BORDER.test(border)) return /бандар-аббас/i.test(origin) ? [] : ['Бандар-Аббас'] // by sea to Iran, then by land
+  return []
+}
