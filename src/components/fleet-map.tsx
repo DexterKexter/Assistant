@@ -6,7 +6,7 @@ import 'leaflet/dist/leaflet.css'
 import { createClient } from '@/lib/supabase/client'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { getCoord, roadRoute } from '@/components/shipment-map'
-import { bridge, seaPath } from '@/lib/sea-route'
+import { bridge, seaPath, splitAtDateline } from '@/lib/sea-route'
 import { FLEET_STATUS, fleetPosition, type FleetShipment, type FleetStatus } from '@/lib/fleet-position'
 import { cn, fmtDate } from '@/lib/utils'
 
@@ -112,7 +112,8 @@ export function FleetMap() {
       const ca = getCoord(a)!, cb = getCoord(b)!, weight = 1.2 + Math.min(Math.sqrt(rows.length) * 0.35, 4), truck = rows.every(r => r.status === 'truck')
       const land = truck ? FLEET_STATUS.truck.color : FLEET_STATUS.transit.color
       // A line and its wide invisible twin to hover and click.
-      const draw = (path: LatLng[], sea: boolean, what: string) => {
+      const draw = (flat: LatLng[], sea: boolean, what: string) => {
+        const path = sea ? splitAtDateline(flat) : flat
         const line = L.polyline(path, { color: sea ? SEA : land, weight, opacity: 0.7, dashArray: sea ? '5, 7' : undefined, interactive: false }).addTo(g)
         const hit = list(L.polyline(path, { weight: 14, opacity: 0 }).addTo(g), `${a} → ${b}`, what, sea ? SEA : land, rows)
           .bindTooltip(`${a} → ${b} · ${what} · ${rows.length}`, { className: 'map-tooltip', sticky: true })

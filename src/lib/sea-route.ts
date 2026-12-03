@@ -20,6 +20,10 @@ const NODES: Record<string, LatLng> = {
   // Australia ↔ Asia through Indonesia
   tasman: [-34.5, 152.5], coral: [-20.0, 155.0], torres: [-10.3, 142.0], arafura: [-9.5, 130.0], lombok: [-8.8, 115.8], java: [-5.5, 110.0],
   bohai: [38.6, 120.0],
+  // US East coast → Panama Canal → North Pacific → Japan. The map ends at the date line: the path leaves at
+  // one edge (datelineE) and comes back at the other (datelineW) — draw it with splitAtDateline.
+  caribbean: [20.0, -74.0], panama: [9.1, -79.7], pacMexico: [13.0, -100.0], pacEast: [22.0, -130.0], pacHawaii: [30.0, -160.0],
+  datelineE: [34.0, -180.0], datelineW: [34.0, 180.0], pacWest: [35.0, 160.0],
   // Caspian (separate basin)
   caspianMid: [41.5, 51.0], caspianSouth: [38.0, 51.5],
 }
@@ -34,6 +38,8 @@ const LANES: [string, string][] = [
   ['tasman', 'coral'], ['coral', 'torres'], ['torres', 'arafura'], ['arafura', 'lombok'], ['lombok', 'java'], ['java', 'singapore'],
   ['bohai', 'yellow'],
   ['caspianSouth', 'caspianMid'],
+  ['usEast', 'caribbean'], ['caribbean', 'panama'], ['panama', 'pacMexico'], ['pacMexico', 'pacEast'], ['pacEast', 'pacHawaii'],
+  ['pacHawaii', 'datelineE'], ['datelineE', 'datelineW'], ['datelineW', 'pacWest'], ['pacWest', 'tokyoBay'],
 ]
 // Port name (as written in shipments / Справочники) → where it is and which lane node it joins.
 const PORTS: [RegExp, LatLng, string][] = [
@@ -83,6 +89,13 @@ export function seaPath(from: string, to: string): { path: LatLng[]; km: number 
   while (nodes[0] !== a[2]) nodes.unshift(prev[nodes[0]])
   const path: LatLng[] = [a[1], ...nodes.map(n => NODES[n]), b[1]]
   return { path, km: Math.round(path.slice(1).reduce((s, p, i) => s + km(path[i], p), 0)) }
+}
+
+// A path that crosses the date line jumps from one edge of the map to the other: cut it there, one line per piece.
+export function splitAtDateline(path: LatLng[]): LatLng[][] {
+  const parts: LatLng[][] = [[]]
+  path.forEach((p, i) => { if (i && Math.abs(p[1] - path[i - 1][1]) > 180) parts.push([]); parts[parts.length - 1].push(p) })
+  return parts
 }
 
 // Black Sea ↔ Caspian are not connected for containers: the Trans-Caspian route is rail Poti/Batumi → Baku, then the ferry.

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { bridge, impliedStops, km, seaPath } from '@/lib/sea-route'
+import { bridge, impliedStops, km, seaPath, splitAtDateline } from '@/lib/sea-route'
 
 const fmt = (d: string | null | undefined) => {
   if (!d) return ''
@@ -269,12 +269,12 @@ export function ShipmentMap({ origin, port, via, border, destination, departureD
         L.circleMarker(via.coord, { radius: 4, color: '#0ea5e9', fillColor: '#fff', fillOpacity: 1, weight: 2 }).addTo(map).bindTooltip('Баку · перегруз на паром')
         const rail = L.polyline([a.coord, via.coord], { color: '#6366f1', weight: 2.5, opacity: 0.8 }).addTo(map).bindTooltip(`Ж/д до Баку · ~${kmText(km(a.coord, via.coord) * 1.3)}`)
         roadRoute(a.coord, via.coord).then(road => { if (road && mapInstance.current === map) rail.setLatLngs(road.path) })
-        L.polyline(ferry.path, { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Паром Баку → ${b.label} · ${kmText(ferry.km)}`)
+        L.polyline(splitAtDateline(ferry.path), { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Паром Баку → ${b.label} · ${kmText(ferry.km)}`)
         continue
       }
       const sea = seaPath(a.label, b.label)
       if (sea) {
-        L.polyline(sea.path, { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Море · ${kmText(sea.km)}`)
+        L.polyline(splitAtDateline(sea.path), { color: '#0ea5e9', weight: 2.5, opacity: 0.8, dashArray: '6, 8' }).addTo(map).bindTooltip(`Море · ${kmText(sea.km)}`)
         continue
       }
       const line = L.polyline([a.coord, b.coord], { color: '#6366f1', weight: 2.5, opacity: 0.35, dashArray: '4, 6' }).addTo(map)
