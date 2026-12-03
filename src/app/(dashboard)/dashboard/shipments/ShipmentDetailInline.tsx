@@ -10,7 +10,7 @@ import { ShipmentTimeline, type PlaceField, type TimelineField } from '@/compone
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin } from 'lucide-react'
+import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin, Stamp, TrendingUp } from 'lucide-react'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { DetailIcon } from '@/components/detail-icon'
 import { useProfile } from '@/lib/useProfile'
@@ -19,7 +19,7 @@ function safeName(name: string) {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_')
 }
 import { SearchableSelect } from '@/components/searchable-select'
-import { StatCard } from '@/components/stat-card'
+import { shipmentMargin } from '@/lib/shipment-margin'
 
 const ShipmentMap = dynamic(() => import('@/components/shipment-map').then(m => ({ default: m.ShipmentMap })), { ssr: false })
 
@@ -210,6 +210,15 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     supabase.from('cargo_requests').select('created_at').eq('shipment_id', id).order('created_at').limit(1).maybeSingle()
       .then(({ data }) => setRequestDate(data ? new Date(data.created_at).toLocaleDateString('sv-SE') : null))
   }, [id, isCreateMode])
+
+  // Customs not typed in: the «Растаможка» grid price for this card and net weight (computed in the database).
+  const [customsEst, setCustomsEst] = useState<number | null>(null)
+  const estKey = shipment ? `${shipment.customs_cost}|${shipment.weight_tons}|${shipment.container_size}|${shipment.container_type}|${shipment.client_id}` : ''
+  useEffect(() => {
+    if (isCreateMode || !estKey) return
+    supabase.rpc('customs_estimates', { ids: [id] })
+      .then(({ data }) => setCustomsEst((data as { amount: number }[] | null)?.[0]?.amount ?? null))
+  }, [id, isCreateMode, estKey])
 
   // Fetch existing shipment (edit mode)
   useEffect(() => {
@@ -735,19 +744,38 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       )}
 
       {/* === FINANCE TAB === */}
-      {tab === 'finance' && !editing && (
-        <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-5">
-          <div className="grid grid-cols-3 gap-3">
-            {shipment.delivery_cost && <StatCard icon={Truck} label="Доставка" value={`$${shipment.delivery_cost.toLocaleString()}`} />}
-            {shipment.price && <StatCard icon={Wallet} label="Цена" value={`$${shipment.price.toLocaleString()}`} />}
-            {shipment.invoice_amount && <StatCard icon={FileText} label="Счёт" value={`$${shipment.invoice_amount.toLocaleString()}`} />}
-            {shipment.customs_cost && <StatCard icon={Building2} label="Таможня" value={`$${shipment.customs_cost.toLocaleString()}`} />}
-            {shipment.truck_cost && <StatCard icon={Truck} label="Авто доставка" value={`$${shipment.truck_cost.toLocaleString()}`} />}
-            {shipment.additional_cost && <StatCard icon={Plus} label="Доп. расходы" value={`$${shipment.additional_cost.toLocaleString()}`} />}
+      {tab === 'finance' && !editing && (() => {
+        // Same tiles as «Документы»: always all of them, empty ones invite to fill; customs falls back to the grid.
+        const customs = shipment.customs_cost ?? customsEst
+        const m = shipmentMargin({ ...shipment, truck_cost: shipment.truck_cost ?? null, customs_cost: customs })
+        const usd = (n: number | null | undefined) => n == null ? null : `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
+        const tiles: { field?: string; label: string; Icon: typeof Ship; value: string | null; hint?: string }[] = [
+          { field: 'delivery_cost', label: 'Перевозка', Icon: Ship, value: usd(shipment.delivery_cost) },
+          { field: 'customs_cost', label: 'Растаможка', Icon: Stamp, value: usd(customs), hint: shipment.customs_cost != null ? undefined : customsEst != null ? 'по сетке' : 'нет строки в сетке' },
+          { field: 'truck_cost', label: 'Авто', Icon: Truck, value: usd(shipment.truck_cost) },
+          { field: 'additional_cost', label: 'Доп. расходы', Icon: Plus, value: usd(shipment.additional_cost) },
+          { field: 'price', label: 'Цена клиенту', Icon: Wallet, value: usd(shipment.price) },
+          { label: 'Остаётся', Icon: TrendingUp, value: usd(m.revenue) },
+        ]
+        return (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {tiles.map(({ field, label, Icon, value, hint }) => field && inlineField === field ? (
+              <div key={label} className="rounded-2xl bg-white p-2.5 ring-1 ring-slate-900/[0.04]"><EditField icon={<Icon className="w-3.5 h-3.5" />} label={label} field={field} type="number" /></div>
+            ) : (
+              <button key={label} type="button" disabled={!canEdit || !field} onClick={() => field && startInlineEdit(field)}
+                className="flex min-w-0 items-center gap-3 rounded-2xl bg-white px-3 py-2.5 text-left ring-1 ring-slate-900/[0.04] transition-colors enabled:hover:bg-slate-50">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Icon className="h-4 w-4" /></div>
+                <div className="min-w-0">
+                  {value
+                    ? <p className="truncate text-[15px] font-bold leading-tight tabular-nums text-slate-900">{value}</p>
+                    : <p className="text-[13px] font-medium leading-tight text-indigo-500">{canEdit && field ? '+ добавить' : '—'}</p>}
+                  <p className="truncate text-[11px] text-slate-500">{label}{hint ? ` · ${hint}` : ''}</p>
+                </div>
+              </button>
+            ))}
           </div>
-          {!shipment.delivery_cost && !shipment.price && !shipment.invoice_amount && <p className="text-[13px] text-slate-400 py-8 text-center">Нет данных</p>}
-        </div>
-      )}
+        )
+      })()}
 
       {tab === 'finance' && editing && (
         <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-5">
