@@ -40,7 +40,7 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
   const now = new Date()
 
   return (
-    <div className="overflow-x-auto rounded-2xl bg-white px-3 py-2.5 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
+    <div className="overflow-x-auto rounded-2xl bg-white px-4 pb-3 pt-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
       <div className="flex min-w-[700px] items-start">
         {steps.map((st, i) => {
           const reached = i === 0 || (i <= last && (!!st.date || i === last))
@@ -70,7 +70,7 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
                 {st.placeField && canEdit && onPlace ? (
                   // Native select over the place line: «+ пункт» when empty, the name when set; «—» clears it.
                   <label className="relative block h-[18px] text-center text-[12.5px] leading-[18px]">
-                    <span className={cn('block truncate', st.place ? 'font-semibold text-slate-900' : 'text-[11px] text-indigo-500 hover:underline')}>{st.place || '+ пункт'}</span>
+                    <span className={cn('block truncate', st.place ? cn('font-semibold', reached ? 'text-slate-900' : 'text-slate-400') : 'text-[11px] text-indigo-500 hover:underline')}>{st.place || '+ пункт'}</span>
                     <select value={st.place ?? ''} onChange={e => onPlace(st.placeField!, e.target.value || null)} aria-label={`${st.title}: пункт`}
                       className="absolute inset-0 cursor-pointer opacity-0">
                       <option value="">—</option>
@@ -78,7 +78,7 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
                     </select>
                   </label>
                 ) : st.place && (
-                  <span className="block h-[18px] truncate text-center text-[12.5px] font-semibold leading-[18px] text-slate-900" title={st.place}>{st.place}</span>
+                  <span className={cn('block h-[18px] truncate text-center text-[12.5px] font-semibold leading-[18px]', reached ? 'text-slate-900' : 'text-slate-400')} title={st.place}>{st.place}</span>
                 )}
                 <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])} tabIndex={-1}
                   className={cn('group block h-4 w-full text-center text-[11.5px] font-medium leading-4 tabular-nums text-slate-700', editable && 'cursor-pointer')}>
