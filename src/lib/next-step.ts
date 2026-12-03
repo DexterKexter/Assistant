@@ -5,8 +5,7 @@ export const STEPS = [
   { key: 'req_new', stage: 'Заявка', title: 'Заявка не отправлена перевозчику', tone: 'act' },
   { key: 'req_sent', stage: 'Заявка', title: 'Ждём ответ перевозчика', tone: 'wait' },
   { key: 'req_accepted', stage: 'Заявка', title: 'Перевозчик принял — ждём контейнер', tone: 'wait' },
-  { key: 'loading', stage: 'Загрузка', title: 'Грузится — ждём фото груза', tone: 'wait' },
-  { key: 'no_weight', stage: 'Загрузка', title: 'Фото есть — ждём вес', tone: 'wait' },
+  { key: 'loading', stage: 'Загрузка', title: 'Контейнер поставлен — ждём конец загрузки и вес', tone: 'wait' },
   { key: 'no_packing', stage: 'Загрузка', title: 'Взвешен — ждём упаковочный лист от клиента', tone: 'act' },
   { key: 'no_invoice', stage: 'Загрузка', title: 'Упаковочный лист получен — ждём инвойс', tone: 'act' },
   { key: 'ready', stage: 'Загрузка', title: 'Инвойс получен — поставить дату отправки', tone: 'act' },
@@ -54,9 +53,8 @@ export function stepOf(s: Ship, now: number): StepKey {
     if (/· (departed|in transit) ·?/.test(s.tracking_status ?? '')) return s.has_bl ? 'on_vessel' : 'no_bl'
     return s.export_date ? 'in_port' : 'to_port'
   }
-  // Loading → cargo photos → weight → packing list → invoice → send, in that order.
-  if (!s.has_photos && !s.weight_tons) return 'loading'
-  if (!s.weight_tons) return 'no_weight'
+  // Container placed → loading ends with the weight → packing list → invoice → send. Cargo photos come during loading (checklist).
+  if (!s.weight_tons) return 'loading'
   if (!s.has_packing) return 'no_packing'
   return s.has_invoice ? 'ready' : 'no_invoice'
 }

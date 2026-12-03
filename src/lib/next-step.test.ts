@@ -7,7 +7,7 @@ const base: Ship = { departure_date: null, export_date: null, via_date: null, ar
 const at = (p: Partial<Ship>) => stepOf({ ...base, ...p }, now)
 
 assert.equal(at({}), 'loading')
-assert.equal(at({ has_photos: true }), 'no_weight')
+assert.equal(at({ has_photos: true }), 'loading')
 assert.equal(at({ weight_tons: 20 }), 'no_packing')
 assert.equal(at({ weight_tons: 20, has_packing: true }), 'no_invoice')
 assert.equal(at({ weight_tons: 20, has_packing: true, has_invoice: true }), 'ready')
