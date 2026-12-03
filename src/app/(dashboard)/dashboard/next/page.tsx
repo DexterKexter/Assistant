@@ -150,7 +150,7 @@ export default function NextPage() {
               const rows = inStage.filter(i => i.step === step.key).sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''))
               const Icon = STEP_ICON[step.key]
               if (!rows.length) return (
-                <div key={step.key} className="flex items-center gap-3 border-b border-slate-100 px-4 py-2 pl-[60px] last:border-0">
+                <div key={step.key} className="flex items-center gap-3 border-b border-slate-100 px-4 py-2 last:border-0">
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-lg ring-1 ring-slate-100 text-slate-300"><Icon className="size-3.5" strokeWidth={1.8} /></span>
                   <span className="min-w-0 flex-1 truncate text-[13px] text-slate-400">{step.title}</span>
                   <span className="mr-7 text-[12px] tabular-nums text-slate-300">0</span>
@@ -159,14 +159,14 @@ export default function NextPage() {
               const isOpen = open[step.key] ?? (step.tone === 'act' && step.key !== 'stale') // the old backlog stays folded
               return (
                 <div key={step.key} className="border-b border-slate-100 last:border-0">
-                  <button type="button" onClick={() => setOpen({ ...open, [step.key]: !isOpen })} className="flex w-full items-center gap-3 px-4 py-2 pl-[60px] text-left hover:bg-slate-50">
+                  <button type="button" onClick={() => setOpen({ ...open, [step.key]: !isOpen })} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-slate-50">
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-sm ring-1 ring-slate-200"><Icon className="size-3.5" strokeWidth={1.8} /></span>
                     <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-800">{step.title}</span>
                     <span className={cn('min-w-7 rounded-full px-2 py-0.5 text-center text-[12px] font-semibold tabular-nums', COUNT[step.tone])}>{rows.length}</span>
                     <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
                   </button>
                   {isOpen && (
-                    <ul className="px-2 pb-2 md:pl-[88px]">
+                    <ul className="px-2 pb-2">
                       {(full[step.key] ? rows : rows.slice(0, SHOW)).map(i => {
                         const d = daysSince(i.since, now)
                         const body = (
