@@ -125,7 +125,7 @@ export default function CustomsJobsPage() {
                       <span className="shrink-0 rounded bg-white px-1.5 py-px font-mono text-[11px] text-slate-600">{d.container_number || 'без номера'}</span>
                     </span>
                     <span className="mt-0.5 block truncate text-[12px] text-slate-500">
-                      {[d.origin, d.destination_station, d.destination_city].filter(Boolean).join(' → ') || '—'}{d.container_size ? ` · ${d.container_size} ft` : ''} · загрузочный лист {fmtDate(d.declarant_request_at.slice(0, 10))}{d.packing_list?.length ? ` · ${d.packing_list.length} поз.` : ''}
+                      {[d.origin, d.destination_station, d.destination_city].filter(Boolean).join(' → ') || '—'}{d.container_size ? ` · ${d.container_size} ft` : ''} · загрузочный лист {fmtDate(new Date(d.declarant_request_at).toLocaleDateString('sv-SE'))}{d.packing_list?.length ? ` · ${d.packing_list.length} поз.` : ''}
                     </span>
                   </button>
                   <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-500">{days} дн.</span>
