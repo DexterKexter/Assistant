@@ -84,6 +84,7 @@ export interface Shipment {
   requisites_at?: string | null
   contract_at?: string | null
   invoice_at?: string | null
+  bl_at?: string | null
   paid_at?: string | null
   returned_at?: string | null
   weighbridge_ticket: string | null

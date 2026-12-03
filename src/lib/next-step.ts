@@ -5,12 +5,14 @@ export const STEPS = [
   { key: 'req_new', stage: 'Заявка', title: 'Заявка не отправлена перевозчику', tone: 'act' },
   { key: 'req_sent', stage: 'Заявка', title: 'Ждём ответ перевозчика', tone: 'wait' },
   { key: 'req_accepted', stage: 'Заявка', title: 'Перевозчик принял — ждём контейнер', tone: 'wait' },
-  { key: 'loading', stage: 'Загрузка', title: 'Грузится — ждём вес', tone: 'wait' },
+  { key: 'loading', stage: 'Загрузка', title: 'Грузится — ждём фото груза', tone: 'wait' },
+  { key: 'no_weight', stage: 'Загрузка', title: 'Фото есть — ждём вес', tone: 'wait' },
   { key: 'no_packing', stage: 'Загрузка', title: 'Взвешен — ждём упаковочный лист от клиента', tone: 'act' },
   { key: 'no_invoice', stage: 'Загрузка', title: 'Упаковочный лист получен — ждём инвойс', tone: 'act' },
   { key: 'ready', stage: 'Загрузка', title: 'Инвойс получен — поставить дату отправки', tone: 'act' },
   { key: 'to_port', stage: 'В пути', title: 'Вышел — едет в порт перевалки', tone: 'ok' },
   { key: 'in_port', stage: 'В пути', title: 'В порту перевалки — ждём погрузку на судно', tone: 'wait' },
+  { key: 'no_bl', stage: 'В пути', title: 'На судне — ждём коносамент', tone: 'act' },
   { key: 'on_vessel', stage: 'В пути', title: 'Погружен на судно / в пути по трекингу', tone: 'ok' },
   { key: 'transit', stage: 'В пути', title: 'На транзитной точке (Амирабад, Сарахс, Хоргос…)', tone: 'ok' },
   { key: 'pre_border', stage: 'В пути', title: 'Подходит к КЗ — машина, реквизиты, оплата', tone: 'act' },
@@ -29,7 +31,7 @@ export type StepKey = (typeof STEPS)[number]['key']
 export type Ship = {
   departure_date: string | null; export_date: string | null; via_date: string | null; arrival_date: string | null; customs_date: string | null
   release_date: string | null; truck_date: string | null; weight_tons: number | null; pre_border_at: string | null
-  tracking_status: string | null; tracking_at: string | null; has_packing: boolean; has_invoice: boolean; has_docs: boolean; to_russia: boolean
+  tracking_status: string | null; tracking_at: string | null; has_photos: boolean; has_packing: boolean; has_invoice: boolean; has_bl: boolean; has_docs: boolean; to_russia: boolean
 }
 
 const DAY = 86400000
@@ -49,11 +51,12 @@ export function stepOf(s: Ship, now: number): StepKey {
     if (quiet && now - Date.parse(left) > STALE_DAYS * DAY) return 'stale'
     if (s.via_date) return 'transit'
     // Tracking in the one format («Place → Next · event · date»): moving after the port = on the vessel.
-    if (/· (departed|in transit) ·?/.test(s.tracking_status ?? '')) return 'on_vessel'
+    if (/· (departed|in transit) ·?/.test(s.tracking_status ?? '')) return s.has_bl ? 'on_vessel' : 'no_bl'
     return s.export_date ? 'in_port' : 'to_port'
   }
-  // Loading → weight → packing list → invoice → send, in that order.
-  if (!s.weight_tons) return 'loading'
+  // Loading → cargo photos → weight → packing list → invoice → send, in that order.
+  if (!s.has_photos && !s.weight_tons) return 'loading'
+  if (!s.weight_tons) return 'no_weight'
   if (!s.has_packing) return 'no_packing'
   return s.has_invoice ? 'ready' : 'no_invoice'
 }
@@ -64,14 +67,16 @@ export const reqStepOf = (r: Req): StepKey => (r.carrier_accepted_at ? 'req_acce
 // What every shipment needs besides moving, checked in parallel with its step — in the order they come.
 export const CHECKS = [
   { key: 'contract', label: 'Договор' },
+  { key: 'photos', label: 'Фото' },
   { key: 'weight', label: 'Вес' },
   { key: 'packing', label: 'Упак. лист' },
   { key: 'invoice', label: 'Инвойс' },
+  { key: 'bl', label: 'Коносамент' }, // or the rail waybill (СМГС)
   { key: 'requisites', label: 'Реквизиты' },
   { key: 'docs', label: 'Документы' },
   { key: 'paid', label: 'Оплата' },
   { key: 'returned', label: 'Возврат' }, // only for «Возвратный» containers
 ] as const
 // Marked by hand on the page: check → its date column (today / null).
-export const MANUAL: Partial<Record<CheckKey, string>> = { contract: 'contract_at', invoice: 'invoice_at', requisites: 'requisites_at', paid: 'paid_at', returned: 'returned_at' }
+export const MANUAL: Partial<Record<CheckKey, string>> = { contract: 'contract_at', invoice: 'invoice_at', bl: 'bl_at', requisites: 'requisites_at', paid: 'paid_at', returned: 'returned_at' }
 export type CheckKey = (typeof CHECKS)[number]['key']

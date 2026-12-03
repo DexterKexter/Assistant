@@ -3,16 +3,18 @@ import assert from 'node:assert/strict'
 import { reqStepOf, stepOf, type Ship } from './next-step'
 
 const now = Date.parse('2026-12-03')
-const base: Ship = { departure_date: null, export_date: null, via_date: null, arrival_date: null, customs_date: null, release_date: null, truck_date: null, weight_tons: null, pre_border_at: null, tracking_status: null, tracking_at: null, has_packing: false, has_invoice: false, has_docs: false, to_russia: false }
+const base: Ship = { departure_date: null, export_date: null, via_date: null, arrival_date: null, customs_date: null, release_date: null, truck_date: null, weight_tons: null, pre_border_at: null, tracking_status: null, tracking_at: null, has_photos: false, has_packing: false, has_invoice: false, has_bl: false, has_docs: false, to_russia: false }
 const at = (p: Partial<Ship>) => stepOf({ ...base, ...p }, now)
 
 assert.equal(at({}), 'loading')
+assert.equal(at({ has_photos: true }), 'no_weight')
 assert.equal(at({ weight_tons: 20 }), 'no_packing')
 assert.equal(at({ weight_tons: 20, has_packing: true }), 'no_invoice')
 assert.equal(at({ weight_tons: 20, has_packing: true, has_invoice: true }), 'ready')
 assert.equal(at({ departure_date: '2026-11-20' }), 'to_port')
 assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25' }), 'in_port')
-assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25', tracking_status: 'Bandar Abbas → Amirabad · departed · 30.11.2026', tracking_at: '2026-11-30T10:00:00Z' }), 'on_vessel')
+assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25', tracking_status: 'Bandar Abbas → Amirabad · departed · 30.11.2026', tracking_at: '2026-11-30T10:00:00Z' }), 'no_bl')
+assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25', has_bl: true, tracking_status: 'Bandar Abbas → Amirabad · departed · 30.11.2026', tracking_at: '2026-11-30T10:00:00Z' }), 'on_vessel')
 assert.equal(at({ departure_date: '2026-11-20', via_date: '2026-12-01' }), 'transit')
 assert.equal(at({ departure_date: '2026-06-01' }), 'stale')
 assert.equal(at({ departure_date: '2026-06-01', tracking_at: '2026-12-01T10:00:00Z' }), 'to_port') // old but tracked

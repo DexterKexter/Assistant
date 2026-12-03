@@ -15,7 +15,7 @@ import { cn, fmtDate } from '@/lib/utils'
 
 type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean | null>; pdf?: boolean; invAmt?: boolean } // null = check not applicable
 
-const COLS = 'id, container_number, container_size, container_type, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, delivery_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, invoice_at, invoice_amount, paid_at, returned_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
+const COLS = 'id, container_number, container_size, container_type, origin, destination_city, destination_station, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, delivery_date, weight_tons, pre_border_at, tracking_status, tracking_at, requisites_at, contract_at, invoice_at, invoice_amount, bl_at, photos, paid_at, returned_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
 const DOT: Record<Tone, string> = { act: 'bg-rose-500', wait: 'bg-amber-400', ok: 'bg-slate-300' }
 const SHOW = 30
 const one = <T,>(v: T | T[] | null) => (Array.isArray(v) ? v[0] : v)
@@ -54,13 +54,14 @@ export default function NextPage() {
         const has_packing = sent.has(s.id) || (Array.isArray(s.packing_list) && s.packing_list.length > 0)
         // ponytail: «documents» = an Excel (invoice / packing) or the contract PDF attached to the shipment
         const has_docs = (s.excel_files?.length ?? 0) > 0 || !!s.contract_pdf
+        const has_photos = (s.photos?.length ?? 0) > 0
         const has_invoice = !!s.invoice_at || (s.invoice_amount ?? 0) > 0
-        const step = s.delivery_date ? 'return' : stepOf({ ...s, to_russia: ru, has_packing, has_invoice, has_docs }, now)
-        const checks = { contract: !!s.contract_pdf || !!s.contract_at, weight: !!s.weight_tons, packing: has_packing, invoice: has_invoice, requisites: !!s.requisites_at, docs: has_docs,
+        const step = s.delivery_date ? 'return' : stepOf({ ...s, to_russia: ru, has_photos, has_packing, has_invoice, has_bl: !!s.bl_at, has_docs }, now)
+        const checks = { contract: !!s.contract_pdf || !!s.contract_at, photos: has_photos, weight: !!s.weight_tons, packing: has_packing, invoice: has_invoice, bl: !!s.bl_at, requisites: !!s.requisites_at, docs: has_docs,
           paid: !!s.paid_at, returned: s.container_type === 'Возвратный' ? !!s.returned_at : null }
         const since = { return: s.delivery_date, truck: s.truck_date, need_truck: s.release_date || s.customs_date, released_no_docs: s.release_date || s.customs_date, customs: s.customs_date,
           border: s.arrival_date, border_no_docs: s.arrival_date, ru_transit: s.arrival_date, pre_border: s.pre_border_at?.slice(0, 10),
-          to_port: s.departure_date, in_port: s.export_date, on_vessel: s.tracking_at?.slice(0, 10), transit: s.via_date, stale: s.departure_date || s.export_date }[step as string] ?? s.created_at.slice(0, 10)
+          to_port: s.departure_date, in_port: s.export_date, on_vessel: s.tracking_at?.slice(0, 10), no_bl: s.tracking_at?.slice(0, 10), transit: s.via_date, stale: s.departure_date || s.export_date }[step as string] ?? s.created_at.slice(0, 10)
         return {
           id: s.id, step, request: false, number: s.container_number, client: c?.name ?? 'Без клиента', ru,
           route: [s.origin, s.destination_station, s.destination_city].filter(Boolean).join(' → ') || '—', since: since ?? null,
