@@ -1,6 +1,6 @@
 // Run: OPENROUTER_API_KEY=x npx tsx src/lib/telegram-carrier.test.ts
 import assert from 'node:assert/strict'
-import { cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText, xlsxText } from './telegram-carrier'
+import { cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText, trackStatus, xlsxText } from './telegram-carrier'
 
 assert.deepEqual(parseProvided('request 0022 container provided'), { number: 22, container: null, said: true })
 assert.deepEqual(parseProvided('Request #0022 container provided msku 123456 5'), { number: 22, container: 'MSKU1234565', said: true })
@@ -35,7 +35,9 @@ import('./shipment-notify').then(({ buildNotification }) => {
 assert.deepEqual(containersIn('csqu 305438 3 in Amirabad\nCSQU3054383 again, WHLU0707294 in Dubai'), ['CSQU3054383', 'WHLU0707294'])
 const rows = [{ container: 'CSQU3054383', status: 'In Amirabad' }, { container: 'WHLU0707294', status: 'In Dubai' }, { container: 'MSKU1234567', status: 'In Dubai' }, { container: 'TCNU7647099', status: 'In Dubai' }]
 assert.equal(trackingText(rows, new Map([['CSQU3054383', 'ours'], ['TCNU7647099', 'other']]), true),
-  '✅ Tracking updated — 1 of 4 containers\n\nIn Amirabad (1):\nCSQU3054383\n\n⛔ Another carrier’s shipment — not updated (1):\nTCNU7647099 — In Dubai\n\n⚠️ Check the number — not updated (1):\nMSKU1234567 — In Dubai\n\n❓ Not in our system — not updated (1):\nWHLU0707294 — In Dubai')
+  '✅ Tracking updated — 1 of 4 containers\n\nCSQU3054383 — In Amirabad\n\n⛔ Another carrier’s shipment — not updated (1):\nTCNU7647099 — In Dubai\n\n⚠️ Check the number — not updated (1):\nMSKU1234567 — In Dubai\n\n❓ Not in our system — not updated (1):\nWHLU0707294 — In Dubai')
+assert.equal(trackStatus({ place: 'Qingdao', to: 'Khorgos', event: 'departed', date: '2026-12-02', note: 'train 187' }), 'Qingdao → Khorgos · departed · 02.12.2026 · train 187')
+assert.equal(trackStatus({ place: 'Amirabad', to: '', event: 'in port', date: '', note: '' }), 'Amirabad · in port')
 assert.match(trackingText(rows, new Map(), false), /^📍 Tracking — 4 containers \(not saved/)
 
 // .xlsx built by scripts: shared strings + inline strings + numbers

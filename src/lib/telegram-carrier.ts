@@ -324,12 +324,20 @@ export async function parseTicket(chatId: number, replyTo: number, file: TgFile,
 
 // Tracking from a carrier group: a status table as a photo, PDF or Excel, or plain text. Read automatically.
 // Strict by chat: a container's status is saved only if its shipment belongs to the carrier this group is linked to.
+// One format for every carrier, whatever language or layout they send: «Place [→ Next] · event · dd.mm.yyyy · note», in English.
+const EVENTS = ['loading', 'departed', 'in transit', 'arrived', 'in port', 'at border', 'customs', 'delivered'] as const
 const TRACK = z.object({
   rows: z.array(z.object({
     container: z.string().describe('container number, 4 letters + 7 digits'),
-    status: z.string().describe('status / current location exactly as written, e.g. "In Amirabad"; same wording for the same status'),
+    place: z.string().describe('where the container is now (or the place it last left, if it is moving): city / port / station only, in English, standard spelling — "Bandar Abbas", "Amirabad", "Qingdao", "Khorgos". Empty if not stated'),
+    to: z.string().describe('where it is heading on the current leg, same style; empty if not stated or not moving'),
+    event: z.enum(EVENTS).describe('the latest thing that happened to this container'),
+    date: z.string().describe('date of that latest event as YYYY-MM-DD; empty if not stated'),
+    note: z.string().describe('only facts not already in the other fields, at most 8 words, dates as dd.mm: vessel / train number, ETA, next step — e.g. "train 187 to Khorgos, 02.12". No commentary, no original text, no remarks about how you read it. Empty if none'),
   })).describe('one row per container; empty if this is not a container tracking / status list'),
 })
+export const trackStatus = (r: { place: string; to: string; event: string; date: string; note: string }) =>
+  [[r.place.trim(), r.to.trim()].filter(Boolean).join(' → '), r.event, /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date.split('-').reverse().join('.') : '', r.note.trim()].filter(Boolean).join(' · ')
 export type TrackRow = { container: string; status: string }
 
 export const containersIn = (text: string) =>
@@ -371,28 +379,26 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
   const sheet = got && isXlsx(file) ? xlsxText(got.bytes) : ''
   const media = got && !sheet ? got : null
   const { output } = await generateText({
-    model: openrouter.chat(MODEL),
+    model: openrouter.chat('anthropic/claude-sonnet-5.5'), // haiku guessed at tables without headers (called a train a vessel)
     output: Output.object({ schema: TRACK }),
     messages: [{ role: 'user', content: [
       ...(media ? [media.mime === 'application/pdf' ? { type: 'file' as const, data: media.bytes, mediaType: media.mime } : { type: 'image' as const, image: media.bytes }] : []),
-      { type: 'text', text: `Is this a tracking / status update for shipping containers (container number → where it is now / what happened)? If yes, list every container with its status. If it is anything else (a cargo photo, a weighbridge ticket, another document, ordinary chat), return no rows. Do not guess.\n${text.slice(0, 2000)}\n${sheet.slice(0, 20000)}` },
+      { type: 'text', text: `Is this a tracking / status update for shipping containers (container number → where it is now / what happened)? If yes, list every container. Read every column of its row, in any language, and translate to English. Today is ${new Date().toISOString().slice(0, 10)}: a date written without a year is the latest such date that is not in the future. Keep the legs apart: a ship's sailing / port-arrival dates are the sea leg, a train is the rail leg — never give one leg's date to the other. A value with no label goes to note as written, without a guessed meaning. If it is anything else (a cargo photo, a weighbridge ticket, another document, ordinary chat), return no rows. Do not guess.\n${text.slice(0, 2000)}\n${sheet.slice(0, 20000)}` },
     ] }],
   })
   const seen = new Set<string>()
   return (output as z.infer<typeof TRACK>).rows
-    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: r.status.trim() || '—' }))
+    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r) }))
     .filter(r => !seen.has(r.container) && seen.add(r.container))
 }
 
 // owner: 'ours' = shipment of this group's carrier (status saved), 'other' = another carrier's shipment, absent = not in the system.
 export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean) {
   const ok = rows.filter(r => owner.get(r.container) === 'ours')
-  const groups = new Map<string, string[]>()
-  for (const r of saved ? ok : rows) groups.set(r.status, [...(groups.get(r.status) ?? []), r.container])
   const list = (title: string, items: TrackRow[]) => (items.length ? ['', `${title} (${items.length}):`, ...items.map(r => `${r.container} — ${r.status}`)] : [])
   return [
     saved ? `✅ Tracking updated — ${ok.length} of ${rows.length} containers` : `📍 Tracking — ${rows.length} containers (not saved: this group is not linked to a carrier)`,
-    ...[...groups].flatMap(([status, items]) => ['', `${status} (${items.length}):`, ...items]),
+    '', ...(saved ? ok : rows).map(r => `${r.container} — ${r.status}`),
     ...(saved ? [
       ...list('⛔ Another carrier’s shipment — not updated', rows.filter(r => owner.get(r.container) === 'other')),
       ...list('⚠️ Check the number — not updated', rows.filter(r => !owner.has(r.container) && !containerValid(r.container))),
