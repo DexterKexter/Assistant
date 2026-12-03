@@ -334,11 +334,12 @@ const TRACK = z.object({
     event: z.enum(EVENTS).describe('the latest thing that happened to this container'),
     date: z.string().describe('date of that latest event as YYYY-MM-DD; empty if not stated'),
     note: z.string().describe('only facts not already in the other fields, at most 8 words, dates as dd.mm: vessel / train number, ETA, next step — e.g. "train 187 to Khorgos, 02.12". No commentary, no original text, no remarks about how you read it. Empty if none'),
+    before_kz: z.boolean().describe('true only if the container is now at the last point before entering Kazakhstan or on the final leg into it: Chinese side of the border (Khorgos China, Alashankou) heading to Altynkol / Dostyk; Amirabad, Baku, Turkmenbashi, Alat heading by sea to Aktau / Kuryk; Serakhs / Turkmen border heading to Bolashak / Temir-Baba; Russian side heading into KZ. False if still further away or already in Kazakhstan'),
   })).describe('one row per container; empty if this is not a container tracking / status list'),
 })
 export const trackStatus = (r: { place: string; to: string; event: string; date: string; note: string }) =>
   [[r.place.trim(), r.to.trim()].filter(Boolean).join(' → '), r.event, /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date.split('-').reverse().join('.') : '', r.note.trim()].filter(Boolean).join(' · ')
-export type TrackRow = { container: string; status: string }
+export type TrackRow = { container: string; status: string; before_kz?: boolean }
 
 export const containersIn = (text: string) =>
   [...new Set([...text.toUpperCase().matchAll(new RegExp(CONTAINER, 'g'))].map(c => c[1] + c[2] + c[3]))]
@@ -388,7 +389,7 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
   })
   const seen = new Set<string>()
   return (output as z.infer<typeof TRACK>).rows
-    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r) }))
+    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r), before_kz: r.before_kz }))
     .filter(r => !seen.has(r.container) && seen.add(r.container))
 }
 
@@ -419,9 +420,9 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
   if (rows.length < (force ? 1 : 2)) return force ? say('⚠️ No container statuses found in this message.') : undefined
   const db = createServiceClient()
   const { data: carrier } = await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
-  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed')
+  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed, arrival_date, pre_border_at')
     .in('container_number', rows.map(r => r.container)).order('created_at', { ascending: false })
-  const pick = new Map<string, { id: string; carrier_id: string | null }>()
+  const pick = new Map<string, NonNullable<typeof ships>[number]>()
   // The same number can sit on several shipments: this carrier's own one first, then one still on the way.
   for (const ours of [true, false]) for (const open of [true, false]) for (const s of ships ?? []) {
     if (!pick.has(s.container_number) && (!ours || s.carrier_id === carrier?.id) && (!open || (!s.delivery_date && !s.is_completed))) pick.set(s.container_number, s)
@@ -435,8 +436,34 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
     if (ours) {
       const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now }).eq('id', s.id)
       if (error) { console.error('tracking save', error); continue }
+      if (r.before_kz && !s.pre_border_at && !s.arrival_date) await preBorder(db, s.id, r.status).catch(e => console.error('pre-border', e))
     }
     owner.set(r.container, ours ? 'ours' : 'other')
   }
   return say(trackingText(rows, owner, !!carrier))
+}
+
+// The container is one point away from Kazakhstan: every admin / manager with Telegram gets a message,
+// the client's manager gets tasks (truck after customs, client's bank details, payment). Once per shipment.
+async function preBorder(db: SupabaseClient, shipmentId: string, status: string) {
+  const { data: s } = await db.from('shipments').update({ pre_border_at: new Date().toISOString() })
+    .eq('id', shipmentId).is('pre_border_at', null)
+    .select('container_number, container_size, destination_station, destination_city, clients(name, manager_id)').maybeSingle()
+  if (!s) return // someone else's tracking got here first
+  const client = s.clients as unknown as { name: string; manager_id: string | null } | null
+  const { data: staff } = await db.from('profiles').select('id, role, telegram_id').in('role', ['admin', 'manager'])
+  const text = [
+    `🚛 Подходит к Казахстану — ${s.container_number}${s.container_size ? ` (${s.container_size}')` : ''}`,
+    `Клиент: ${client?.name ?? '—'}${s.destination_city ? ` · ${s.destination_city}` : ''}${s.destination_station ? ` · через ${s.destination_station}` : ''}`,
+    `Сейчас: ${status}`,
+    '',
+    'Нужно: машина к выходу с таможни · реквизиты клиента · оплата',
+  ].join('\n')
+  for (const p of staff ?? []) if (p.telegram_id) await tg('sendMessage', { chat_id: p.telegram_id, text }).catch(() => {})
+  const owner = client?.manager_id ?? staff?.find(p => p.role === 'admin')?.id
+  if (!owner) return
+  await db.from('tasks').insert(['Подготовить машину к выходу с таможни', 'Запросить реквизиты у клиента', 'Напомнить клиенту об оплате'].map(title => ({
+    title: `${title} — ${s.container_number}`, description: `Подходит к КЗ: ${status}`, priority: 'high',
+    assigned_to: owner, created_by: owner, shipment_id: shipmentId,
+  })))
 }
