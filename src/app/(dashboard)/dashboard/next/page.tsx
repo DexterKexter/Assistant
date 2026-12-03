@@ -1,0 +1,162 @@
+'use client'
+
+export const dynamic = 'force-dynamic'
+
+import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { ChevronDown, CircleAlert, Hourglass, Truck, Flag } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { PageHeader } from '@/components/page-header'
+import { StatCard } from '@/components/stat-card'
+import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
+import { useShipmentModal } from '@/lib/shipment-modal'
+import { STEPS, reqStepOf, stepOf, type StepKey, type Tone } from '@/lib/next-step'
+import { cn, fmtDate } from '@/lib/utils'
+
+type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null }
+
+const COLS = 'id, container_number, container_size, origin, destination_city, destination_station, departure_date, export_date, arrival_date, customs_date, release_date, truck_date, weight_tons, pre_border_at, tracking_status, tracking_at, packing_list, excel_files, contract_pdf, created_at, client:clients(name, is_russia)'
+const DOT: Record<Tone, string> = { act: 'bg-rose-500', wait: 'bg-amber-400', ok: 'bg-slate-300' }
+const SHOW = 30
+const one = <T,>(v: T | T[] | null) => (Array.isArray(v) ? v[0] : v)
+const daysSince = (d: string | null, now: number) => (d ? Math.max(0, Math.floor((now - Date.parse(d)) / 86400000)) : null)
+
+// «Что дальше»: every active container (and every request still without a container) in one step,
+// grouped by where it is, each step saying what to do. Red = our move, amber = waiting on others, grey = moving.
+export default function NextPage() {
+  const [items, setItems] = useState<Item[] | null>(null)
+  const [error, setError] = useState('')
+  const [dir, setDir] = useState<'all' | 'kz' | 'ru'>('all')
+  const [tone, setTone] = useState<Tone | null>(null)
+  const [search, setSearch] = useState('')
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [full, setFull] = useState<Record<string, boolean>>({})
+  const [now] = useState(() => Date.now())
+  const { openShipment, selectedId } = useShipmentModal()
+
+  useEffect(() => {
+    const db = createClient()
+    Promise.all([
+      db.from('shipments').select(COLS).eq('kind', 'shipment').is('delivery_date', null).eq('is_completed', false).limit(2000),
+      db.from('loading_links').select('shipment_id').not('submitted_at', 'is', null),
+      db.from('cargo_requests').select('id, created_at, client_name, origin, destination, container_number, carrier_message_id, carrier_accepted_at, client:clients(is_russia)')
+        .eq('is_demo', false).is('shipment_id', null).eq('status', 'draft'),
+    ]).then(([ships, links, reqs]) => {
+      if (ships.error || reqs.error) { setError('Не удалось загрузить. Обновите страницу.'); return }
+      const sent = new Set((links.data ?? []).map(l => l.shipment_id))
+      const list: Item[] = (ships.data ?? []).map(s => {
+        const c = one(s.client)
+        const ru = !!c?.is_russia
+        const step = stepOf({
+          ...s, to_russia: ru,
+          has_packing: sent.has(s.id) || (Array.isArray(s.packing_list) && s.packing_list.length > 0),
+          // ponytail: «documents» = an Excel (invoice / packing) or the contract PDF attached to the shipment
+          has_docs: (s.excel_files?.length ?? 0) > 0 || !!s.contract_pdf,
+        }, now)
+        const since = { truck: s.truck_date, need_truck: s.release_date || s.customs_date, released_no_docs: s.release_date || s.customs_date, customs: s.customs_date,
+          border: s.arrival_date, border_no_docs: s.arrival_date, ru_transit: s.arrival_date, pre_border: s.pre_border_at?.slice(0, 10),
+          moving: s.departure_date || s.export_date, stale: s.departure_date || s.export_date }[step as string] ?? s.created_at.slice(0, 10)
+        return {
+          id: s.id, step, request: false, number: s.container_number, client: c?.name ?? 'Без клиента', ru,
+          route: [s.origin, s.destination_station, s.destination_city].filter(Boolean).join(' → ') || '—', since: since ?? null,
+          note: s.tracking_status ? `📍 ${s.tracking_status}` : s.container_size ? `${s.container_size} ft` : null,
+        }
+      })
+      for (const r of reqs.data ?? []) list.push({
+        id: r.id, step: reqStepOf(r), request: true, number: r.container_number, client: r.client_name ?? '—', ru: !!one(r.client)?.is_russia,
+        route: [r.origin, r.destination].filter(Boolean).join(' → ') || '—', since: r.created_at.slice(0, 10), note: null,
+      })
+      setError('')
+      setItems(list)
+    })
+  }, [now, selectedId]) // reload after the shipment window closes: dates may have changed
+
+  const byDir = useMemo(() => (items ?? []).filter(i => dir === 'all' || (dir === 'ru') === i.ru), [items, dir])
+  const toneOf = (k: StepKey) => STEPS.find(s => s.key === k)!.tone
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return byDir.filter(i => (!tone || toneOf(i.step) === tone) && (!q || `${i.number} ${i.client} ${i.route}`.toLowerCase().includes(q)))
+  }, [byDir, tone, search])
+  const count = (t: Tone) => byDir.filter(i => toneOf(i.step) === t).length
+  const stages = [...new Set(STEPS.map(s => s.stage))]
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Что дальше" subtitle={items ? `${byDir.length} в работе · ${count('act')} ждут нашего действия` : 'Загрузка…'} />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard icon={CircleAlert} label="Наш ход" value={count('act')} hint="нужно что-то сделать" onClick={() => setTone(tone === 'act' ? null : 'act')} className={cn(tone === 'act' && 'ring-2 ring-indigo-500/40')} />
+        <StatCard icon={Hourglass} label="Ждём других" value={count('wait')} hint="перевозчик, клиент, таможня" onClick={() => setTone(tone === 'wait' ? null : 'wait')} className={cn(tone === 'wait' && 'ring-2 ring-indigo-500/40')} />
+        <StatCard icon={Truck} label="Едут" value={count('ok')} hint="делать ничего не надо" onClick={() => setTone(tone === 'ok' ? null : 'ok')} className={cn(tone === 'ok' && 'ring-2 ring-indigo-500/40')} />
+        <StatCard icon={Flag} label="В Россию" value={(items ?? []).filter(i => i.ru).length} hint="Казахстан — транзит" onClick={() => setDir(dir === 'ru' ? 'all' : 'ru')} />
+      </div>
+
+      <FilterBar>
+        <FilterTabs value={dir} onChange={setDir} options={[
+          { key: 'all', label: 'Все', count: items?.length },
+          { key: 'kz', label: 'Казахстан', count: items?.filter(i => !i.ru).length },
+          { key: 'ru', label: 'Россия', count: items?.filter(i => i.ru).length },
+        ]} />
+        <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент, город" />
+      </FilterBar>
+
+      {error && <p className="text-[13px] text-rose-600">{error}</p>}
+
+      {items && stages.map(stage => {
+        const steps = STEPS.filter(s => s.stage === stage)
+        const inStage = shown.filter(i => steps.some(s => s.key === i.step))
+        if (!inStage.length) return null
+        return (
+          <section key={stage} className="rounded-2xl border border-slate-200 bg-white">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
+              <h2 className="text-[14px] font-semibold text-slate-900 font-heading">{stage}</h2>
+              <span className="text-[12px] tabular-nums text-slate-500">{inStage.length}</span>
+            </div>
+            {steps.map(step => {
+              const rows = inStage.filter(i => i.step === step.key).sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''))
+              if (!rows.length) return null
+              const isOpen = open[step.key] ?? (step.tone === 'act' && step.key !== 'stale') // the old backlog stays folded
+              return (
+                <div key={step.key} className="border-b border-slate-100 last:border-0">
+                  <button type="button" onClick={() => setOpen({ ...open, [step.key]: !isOpen })} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50">
+                    <span className={cn('h-2 w-2 shrink-0 rounded-full', DOT[step.tone])} />
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-800">{step.title}</span>
+                    <span className="text-[13px] font-semibold tabular-nums text-slate-900">{rows.length}</span>
+                    <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
+                  </button>
+                  {isOpen && (
+                    <ul className="pb-2">
+                      {(full[step.key] ? rows : rows.slice(0, SHOW)).map(i => {
+                        const d = daysSince(i.since, now)
+                        const body = (
+                          <>
+                            <span className="w-[104px] shrink-0 font-mono text-[12px] text-slate-700">{i.number ?? '—'}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] text-slate-800">{i.client}{i.ru && ' 🇷🇺'}</span>
+                              <span className="block truncate text-[11px] text-slate-500">{i.route}{i.note && ` · ${i.note}`}</span>
+                            </span>
+                            <span className="shrink-0 text-right text-[11px] tabular-nums text-slate-500" title={i.since ? `с ${fmtDate(i.since)}` : undefined}>{d != null ? `${d} дн.` : ''}</span>
+                          </>
+                        )
+                        const cls = 'flex w-full items-center gap-3 px-4 py-1.5 pl-9 text-left hover:bg-slate-50'
+                        return (
+                          <li key={i.id}>
+                            {i.request ? <Link href="/dashboard/cargo-requests" className={cls}>{body}</Link>
+                              : <button type="button" onClick={() => openShipment(i.id)} className={cls}>{body}</button>}
+                          </li>
+                        )
+                      })}
+                      {!full[step.key] && rows.length > SHOW && (
+                        <li><button type="button" onClick={() => setFull({ ...full, [step.key]: true })} className="px-4 py-1.5 pl-9 text-[12px] font-medium text-indigo-600 hover:underline">Показать все {rows.length}</button></li>
+                      )}
+                    </ul>
+                  )}
+                </div>
+              )
+            })}
+          </section>
+        )
+      })}
+    </div>
+  )
+}

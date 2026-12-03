@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   LayoutGrid, Ship, Users, CheckSquare, MessageSquare,
   Menu as MenuIcon, X, BarChart3, Truck, Wallet, FileText,
-  Shield, Settings, LogOut, User, Save, ClipboardList, Kanban, Tag, Send, Stamp } from 'lucide-react'
+  Shield, Settings, LogOut, User, Save, ClipboardList, Kanban, Tag, Send, Stamp, ListChecks } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { cn } from '@/lib/utils'
@@ -25,6 +25,7 @@ const menuSections = [
   {
     label: 'Разделы',
     items: [
+      { href: '/dashboard/next', label: 'Что дальше', icon: ListChecks },
       { href: '/dashboard/pipeline', label: 'Воронка', icon: Kanban },
       { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
       { href: '/dashboard/auto', label: 'Авто', icon: Truck },

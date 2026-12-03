@@ -1,0 +1,51 @@
+// «Что дальше»: every active container falls into exactly one step — where it is and what we do with it now.
+// tone: act = our move, wait = waiting on someone else, ok = moving, nothing to do.
+export type Tone = 'act' | 'wait' | 'ok'
+export const STEPS = [
+  { key: 'req_new', stage: 'Заявка', title: 'Заявка не отправлена перевозчику', tone: 'act' },
+  { key: 'req_sent', stage: 'Заявка', title: 'Ждём ответ перевозчика', tone: 'wait' },
+  { key: 'req_accepted', stage: 'Заявка', title: 'Перевозчик принял — ждём контейнер', tone: 'wait' },
+  { key: 'loading', stage: 'Загрузка', title: 'Грузится — ждём взвешивание', tone: 'wait' },
+  { key: 'no_packing', stage: 'Загрузка', title: 'Загружен — нет упаковочного листа от клиента', tone: 'act' },
+  { key: 'ready', stage: 'Загрузка', title: 'Загружен, лист есть — поставить дату отправки', tone: 'act' },
+  { key: 'pre_border', stage: 'В пути', title: 'Подходит к КЗ — машина, реквизиты, оплата', tone: 'act' },
+  { key: 'stale', stage: 'В пути', title: 'Давно в пути без новостей — проверить или закрыть', tone: 'act' },
+  { key: 'moving', stage: 'В пути', title: 'Едут', tone: 'ok' },
+  { key: 'ru_transit', stage: 'Граница КЗ', title: 'Россия: транзит по КЗ — ждём доставку в РФ', tone: 'wait' },
+  { key: 'border_no_docs', stage: 'Граница КЗ', title: 'На границе — нет документов', tone: 'act' },
+  { key: 'border', stage: 'Граница КЗ', title: 'На границе — ждём таможню', tone: 'wait' },
+  { key: 'customs', stage: 'Таможня', title: 'На оформлении', tone: 'wait' },
+  { key: 'released_no_docs', stage: 'После таможни', title: 'Вышел с таможни — нет документов', tone: 'act' },
+  { key: 'need_truck', stage: 'После таможни', title: 'Вышел с таможни — нужна машина', tone: 'act' },
+  { key: 'truck', stage: 'После таможни', title: 'Машина везёт клиенту', tone: 'ok' },
+] as const satisfies readonly { key: string; stage: string; title: string; tone: Tone }[]
+export type StepKey = (typeof STEPS)[number]['key']
+
+export type Ship = {
+  departure_date: string | null; export_date: string | null; arrival_date: string | null; customs_date: string | null
+  release_date: string | null; truck_date: string | null; weight_tons: number | null; pre_border_at: string | null
+  tracking_at: string | null; has_packing: boolean; has_docs: boolean; to_russia: boolean
+}
+
+const DAY = 86400000
+// ponytail: fixed thresholds; per-route norms if they get noisy
+export const STALE_DAYS = 90 // left this long ago and no tracking for a month: probably delivered and never closed
+
+// Active (not delivered) shipment → its step. The furthest stage reached wins.
+export function stepOf(s: Ship, now: number): StepKey {
+  if (s.truck_date) return 'truck'
+  if (s.release_date || (s.customs_date && s.to_russia)) return s.has_docs ? 'need_truck' : 'released_no_docs'
+  if (s.customs_date) return 'customs'
+  if (s.arrival_date) return s.to_russia ? 'ru_transit' : s.has_docs ? 'border' : 'border_no_docs'
+  const left = s.departure_date || s.export_date
+  if (left) {
+    if (s.pre_border_at) return 'pre_border'
+    const quiet = !s.tracking_at || now - Date.parse(s.tracking_at) > 30 * DAY
+    return quiet && now - Date.parse(left) > STALE_DAYS * DAY ? 'stale' : 'moving'
+  }
+  if (!s.weight_tons) return 'loading'
+  return s.has_packing ? 'ready' : 'no_packing'
+}
+
+export type Req = { carrier_message_id: number | null; carrier_accepted_at: string | null }
+export const reqStepOf = (r: Req): StepKey => (r.carrier_accepted_at ? 'req_accepted' : r.carrier_message_id ? 'req_sent' : 'req_new')
