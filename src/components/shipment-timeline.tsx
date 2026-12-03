@@ -54,10 +54,11 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
           return (
             <Fragment key={st.title}>
               <div className="relative w-[78px] shrink-0">
-                {/* The whole step (circle, title, «+ дата») opens the date picker, not just the circle. */}
+                {/* Every column is circle · title · place · date, the same lines in the same places; the place line is
+                    kept even when empty so the dates line up. Circle, title and date open the date picker. */}
                 <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])}
                   aria-label={`${st.title}: ${st.date ? fmtDate(st.date) : 'указать дату'}`}
-                  className={cn('group block w-full rounded-xl pb-1 text-center', editable && 'cursor-pointer hover:bg-slate-50')}>
+                  className={cn('group block w-full rounded-xl text-center', editable && 'cursor-pointer')}>
                   <span className={cn('mx-auto flex size-8 items-center justify-center rounded-full transition',
                     reached ? (i === steps.length - 1 ? 'bg-emerald-500 text-white' : i === last ? 'bg-indigo-600 text-white ring-4 ring-indigo-100' : 'bg-slate-800 text-white')
                       : 'bg-slate-100 text-slate-400 ring-2 ring-dashed ring-slate-300',
@@ -65,22 +66,24 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
                     <st.icon className="size-4" />
                   </span>
                   <span className={cn('mt-1 block text-[12px] font-bold leading-tight', reached ? 'text-slate-900' : 'text-slate-400')}>{st.title}</span>
-                  {st.place && !(st.placeField && canEdit && onPlace) && <span className="block truncate text-[10.5px] text-slate-500" title={st.place}>{st.place}</span>}
-                  <span className="mt-0.5 block text-[10.5px] tabular-nums text-slate-500">
-                    {st.date ? fmtDate(st.date) : skipped ? <span className="text-slate-300">пропущен</span> : editable ? <span className="text-indigo-500 group-hover:underline">+ дата</span> : '—'}
-                  </span>
                 </button>
-                {st.placeField && canEdit && onPlace && (
-                  // Native select over a text line: «+ пункт» when empty, the place name when set; «—» clears it.
-                  <label className="relative -mt-1 mb-1 block text-center text-[10.5px]">
-                    <span className={cn('truncate', st.place ? 'text-slate-500' : 'text-indigo-500 hover:underline')}>{st.place || '+ пункт'}</span>
+                {st.placeField && canEdit && onPlace ? (
+                  // Native select over the place line: «+ пункт» when empty, the name when set; «—» clears it.
+                  <label className="relative block h-4 text-center text-[10.5px] leading-4">
+                    <span className={cn('block truncate', st.place ? 'text-slate-500' : 'text-indigo-500 hover:underline')}>{st.place || '+ пункт'}</span>
                     <select value={st.place ?? ''} onChange={e => onPlace(st.placeField!, e.target.value || null)} aria-label={`${st.title}: пункт`}
                       className="absolute inset-0 cursor-pointer opacity-0">
                       <option value="">—</option>
                       {[...new Set([...(st.place ? [st.place] : []), ...PLACES[st.placeField]])].map(p => <option key={p} value={p}>{p}</option>)}
                     </select>
                   </label>
+                ) : (
+                  <span className="block h-4 truncate text-center text-[10.5px] leading-4 text-slate-500" title={st.place ?? undefined}>{st.place}</span>
                 )}
+                <button type="button" disabled={!editable} onClick={() => openPicker(inputs.current[st.title])} tabIndex={-1}
+                  className={cn('group block h-4 w-full text-center text-[10.5px] leading-4 tabular-nums text-slate-500', editable && 'cursor-pointer')}>
+                  {st.date ? fmtDate(st.date) : skipped ? <span className="text-slate-300">пропущен</span> : editable ? <span className="text-indigo-500 group-hover:underline">+ дата</span> : '—'}
+                </button>
                 {st.field && <input ref={el => { inputs.current[st.title] = el }} type="date" tabIndex={-1} aria-hidden="true"
                   className="pointer-events-none absolute bottom-0 left-1/2 h-px w-px -translate-x-1/2 opacity-0" defaultValue={st.date ?? ''}
                   onChange={e => e.target.value && onDate(st.field!, e.target.value)} />}
