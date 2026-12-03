@@ -27,6 +27,7 @@ const menuSections = [
     items: [
       { href: '/dashboard/pipeline', label: 'Воронка', icon: Kanban },
       { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
+      { href: '/dashboard/auto', label: 'Авто', icon: Truck },
       { href: '/dashboard/cargo-requests', label: 'Заявки на груз', icon: ClipboardList },
       { href: '/dashboard/clients', label: 'Клиенты', icon: Users },
       { href: '/dashboard/carriers', label: 'Перевозчики', icon: Truck },

@@ -86,6 +86,11 @@ export interface Shipment {
   days_count: number | null
   additional_cost: number | null
   truck_cost?: number | null // «Авто доставка», USD
+  kind?: 'shipment' | 'customs'
+  truck_date?: string | null // truck sent from the border / customs
+  truck_number?: string | null
+  truck_driver?: string | null // name + phone
+  truck_carrier_id?: string | null // carriers.id, no FK (see the migration)
   is_completed: boolean
   excel_files: string[] | null
   photos: string[] | null

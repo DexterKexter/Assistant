@@ -117,8 +117,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     const field = inlineField
 
     const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg']
-    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date']
-    const fkFields = ['client_id', 'carrier_id', 'recipient_id', 'sender_id']
+    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date', 'truck_date']
+    const fkFields = ['client_id', 'carrier_id', 'recipient_id', 'sender_id', 'truck_carrier_id']
 
     let parsed: unknown = value
     if (numFields.includes(field)) parsed = value === '' ? null : Number(value)
@@ -162,6 +162,13 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const [draft, setDraft] = useState<Record<string, unknown>>(isCreateMode ? { container_size: '40', container_type: 'Выкупной', is_completed: false } : {})
   const [saving, setSaving] = useState(false)
   const [lookups, setLookups] = useState<Lookups | null>(null)
+  // truck_carrier_id has no foreign key (see the migration), so its name is fetched on its own.
+  const [truckCarrierRow, setTruckCarrierRow] = useState<{ id: string; name: string } | null>(null)
+  const truckCarrierId = shipment?.truck_carrier_id
+  useEffect(() => {
+    if (truckCarrierId) createClient().from('carriers').select('id, name').eq('id', truckCarrierId).single().then(({ data }) => setTruckCarrierRow(data))
+  }, [truckCarrierId])
+  const truckCarrier = truckCarrierRow?.id === truckCarrierId ? truckCarrierRow?.name : ''
   const [showDelete, setShowDelete] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [deleting, setDeleting] = useState(false)
@@ -267,6 +274,10 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       gross_kg: shipment.gross_kg ?? '',
       additional_cost: shipment.additional_cost ?? '',
       truck_cost: shipment.truck_cost ?? '',
+      truck_date: shipment.truck_date || '',
+      truck_number: shipment.truck_number || '',
+      truck_driver: shipment.truck_driver || '',
+      truck_carrier_id: shipment.truck_carrier_id || '',
       notes: shipment.notes || '',
       is_completed: shipment.is_completed || false,
     })
@@ -306,7 +317,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     setSaving(true)
 
     const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg']
-    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date']
+    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date', 'truck_date']
 
     // Build clean payload
     const payload: Record<string, unknown> = {}
@@ -321,7 +332,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       if (key === 'is_completed') {
         newVal = !!val
       }
-      if (key === 'client_id' || key === 'carrier_id' || key === 'recipient_id' || key === 'sender_id') {
+      if (key === 'client_id' || key === 'carrier_id' || key === 'truck_carrier_id' || key === 'recipient_id' || key === 'sender_id') {
         newVal = val === '' ? null : val
       }
 
@@ -660,6 +671,21 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             <EditField icon={<MapPin className="w-3.5 h-3.5" />} label="Дата в пункте" field="via_date" type="date" />
             <EditField icon={<Filter className="w-3.5 h-3.5" />} label="Дата на границе" field="arrival_date" type="date" />
             <EditField icon={<Check className="w-3.5 h-3.5" />} label="Дата доставки" field="delivery_date" type="date" />
+          </div>
+        </div>
+      )}
+
+      {/* «Авто»: the truck leg from the border to the client — once the cargo is at the border, or while editing. */}
+      {tab === 'shipment' && !isCreateMode && (editing || shipment.arrival_date || shipment.customs_date || shipment.release_date || shipment.truck_date) && (
+        <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
+          <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Авто до клиента</p>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+            <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Авто отправлено" field="truck_date" type="date" displayValue={fmtDate(shipment.truck_date) || '—'} />
+            <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Номер машины" field="truck_number" />
+            <EditField icon={<User className="w-3.5 h-3.5" />} label="Водитель, телефон" field="truck_driver" />
+            <EditField icon={<Building2 className="w-3.5 h-3.5" />} label="Авто-перевозчик" field="truck_carrier_id" type="select"
+              options={lookups?.carriers.map(c => ({ value: c.id, label: c.name })) || []}
+              displayValue={truckCarrier || '—'} />
           </div>
         </div>
       )}
