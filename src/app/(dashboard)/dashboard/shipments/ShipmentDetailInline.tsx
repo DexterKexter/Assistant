@@ -5,7 +5,8 @@ import { NotifyButton } from '@/components/notify-button'
 import { LoadingSheetButton } from '@/components/loading-sheet-button'
 import { itemsTotal } from '@/lib/loading-sheet'
 import { fmtDate } from '@/lib/utils'
-import { ShipmentTimeline, type TimelineField } from '@/components/shipment-timeline'
+import { ShipmentChecklist } from '@/components/shipment-checklist'
+import { ShipmentTimeline, type PlaceField, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
@@ -76,6 +77,13 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     const { error } = await supabase.from('shipments').update(update).eq('id', shipment.id)
     if (error) { alert(`Дата не сохранилась: ${error.message}`); return }
     setShipment({ ...shipment, ...update } as Shipment)
+  }
+
+  const handlePlace = async (field: PlaceField, value: string | null) => {
+    if (!shipment || isCreateMode) return
+    const { error } = await createClient().from('shipments').update({ [field]: value }).eq('id', shipment.id)
+    if (error) { alert(`Не сохранилось: ${error.message}`); return }
+    setShipment({ ...shipment, [field]: value } as Shipment)
   }
 
   const loadLookups = async () => {
@@ -654,7 +662,10 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
 
       {/* Route — view mode: timeline, edit mode: simple grid */}
       {tab === 'shipment' && !editing && (
-        <ShipmentTimeline shipment={shipment} requestDate={requestDate} canEdit={!!canEdit} onDate={handleInlineDate} />
+        <ShipmentTimeline shipment={shipment} requestDate={requestDate} canEdit={!!canEdit} onDate={handleInlineDate} onPlace={handlePlace} />
+      )}
+      {tab === 'shipment' && !editing && !isCreateMode && (
+        <ShipmentChecklist shipment={shipment} toRussia={!!client?.is_russia} canEdit={!!canEdit} onChange={patch => setShipment({ ...shipment, ...patch } as Shipment)} />
       )}
 
       {tab === 'shipment' && editing && (

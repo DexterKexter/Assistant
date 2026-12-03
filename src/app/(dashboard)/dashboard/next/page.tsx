@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { CHECKS, MANUAL, STEPS, reqStepOf, stepOf, type CheckKey, type StepKey, type Tone } from '@/lib/next-step'
+import { CHECKS, MANUAL, STEPS, reqStepOf, shipState, type CheckKey, type StepKey, type Tone } from '@/lib/next-step'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean | null>; pdf?: boolean; invAmt?: boolean } // null = check not applicable
@@ -61,14 +61,7 @@ export default function NextPage() {
       const list: Item[] = [...(ships.data ?? []), ...(back.data ?? [])].map(s => {
         const c = one(s.client)
         const ru = !!c?.is_russia
-        const has_packing = sent.has(s.id) || (Array.isArray(s.packing_list) && s.packing_list.length > 0)
-        // ponytail: «documents» = an Excel (invoice / packing) or the contract PDF attached to the shipment
-        const has_docs = (s.excel_files?.length ?? 0) > 0 || !!s.contract_pdf
-        const has_photos = (s.photos?.length ?? 0) > 0
-        const has_invoice = !!s.invoice_at || (s.invoice_amount ?? 0) > 0
-        const step = s.delivery_date ? 'return' : stepOf({ ...s, to_russia: ru, has_photos, has_packing, has_invoice, has_bl: !!s.bl_at, has_docs }, now)
-        const checks = { contract: !!s.contract_pdf || !!s.contract_at, photos: has_photos, weight: !!s.weight_tons, packing: has_packing, invoice: has_invoice, bl: !!s.bl_at, requisites: !!s.requisites_at, docs: has_docs,
-          paid: !!s.paid_at, returned: s.container_type === 'Возвратный' ? !!s.returned_at : null }
+        const { step, checks } = shipState(s, { packingSent: sent.has(s.id), toRussia: ru }, now)
         const since = { return: s.delivery_date, truck: s.truck_date, need_truck: s.release_date || s.customs_date, released_no_docs: s.release_date || s.customs_date, customs: s.customs_date,
           border: s.arrival_date, border_no_docs: s.arrival_date, ru_transit: s.arrival_date, pre_border: s.pre_border_at?.slice(0, 10),
           to_port: s.departure_date, in_port: s.export_date, on_vessel: s.tracking_at?.slice(0, 10), no_bl: s.tracking_at?.slice(0, 10), transit: s.via_date, stale: s.departure_date || s.export_date }[step as string] ?? s.created_at.slice(0, 10)

@@ -78,3 +78,25 @@ export const CHECKS = [
 // Marked by hand on the page: check → its date column (today / null).
 export const MANUAL: Partial<Record<CheckKey, string>> = { contract: 'contract_at', invoice: 'invoice_at', bl: 'bl_at', requisites: 'requisites_at', paid: 'paid_at', returned: 'returned_at' }
 export type CheckKey = (typeof CHECKS)[number]['key']
+
+// One shipment row → its step and checklist; shared by «Что дальше» and the shipment window.
+type Row = Omit<Ship, 'has_photos' | 'has_packing' | 'has_invoice' | 'has_bl' | 'has_docs' | 'to_russia'> & {
+  delivery_date?: string | null; container_type?: string | null; packing_list?: unknown[] | null; excel_files?: string[] | null; contract_pdf?: string | null
+  photos?: string[] | null; invoice_amount?: number | null; invoice_at?: string | null; bl_at?: string | null; contract_at?: string | null
+  requisites_at?: string | null; paid_at?: string | null; returned_at?: string | null
+}
+export function shipState(s: Row, o: { packingSent: boolean; toRussia: boolean }, now: number) {
+  const has_packing = o.packingSent || (Array.isArray(s.packing_list) && s.packing_list.length > 0)
+  // ponytail: «documents» = an Excel (invoice / packing) or the contract PDF attached to the shipment
+  const has_docs = (s.excel_files?.length ?? 0) > 0 || !!s.contract_pdf
+  const has_photos = (s.photos?.length ?? 0) > 0
+  const has_invoice = !!s.invoice_at || (s.invoice_amount ?? 0) > 0
+  const step: StepKey = s.delivery_date ? 'return' : stepOf({ ...s, to_russia: o.toRussia, has_photos, has_packing, has_invoice, has_bl: !!s.bl_at, has_docs }, now)
+  const checks: Record<CheckKey, boolean | null> = { // null = not applicable
+    contract: !!s.contract_pdf || !!s.contract_at, photos: has_photos, weight: !!s.weight_tons, packing: has_packing, invoice: has_invoice, bl: !!s.bl_at,
+    requisites: !!s.requisites_at, docs: has_docs, paid: !!s.paid_at, returned: s.container_type === 'Возвратный' ? !!s.returned_at : null,
+  }
+  // A hand mark can be toggled unless the data itself proves it (a contract PDF, an invoice amount).
+  const manual = (k: CheckKey) => !!MANUAL[k] && !(k === 'contract' && s.contract_pdf) && !(k === 'invoice' && (s.invoice_amount ?? 0) > 0)
+  return { step, checks, manual }
+}

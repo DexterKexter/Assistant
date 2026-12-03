@@ -5,6 +5,9 @@ import { ClipboardList, Package, Truck, Anchor, MapPin, Flag, Stamp, CircleCheck
 import { cn, fmtDate } from '@/lib/utils'
 import type { Shipment } from '@/types/database'
 
+// Where a ship is reloaded / passes on the way to KZ — picked right on the timeline.
+const PLACES = { port: ['Бандар-Аббас', 'Поти', 'Циндао', 'Амирабад'], via: ['Амирабад', 'Баку', 'Сарахс', 'Хоргос', 'Поти'] }
+export type PlaceField = keyof typeof PLACES
 export type TimelineField = 'loading_date' | 'departure_date' | 'export_date' | 'via_date' | 'arrival_date' | 'customs_date' | 'delivery_date'
 const DAY = 86400000
 // Native date picker; browsers without showPicker (or that refuse it) get a click instead.
@@ -15,19 +18,19 @@ const openPicker = (el: HTMLInputElement | null | undefined) => {
 
 // The route point by point: origin → departure → transshipment port → intermediate point → KZ border → customs → client.
 // Every point is optional: an empty one before a filled one reads "пропущен".
-export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate }: { shipment: Shipment; requestDate?: string | null; canEdit: boolean; onDate: (field: TimelineField, value: string) => void }) {
+export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, onPlace }: { shipment: Shipment; requestDate?: string | null; canEdit: boolean; onDate: (field: TimelineField, value: string) => void; onPlace?: (field: PlaceField, value: string | null) => void }) {
   // Imported shipments were created long after they actually moved: only trust created_at when it precedes the first real date.
   const created = s.created_at?.slice(0, 10) ?? null
   const first = s.departure_date || s.export_date || s.via_date || s.arrival_date || s.customs_date || s.delivery_date
   const loaded = s.loading_date || (created && (!first || created <= first) ? created : null)
   const inputs = useRef<Record<string, HTMLInputElement | null>>({})
-  const steps: { title: string; place?: string | null; icon: typeof Truck; date: string | null; field?: TimelineField }[] = [
+  const steps: { title: string; place?: string | null; placeField?: PlaceField; icon: typeof Truck; date: string | null; field?: TimelineField }[] = [
     // Only shipments made from a cargo request have this step; its date is not editable.
     ...(requestDate ? [{ title: 'Заявка', icon: ClipboardList, date: requestDate }] : []),
     { title: 'Загрузка', place: s.origin, icon: Package, date: loaded, field: 'loading_date' },
     { title: 'В пути', icon: Truck, date: s.departure_date, field: 'departure_date' },
-    { title: 'Порт', place: s.port, icon: Anchor, date: s.export_date, field: 'export_date' },
-    { title: 'Транзит', place: s.via, icon: MapPin, date: s.via_date ?? null, field: 'via_date' },
+    { title: 'Порт', place: s.port, placeField: 'port', icon: Anchor, date: s.export_date, field: 'export_date' },
+    { title: 'Транзит', place: s.via, placeField: 'via', icon: MapPin, date: s.via_date ?? null, field: 'via_date' },
     { title: 'Граница', place: s.destination_station, icon: Flag, date: s.arrival_date, field: 'arrival_date' },
     { title: 'Таможня', icon: Stamp, date: s.customs_date, field: 'customs_date' },
     { title: 'Доставлен', place: s.destination_city, icon: CircleCheck, date: s.delivery_date, field: 'delivery_date' },
@@ -62,11 +65,22 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate }: 
                     <st.icon className="size-4" />
                   </span>
                   <span className={cn('mt-1.5 block text-[12px] font-bold leading-tight', reached ? 'text-slate-900' : 'text-slate-400')}>{st.title}</span>
-                  {st.place && <span className="block truncate text-[10.5px] text-slate-500" title={st.place}>{st.place}</span>}
+                  {st.place && !(st.placeField && canEdit && onPlace) && <span className="block truncate text-[10.5px] text-slate-500" title={st.place}>{st.place}</span>}
                   <span className="mt-0.5 block text-[10.5px] tabular-nums text-slate-500">
                     {st.date ? fmtDate(st.date) : skipped ? <span className="text-slate-300">пропущен</span> : editable ? <span className="text-indigo-500 group-hover:underline">+ дата</span> : '—'}
                   </span>
                 </button>
+                {st.placeField && canEdit && onPlace && (
+                  // Native select over a text line: «+ пункт» when empty, the place name when set; «—» clears it.
+                  <label className="relative -mt-1 mb-1 block text-center text-[10.5px]">
+                    <span className={cn('truncate', st.place ? 'text-slate-500' : 'text-indigo-500 hover:underline')}>{st.place || '+ пункт'}</span>
+                    <select value={st.place ?? ''} onChange={e => onPlace(st.placeField!, e.target.value || null)} aria-label={`${st.title}: пункт`}
+                      className="absolute inset-0 cursor-pointer opacity-0">
+                      <option value="">—</option>
+                      {[...new Set([...(st.place ? [st.place] : []), ...PLACES[st.placeField]])].map(p => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                  </label>
+                )}
                 {st.field && <input ref={el => { inputs.current[st.title] = el }} type="date" tabIndex={-1} aria-hidden="true"
                   className="pointer-events-none absolute bottom-0 left-1/2 h-px w-px -translate-x-1/2 opacity-0" defaultValue={st.date ?? ''}
                   onChange={e => e.target.value && onDate(st.field!, e.target.value)} />}
