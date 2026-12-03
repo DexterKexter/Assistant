@@ -44,8 +44,7 @@ export function ShipmentChecklist({ shipment: s, toRussia, canEdit, onChange }: 
         </div>
         <span className="shrink-0 text-[12px] tabular-nums text-slate-500">Документы {have} из {all.length}</span>
       </div>
-      <div className="mb-2 h-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${(have / all.length) * 100}%` }} /></div>
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5 lg:grid-cols-9">
+      <div className="flex flex-wrap gap-1.5">
         {all.map(c => {
           const ok = !!checks[c.key], can = canEdit && manual(c.key)
           return (
@@ -56,7 +55,7 @@ export function ShipmentChecklist({ shipment: s, toRussia, canEdit, onChange }: 
               <span className={cn('flex size-4 shrink-0 items-center justify-center rounded-full', ok ? 'bg-indigo-600 text-white' : 'border-[1.5px] border-slate-300 bg-white')}>
                 {ok && <Check className="size-3" strokeWidth={3} />}
               </span>
-              <span className="truncate">{c.label}</span>
+              <span className="whitespace-nowrap">{c.label}</span>
             </button>
           )
         })}
