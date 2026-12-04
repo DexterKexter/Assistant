@@ -12,8 +12,11 @@ const schema = z.object({
     weight_kg: z.number().nullable().describe('Вес строки в кг, если указан'),
   })),
 })
-const SYSTEM = 'Это упаковочный / загрузочный лист груза. Выпиши каждую товарную строку: наименование, количество, вес в кг. ' +
-  'Итоговые строки (Итого, Total) не включай. Ничего не придумывай: чего нет — null.'
+// The result is always the same table: № (row order) · наименование · количество · вес (when the document has it).
+const SYSTEM = 'Это упаковочный / загрузочный лист груза (фото, скан, PDF или таблица). Верни таблицу строк в том же порядке, что в документе: ' +
+  'наименование товара как написано (язык не переводи), количество (мест / шт / ctns / pcs — число), вес строки в кг. ' +
+  'Вес бывает не всегда: если его нет — null; если указан в тоннах — переведи в кг. ' +
+  'Шапку, подписи, реквизиты и итоговые строки (Итого, Total) не включай. Ничего не придумывай: чего нет — null.'
 
 export const isExcel = (f: { name: string; type: string }) => /\.xlsx$/i.test(f.name) || f.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 export const canParse = (f: { name: string; type: string }) => f.type.startsWith('image/') || f.type === 'application/pdf' || isExcel(f)
