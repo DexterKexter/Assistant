@@ -100,8 +100,8 @@ export default function PackingPage() {
         ) : (
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="w-[190px]" /><col /><col className="w-[150px]" /><col className="hidden xl:table-column" /><col className="hidden w-[110px] xl:table-column" />
-              <col className="w-[130px]" /><col className="w-[100px]" /><col className="w-[84px]" />
+              <col className="w-[185px]" /><col /><col className="w-[100px]" /><col className="hidden xl:table-column" /><col className="hidden w-[110px] xl:table-column" />
+              <col className="w-[145px]" /><col className="w-[115px]" /><col className="w-[60px]" />
             </colgroup>
             <thead>
               <tr className="border-b border-slate-200/70 bg-slate-50 text-left text-[12px] font-medium text-slate-500">
@@ -141,7 +141,7 @@ export default function PackingPage() {
                   <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 xl:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
                   <td className="px-3 py-2.5">
                     <Mark ok={s.list === 'have'} wait={s.list === 'asked'} onUpload={canUpload && s.list !== 'have' ? () => setUploading({ id: s.id, kind: 'list' }) : undefined}>{LIST[s.list]}</Mark>
-                    {(s.packing_list?.length ?? 0) > 0 && <p className="mt-0.5 text-[11.5px] text-slate-500">{positions(s.packing_list as PackingItem[])}</p>}
+                    {(s.packing_list?.length ?? 0) > 0 && <p className="mt-1 whitespace-nowrap text-[11.5px] text-slate-500">{positions(s.packing_list as PackingItem[])}</p>}
                   </td>
                   <td className="px-3 py-2.5"><Mark ok={s.invoice} onUpload={canUpload && !s.invoice ? () => setUploading({ id: s.id, kind: 'invoice' }) : undefined}>{s.invoice ? 'Есть' : 'Нет'}</Mark></td>
                   <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
@@ -170,7 +170,7 @@ export default function PackingPage() {
 // A paper's state in a row: a tick when it is in, a clock while the client has the link, plain grey when missing.
 // onUpload: a missing paper can be uploaded right from its badge.
 function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; children: string; onUpload?: () => void }) {
-  const cls = cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-100 text-emerald-700' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')
+  const cls = cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-slate-100 text-slate-800' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')
   if (onUpload) return (
     <button type="button" onClick={e => { e.stopPropagation(); onUpload() }} title="Загрузить файл" className={cn(cls, 'transition hover:brightness-95')}>
       <Upload className="size-3.5" aria-hidden="true" />{children === 'Нет' ? 'Загрузить' : `${children} · загрузить`}
@@ -178,7 +178,7 @@ function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; c
   )
   return (
     <span className={cls}>
-      {ok ? <Check className="size-3.5" aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
+      {ok ? <Check className="size-3.5 text-emerald-600" strokeWidth={2.5} aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
       {children}
     </span>
   )
@@ -186,7 +186,7 @@ function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; c
 
 const positions = (items: PackingItem[]) => {
   const t = itemsTotal(items)
-  return [`${t.rows} поз.`, t.qty && `${t.qty.toLocaleString('ru-RU')} мест`, t.weight && `${Math.round(t.weight).toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')
+  return [`${t.rows} поз.`, t.weight && `${Math.round(t.weight).toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')
 }
 // ponytail: the 500 newest shipments not yet delivered — a server search if someone needs an older one
 const activeShips = () => createClient().from('shipments').select('id, container_number, client:clients(name)').eq('kind', 'shipment').is('delivery_date', null)
