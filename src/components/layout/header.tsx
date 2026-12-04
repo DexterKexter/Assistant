@@ -1,13 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useProfile } from '@/lib/useProfile'
+import { setViewAs, useProfile, viewAs } from '@/lib/useProfile'
+import type { UserRole } from '@/types/database'
 import { useNotifications } from '@/lib/useNotifications'
 import { useTaskModal } from '@/lib/task-modal'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { Bell, CheckCheck, UserPlus, MessageSquare, X, HelpCircle, Eye, Shield, Users, Wallet, FileText, Camera, Calendar, DollarSign, Send, Stamp } from 'lucide-react'
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/client'
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Администратор',
@@ -48,27 +48,19 @@ export function Header() {
 
   const today = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' })
 
-  // Track original admin role so eye button stays visible after switching
+  // The eye stays while an admin is viewing as another role, so there is a way back.
   const [showEye, setShowEye] = useState(false)
-  useEffect(() => {
-    const stored = localStorage.getItem('original_role')
-    if (stored === 'admin' || profile?.role === 'admin') {
-      if (profile?.role === 'admin') localStorage.setItem('original_role', 'admin')
-      setShowEye(true)
-    }
-  }, [profile?.role])
+  useEffect(() => { setShowEye(profile?.role === 'admin' || !!viewAs()) }, [profile?.role])
 
   const initials = profile?.full_name
     ? profile.full_name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
     : '??'
 
-  const switchRole = async (newRole: string) => {
-    if (!profile || switching) return
+  // View only: nothing is written to the database (changing the real role locked the admin out of the admin role).
+  const switchRole = (newRole: string) => {
+    if (switching) return
     setSwitching(true)
-    const supabase = createClient()
-    await supabase.from('profiles').update({ role: newRole }).eq('id', profile.id)
-    setShowRoleSwitcher(false)
-    setSwitching(false)
+    setViewAs(newRole as UserRole)
     window.location.reload()
   }
 
@@ -84,7 +76,7 @@ export function Header() {
 
   return (
     <>
-      <header data-app-header className="hidden md:flex h-[56px] items-center gap-3 md:gap-4 border-b border-slate-200/60 bg-white/80 backdrop-blur-sm px-3 md:px-6">
+      <header data-app-header className="hidden md:flex h-[56px] items-center gap-3 md:gap-4 border-b border-slate-200/60 bg-white px-3 md:px-6">
         {/* Date + rates */}
         <div className="flex items-center gap-3 md:gap-4 flex-1 min-w-0">
           <div className="flex items-center gap-2 text-[13px] text-slate-600">

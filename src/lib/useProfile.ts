@@ -17,8 +17,22 @@ function doFetch(): Promise<Profile | null> {
       .select('id, role, full_name, phone, email, onboarding_completed, created_at, updated_at')
       .eq('id', user.id)
       .single()
-      .then(({ data }) => data as Profile | null)
+      .then(({ data }) => {
+        const p = data as Profile | null
+        // «Смотреть как»: an admin can view the site as another role. Only the screen changes (menus, buttons);
+        // the real role in the database stays admin, so the data shown is still the admin's.
+        const v = viewAs()
+        return p && p.role === 'admin' && v ? { ...p, role: v } : p
+      })
   })
+}
+
+const VIEW_AS = 'view_as_role'
+export function viewAs(): UserRole | null {
+  try { return (localStorage.getItem(VIEW_AS) as UserRole | null) || null } catch { return null }
+}
+export function setViewAs(role: UserRole | null) {
+  try { if (role && role !== 'admin') localStorage.setItem(VIEW_AS, role); else localStorage.removeItem(VIEW_AS) } catch {}
 }
 
 export function useProfile() {
