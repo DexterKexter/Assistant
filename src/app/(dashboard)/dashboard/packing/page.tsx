@@ -9,6 +9,7 @@ import { PageHeader, PageAction } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { SearchableSelect } from '@/components/searchable-select'
+import { PhotoViewer } from '@/components/photo-viewer'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { loadingLink } from '@/lib/loading-link'
@@ -200,16 +201,30 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
   const [ships, setShips] = useState<{ value: string; label: string }[]>([])
   const [id, setId] = useState(initial)
   const [kind, setKind] = useState<'list' | 'invoice'>(initialKind)
-  const [file, setFile] = useState<File | null>(null)
+  const [listFile, setListFile] = useState<File | null>(null)
+  const [invoiceFile, setInvoiceFile] = useState<File | null>(null)
   const [rows, setRows] = useState<Draft[]>([])
+  const file = kind === 'list' ? listFile : invoiceFile
   const [busy, setBusy] = useState<'' | 'parse' | 'save'>('')
   const [error, setError] = useState('')
+  const [zoom, setZoom] = useState(false)
+  // A picked photo is shown next to the rows, so they can be checked against it (click → full screen with zoom).
+  const [preview, setPreview] = useState<string | null>(null)
+  useEffect(() => {
+    if (!file?.type.startsWith('image/')) return
+    const u = URL.createObjectURL(file)
+    Promise.resolve().then(() => setPreview(u))
+    return () => { URL.revokeObjectURL(u); setPreview(null) }
+  }, [file])
+  const reset = () => { setListFile(null); setInvoiceFile(null); setRows([]); setError('') }
   useEffect(() => { activeShips().then(setShips) }, [])
 
   const post = (body: FormData) => fetch(`/api/shipments/${id}/packing`, { method: 'POST', body }).then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) }))
   const pickFile = async (f: File | undefined) => {
-    setFile(f ?? null); setError(''); setRows([])
-    if (!f || kind !== 'list' || !id) return
+    setError('')
+    if (kind === 'invoice') return setInvoiceFile(f ?? null)
+    setListFile(f ?? null); setRows([])
+    if (!f || !id) return
     setBusy('parse')
     const body = new FormData(); body.set('mode', 'parse'); body.set('file', f)
     const r = await post(body)
@@ -218,35 +233,52 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
     const items = (r.data.items ?? []) as { name: string; qty: number | null; weight_kg: number | null }[]
     setRows(items.length ? items.map(i => ({ name: i.name, qty: i.qty == null ? '' : String(i.qty), weight_kg: i.weight_kg == null ? '' : String(i.weight_kg) })) : [blankRow()])
   }
+  const hasList = !!listFile || rows.some(r => r.name.trim())
   const save = async () => {
     setBusy('save'); setError('')
-    const body = new FormData(); body.set('mode', kind)
-    if (file) body.set('file', file)
-    if (kind === 'list') body.set('items', JSON.stringify(rows))
-    const r = await post(body)
-    if (!r.ok) { setBusy(''); return setError(r.data.error ?? 'Не удалось сохранить') }
-    // An invoice goes to the carrier's Telegram group, like one attached in the shipment's documents.
-    if (kind === 'invoice' && r.data.url) await fetch(`/api/shipments/${id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: r.data.url }) }).catch(() => {})
+    if (hasList) {
+      const body = new FormData(); body.set('mode', 'list'); body.set('items', JSON.stringify(rows))
+      if (listFile) body.set('file', listFile)
+      const r = await post(body)
+      if (!r.ok) { setBusy(''); return setError(r.data.error ?? 'Упаковочный лист не сохранился') }
+      setListFile(null); setRows([]) // saved: a retry after an invoice error must not send it twice
+    }
+    if (invoiceFile) {
+      const body = new FormData(); body.set('mode', 'invoice'); body.set('file', invoiceFile)
+      const r = await post(body)
+      if (!r.ok) { setBusy(''); return setError(r.data.error ?? 'Инвойс не сохранился') }
+      // An invoice goes to the carrier's Telegram group, like one attached in the shipment's documents.
+      if (r.data.url) await fetch(`/api/shipments/${id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: r.data.url }) }).catch(() => {})
+    }
     onDone(); onClose()
   }
   const set = (i: number, k: keyof Draft, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
   const cell = 'h-9 w-full rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-900 outline-none focus:border-slate-400'
-  const canSave = !!id && !busy && (kind === 'invoice' ? !!file : !!file || rows.some(r => r.name.trim()))
+  const canSave = !!id && !busy && (hasList || !!invoiceFile)
 
   return (
     <div data-overlay className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/30 p-4" onClick={onClose}>
-      <div className="flex max-h-[90dvh] w-full max-w-xl flex-col rounded-2xl bg-white p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+      <div className={cn('flex max-h-[90dvh] w-full flex-col rounded-2xl bg-white p-5 shadow-2xl', preview ? 'max-w-5xl' : 'max-w-xl')} onClick={e => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-[16px] font-bold text-slate-900">Загрузить документ клиента</h2>
           <button type="button" onClick={onClose} aria-label="Закрыть" className="flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><X className="size-4" /></button>
         </div>
+        <div className={cn('min-h-0 flex-1', preview && 'grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]')}>
+        {preview && (
+          <button type="button" onClick={() => setZoom(true)} aria-label="Открыть фото листа на весь экран"
+            className="relative min-h-[240px] cursor-zoom-in overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a local file preview */}
+            <img src={preview} alt="Фото упаковочного листа" className="absolute inset-0 size-full object-contain" />
+            <span className="absolute bottom-2 right-2 rounded-md bg-slate-900/70 px-2 py-1 text-[11px] font-medium text-white">Нажмите, чтобы увеличить</span>
+          </button>
+        )}
         <div className="space-y-3 overflow-y-auto">
           <div>
             <p className="mb-1 text-[12px] font-medium text-slate-500">Перевозка</p>
-            <SearchableSelect options={ships} value={id} onChange={v => { setId(v); setFile(null); setRows([]) }} placeholder="Контейнер или клиент" autoFocus={!initial} />
+            <SearchableSelect options={ships} value={id} onChange={v => { setId(v); reset() }} placeholder="Контейнер или клиент" autoFocus={!initial} />
           </div>
-          <FilterTabs label="Что загружаем" value={kind} onChange={k => { setKind(k); setFile(null); setRows([]); setError('') }}
-            options={[{ key: 'list', label: 'Упаковочный лист' }, { key: 'invoice', label: 'Инвойс' }]} />
+          <FilterTabs label="Что загружаем" value={kind} onChange={k => { setKind(k); setError('') }}
+            options={[{ key: 'list', label: hasList ? 'Упаковочный лист ✓' : 'Упаковочный лист' }, { key: 'invoice', label: invoiceFile ? 'Инвойс ✓' : 'Инвойс' }]} />
           <label className={cn('flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-slate-200 p-4 hover:border-slate-300 hover:bg-slate-50', (!id || busy) && 'pointer-events-none opacity-60')}>
             <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">{kind === 'list' ? <ScanLine className="size-5" /> : <FileText className="size-5" />}</div>
             <div className="min-w-0">
@@ -274,10 +306,12 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
           )}
           {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
         </div>
+        </div>
+        {zoom && preview && <PhotoViewer urls={[preview]} index={0} onClose={() => setZoom(false)} />}
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="h-9 rounded-lg border border-slate-200 px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50">Отмена</button>
           <button type="button" onClick={save} disabled={!canSave} className="h-9 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-40">
-            {busy === 'save' ? 'Сохраняем…' : 'Сохранить'}
+            {busy === 'save' ? 'Сохраняем…' : hasList && invoiceFile ? 'Сохранить лист и инвойс' : 'Сохранить'}
           </button>
         </div>
       </div>

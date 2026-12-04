@@ -1,6 +1,6 @@
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
-import { openrouter, VISION_MODEL } from '@/lib/agent-tools'
+import { openrouter, QUICK, VISION_MODEL } from '@/lib/agent-tools'
 import { xlsxText } from '@/lib/telegram-carrier'
 import { MAX_FILE_MB, MAX_ITEMS } from '@/lib/loading-sheet'
 
@@ -40,7 +40,7 @@ export async function parsePackingFile(file: File): Promise<{ items: z.infer<typ
   }
   try {
     const { output } = await generateText({
-      model: openrouter.chat(VISION_MODEL),
+      model: openrouter.chat(VISION_MODEL, QUICK),
       output: Output.object({ schema }),
       system: SYSTEM,
       messages: [{ role: 'user', content }],

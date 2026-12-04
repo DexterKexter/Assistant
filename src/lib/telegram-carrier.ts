@@ -2,7 +2,7 @@ import { generateText, Output } from 'ai'
 import { inflateRawSync } from 'node:zlib'
 import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { openrouter, VISION_MODEL } from '@/lib/agent-tools'
+import { openrouter, QUICK, VISION_MODEL } from '@/lib/agent-tools'
 import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
 
@@ -60,7 +60,7 @@ export async function download(file: TgFile) {
 async function read<T extends z.ZodType>(file: TgFile, schema: T, prompt: string): Promise<z.infer<T>> {
   const { bytes, mime } = await download(file)
   const { output } = await generateText({
-    model: openrouter.chat(VISION_MODEL),
+    model: openrouter.chat(VISION_MODEL, QUICK),
     output: Output.object({ schema }),
     messages: [{ role: 'user', content: [
       mime === 'application/pdf' ? { type: 'file', data: bytes, mediaType: mime } : { type: 'image', image: bytes },

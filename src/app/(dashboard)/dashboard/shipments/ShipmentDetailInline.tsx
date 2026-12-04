@@ -6,11 +6,12 @@ import { LoadingSheetButton } from '@/components/loading-sheet-button'
 import { itemsTotal } from '@/lib/loading-sheet'
 import { fmtDate } from '@/lib/utils'
 import { ShipmentChecklist } from '@/components/shipment-checklist'
+import { PhotoViewer } from '@/components/photo-viewer'
 import { ShipmentTimeline, type PlaceField, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, ArrowRight, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin, Stamp, TrendingUp } from 'lucide-react'
+import { Ship, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin, Stamp, TrendingUp } from 'lucide-react'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { DetailIcon } from '@/components/detail-icon'
 import { useProfile } from '@/lib/useProfile'
@@ -1212,26 +1213,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       )}
 
       {/* Lightbox */}
-      {lightbox && shipment.photos?.length && (
-        <div data-overlay className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center" onClick={() => setLightbox(false)}>
-          <button className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition-colors">
-            <X className="w-5 h-5 text-white" />
-          </button>
-          {photoIdx > 0 && (
-            <button className="absolute left-4 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition-colors"
-              onClick={(e) => { e.stopPropagation(); setPhotoIdx(i => i - 1) }}>
-              <ArrowRight className="w-5 h-5 text-white rotate-180" />
-            </button>
-          )}
-          {photoIdx < shipment.photos.length - 1 && (
-            <button className="absolute right-4 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition-colors"
-              onClick={(e) => { e.stopPropagation(); setPhotoIdx(i => i + 1) }}>
-              <ArrowRight className="w-5 h-5 text-white" />
-            </button>
-          )}
-          <img src={shipment.photos[photoIdx]} alt="" className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg" onClick={(e) => e.stopPropagation()} />
-        </div>
-      )}
+      {lightbox && shipment.photos?.length && <PhotoViewer urls={shipment.photos} index={photoIdx} onClose={() => setLightbox(false)} />}
 
       {/* Delete confirmation modal */}
       {showDelete && shipment && (
