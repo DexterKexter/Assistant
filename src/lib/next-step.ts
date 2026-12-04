@@ -69,15 +69,15 @@ export const reqStepOf = (r: Req): StepKey => (r.carrier_accepted_at ? 'req_acce
 
 // What every shipment needs besides moving, checked in parallel with its step — in the order they come.
 export const CHECKS = [
-  { key: 'contract', label: 'Договор' },
-  { key: 'photos', label: 'Фото' },
-  { key: 'weight', label: 'Вес' },
-  { key: 'packing', label: 'Упак. лист' },
+  { key: 'contract', label: 'Договор' },     // заявка
+  { key: 'photos', label: 'Фото' },          // контейнер поставлен, загрузка
+  { key: 'weight', label: 'Вес' },           // взвешен = экспорт
+  { key: 'packing', label: 'Упак. лист' },   // от клиента после экспорта
   { key: 'invoice', label: 'Инвойс' },
-  { key: 'bl', label: 'Коносамент' }, // or the rail waybill (СМГС)
-  { key: 'requisites', label: 'Реквизиты' },
-  { key: 'docs', label: 'Документы' },
-  { key: 'paid', label: 'Оплата' },
+  { key: 'docs', label: 'Документы' },       // файлы перевозки (приходят с листом и инвойсом)
+  { key: 'bl', label: 'Коносамент' },        // порт: погружен на судно (or the rail waybill, СМГС)
+  { key: 'requisites', label: 'Реквизиты' }, // подход к КЗ
+  { key: 'paid', label: 'Оплата' },          // до выдачи клиенту
   { key: 'returned', label: 'Возврат' }, // only for «Возвратный» containers
 ] as const
 // Marked by hand on the page: check → its date column (today / null).
