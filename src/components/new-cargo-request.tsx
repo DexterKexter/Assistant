@@ -225,15 +225,10 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
                 <p className={labelCls}>Тип</p>
                 <div className="flex flex-wrap gap-1">{CONTAINER_TYPES.map(([v, cls]) => pill(v, draft.container_type === v, () => set('container_type', v), cls))}</div>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.1fr_1.2fr_0.8fr]">
                 <label><span className={labelCls}>Дата загрузки</span><input type="date" className={inpCls} value={draft.loading_date} onChange={e => set('loading_date', e.target.value)} /></label>
                 <div><span className={labelCls}>Товар</span><SearchableSelect placeholder="Выберите..." onCreate={addRef('cargo')} options={refs.cargo ?? []} value={draft.cargo} onChange={v => set('cargo', v)} /></div>
-              </div>
-              {/* Internal numbers: they go into the shipment, never into the carrier's Telegram message. */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label><span className={labelCls}>Вес, кг</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.weight_kg} onChange={e => set('weight_kg', e.target.value)} /></label>
-                <label><span className={labelCls}>Доставка до РК, $</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.delivery_cost} onChange={e => set('delivery_cost', e.target.value)} /></label>
-                <label><span className={labelCls}>Цена клиенту, $</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.price} onChange={e => set('price', e.target.value)} /></label>
               </div>
             </div>
           </div>
@@ -269,6 +264,15 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
                   ))}
                 </p>
               )}
+            </div>
+          </div>
+
+          {/* Internal numbers, full width under the route: they go into the shipment, never into the carrier's Telegram message. */}
+          <div>
+            <p className={sectionCls}>Стоимость</p>
+            <div className={`${cardCls} grid grid-cols-1 gap-3 sm:grid-cols-2`}>
+              <label><span className={labelCls}>Доставка до РК, $</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.delivery_cost} onChange={e => set('delivery_cost', e.target.value)} /></label>
+              <label><span className={labelCls}>Цена клиенту, $</span><input type="number" min={0} step="any" placeholder="—" className={inpCls} value={draft.price} onChange={e => set('price', e.target.value)} /></label>
             </div>
           </div>
 
