@@ -10,7 +10,7 @@ import { tg } from '@/lib/telegram'
 // 1. "#0022 container provided [MSKU1234567]" (number typed or on a photo) → request gets the container,
 //    a shipment is created from the request (pipeline: «Загрузка»).
 // 2. Port waybill / weighbridge ticket (photo or PDF) captioned "#0022" → container, net weight, seal and
-//    ticket number are read off it, the file goes to the shipment, export_date = today (pipeline: «Экспорт»).
+//    ticket number are read off it, the file goes to the shipment; the weight sets «Экспорт» (departure_date) in the database.
 
 // Reading a few fields off a photo: the small model is enough; the check digit and the confirm button catch misreads.
 const MODEL = 'anthropic/claude-haiku-5.5'
@@ -245,7 +245,7 @@ export async function waybillButton(cb: Cb) {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date())
     const line = [`Накладная из порта (${by}, ${today.split('-').reverse().join('.')})`, d.ticket && `№${d.ticket}`, d.grossKg && `брутто с контейнером ${kg(d.grossKg)}`, d.netWeightKg && `груз ≈ ${kg(d.netWeightKg)}`, d.seal && `пломба ${d.seal}`].filter(Boolean).join(', ')
     const { error } = await db.from('shipments').update({
-      container_number: d.container, export_date: today,
+      container_number: d.container, // the weight below sets «Экспорт» (trigger shipments_weight_is_export)
       ...(d.seal ? { seal_number: d.seal } : {}),
       ...(d.ticket ? { weighbridge_ticket: d.ticket } : {}),
       ...(d.grossKg ? { gross_kg: d.grossKg } : {}),
