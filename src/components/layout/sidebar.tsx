@@ -37,6 +37,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
     { href: '/dashboard/shipments', label: 'Перевозки', icon: Ship },
     { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
     { href: '/dashboard/auto', label: 'Авто', icon: Truck },
+    { href: '/dashboard/documents', label: 'Документы', icon: FileText },
   ] },
   { label: 'Клиенты', items: [
     { href: '/dashboard/clients', label: 'Клиенты', icon: Users },
@@ -46,7 +47,6 @@ const sections: { label: string | null; items: { href: string; label: string; ic
     { href: '/dashboard/carriers', label: 'Перевозчики', icon: Truck },
     { href: '/dashboard/prices', label: 'Цены', icon: Tag },
     { href: '/dashboard/finance', label: 'Финансы', icon: Wallet },
-    { href: '/dashboard/documents', label: 'Документы', icon: FileText },
     { href: '/dashboard/reports', label: 'Отчёты', icon: BarChart3 },
   ] },
 ]
