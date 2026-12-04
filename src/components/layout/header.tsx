@@ -150,6 +150,7 @@ export function Header() {
                       { role: 'manager', label: 'Менеджер', icon: Users },
                       { role: 'accountant', label: 'Бухгалтер', icon: Wallet },
                       { role: 'declarant', label: 'Декларант', icon: Stamp },
+                      { role: 'auto', label: 'Авто', icon: Truck },
                     ].map(r => (
                       <button
                         key={r.role}
