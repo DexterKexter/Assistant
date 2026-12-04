@@ -179,8 +179,9 @@ function collected(departure: string, packing: string | null | undefined, invoic
 function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; children: string; onUpload?: () => void }) {
   const cls = cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-500 text-white' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')
   if (onUpload) return (
-    <button type="button" onClick={e => { e.stopPropagation(); onUpload() }} title="Загрузить файл" className={cn(cls, 'transition hover:brightness-95')}>
-      <Upload className="size-3.5" aria-hidden="true" />{children === 'Нет' ? 'Загрузить' : `${children} · загрузить`}
+    <button type="button" onClick={e => { e.stopPropagation(); onUpload() }} title={wait ? 'Ссылка у клиента — можно загрузить самим' : 'Загрузить файл'}
+      className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-red-100 px-2.5 text-[12.5px] font-medium text-red-700 transition hover:brightness-95">
+      <Upload className="size-3.5" aria-hidden="true" />Загрузить
     </button>
   )
   return (
