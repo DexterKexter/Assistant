@@ -10,6 +10,7 @@ import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { SearchableSelect } from '@/components/searchable-select'
 import { PhotoViewer } from '@/components/photo-viewer'
+import { shrinkImage } from '@/lib/shrink-image'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { loadingLink } from '@/lib/loading-link'
@@ -224,8 +225,9 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
   useEffect(() => { activeShips().then(setShips) }, [])
 
   const post = (body: FormData) => fetch(`/api/shipments/${id}/packing`, { method: 'POST', body }).then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) }))
-  const pickFile = async (f: File | undefined) => {
+  const pickFile = async (picked: File | undefined) => {
     setError('')
+    const f = picked && await shrinkImage(picked) // a phone photo is shrunk before upload
     if (kind === 'invoice') return setInvoiceFile(f ?? null)
     setListFile(f ?? null); setRows([])
     if (!f || !id) return

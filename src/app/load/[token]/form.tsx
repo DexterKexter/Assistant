@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { shrinkAll, shrinkImage } from '@/lib/shrink-image'
 import { Camera, CheckCircle2, FileText, Paperclip, Plus, ScanLine, Trash2, X } from 'lucide-react'
 import { ContainerArt, containerTypeColor } from '@/components/container-art'
 import { MAX_FILES, MAX_FILE_MB, cleanItems, itemsTotal } from '@/lib/loading-sheet'
@@ -28,18 +29,19 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
     setRows(r => [...r, blank()])
     requestAnimationFrame(() => table.current?.querySelectorAll<HTMLInputElement>('input[data-name]')[rows.length]?.focus())
   }
-  const addFiles = (list: FileList | null) => {
+  const addFiles = async (list: FileList | null) => {
     if (!list) return
-    const next = [...files, ...Array.from(list)]
+    const next = [...files, ...await shrinkAll(Array.from(list))] // phone photos are shrunk before upload (the server refuses huge bodies)
     if (next.length > MAX_FILES) return setError(`Не больше ${MAX_FILES} файлов · Max ${MAX_FILES} files`)
     if (next.some(x => x.size > MAX_FILE_MB * 1024 * 1024)) return setError(`Файл больше ${MAX_FILE_MB} МБ · File over ${MAX_FILE_MB} MB`)
     setError(''); setFiles(next)
   }
 
   // Photo / PDF of a list → rows. They replace the empty rows and are added after filled ones; the client checks them.
-  const scan = async (file: File | undefined) => {
-    if (!file) return
+  const scan = async (picked: File | undefined) => {
+    if (!picked) return
     setState('scanning'); setError('')
+    const file = await shrinkImage(picked)
     const body = new FormData(); body.set('file', file)
     const res = await fetch(`/api/load/${token}/parse`, { method: 'POST', body })
     const json = await res.json().catch(() => null)
@@ -57,6 +59,9 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if ('error' in parsed) return setError(parsed.error)
+    // One request carries everything and the server takes about 4 MB: past that, ask to send the files in two goes.
+    const total = [...files, ...(invoice ? [invoice] : [])].reduce((n, f) => n + f.size, 0)
+    if (total > 4 * 1024 * 1024) return setError('Файлы слишком большие вместе — отправьте часть, потом остальные · Files too large together — send some, then the rest')
     setState('sending'); setError('')
     const body = new FormData()
     body.set('items', JSON.stringify(parsed.items))
@@ -145,7 +150,7 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
             <p className="truncate text-[12px] text-slate-500">{invoice ? invoice.name : 'PDF, Excel или фото · PDF, Excel or photo'}</p>
           </div>
           {invoice && <button type="button" onClick={e => { e.preventDefault(); setInvoice(null) }} aria-label="Убрать инвойс" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200"><X className="h-4 w-4" /></button>}
-          <input type="file" accept="image/*,.pdf,.xls,.xlsx,.doc,.docx" className="hidden" onChange={e => { setInvoice(e.target.files?.[0] ?? null); e.target.value = '' }} />
+          <input type="file" accept="image/*,.pdf,.xls,.xlsx,.doc,.docx" className="hidden" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; setInvoice(f ? await shrinkImage(f) : null) }} />
         </label>
 
         <div className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.04]">
