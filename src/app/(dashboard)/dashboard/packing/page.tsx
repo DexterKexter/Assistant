@@ -18,13 +18,13 @@ import { cn, fmtDate } from '@/lib/utils'
 
 type Ship = PackingShip & {
   id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_city: string | null
-  weight_tons: number | null; departure_date: string | null; client: { name: string } | null
+  weight_tons: number | null; departure_date: string | null; cargo_description: string | null; client: { name: string } | null
 }
 type Link = { shipment_id: string; submitted_at: string | null; expires_at: string }
 type Row = Ship & { list: ListState; invoice: boolean; done: boolean; late: number }
 type Tab = 'need' | 'no_list' | 'no_invoice' | 'done'
 
-const COLS = 'id, container_number, container_size, origin, destination_city, weight_tons, departure_date, packing_list, packing_at, invoice_at, invoice_amount, client:clients(name)'
+const COLS = 'id, container_number, container_size, origin, destination_city, weight_tons, departure_date, cargo_description, packing_list, packing_at, invoice_at, invoice_amount, client:clients(name)'
 const LIST: Record<ListState, string> = { have: 'Получен', asked: 'Ждём клиента', none: 'Нет' }
 const shipName = (s: { container_number: string | null; client: { name: string } | null }) => [s.container_number || 'без номера', s.client?.name].filter(Boolean).join(' · ')
 
@@ -58,6 +58,7 @@ export default function PackingPage() {
   useEffect(() => { load().then(setRows) }, [selectedId]) // selectedId: papers may change in the shipment window
 
   const all = rows ?? []
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   const of: Record<Tab, Row[]> = {
     need: all.filter(r => !r.done), no_list: all.filter(r => r.list !== 'have'), no_invoice: all.filter(r => !r.invoice), done: all.filter(r => r.done),
   }
@@ -97,13 +98,14 @@ export default function PackingPage() {
         ) : (
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="w-[215px]" /><col /><col className="hidden xl:table-column" /><col className="hidden w-[110px] xl:table-column" />
+              <col className="w-[190px]" /><col /><col className="w-[150px]" /><col className="hidden xl:table-column" /><col className="hidden w-[110px] xl:table-column" />
               <col className="w-[130px]" /><col className="w-[100px]" /><col className="w-[84px]" />
             </colgroup>
             <thead>
               <tr className="border-b border-slate-200/70 bg-slate-50 text-left text-[12px] font-medium text-slate-500">
                 <th className="px-4 py-2.5 font-medium">Контейнер</th>
                 <th className="px-3 py-2.5 font-medium">Клиент</th>
+                <th className="px-3 py-2.5 font-medium">Экспорт</th>
                 <th className="hidden px-3 py-2.5 font-medium xl:table-cell">Маршрут</th>
                 <th className="hidden px-3 py-2.5 text-right font-medium xl:table-cell">Вес нетто</th>
                 <th className="px-3 py-2.5 font-medium">Упак. лист</th>
@@ -118,13 +120,21 @@ export default function PackingPage() {
                     <div className="flex items-center gap-2.5">
                       <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
                       <div className="min-w-0">
-                        <p className="flex items-center gap-1.5 truncate font-semibold tabular-nums text-slate-900">{s.container_number || '—'}
-                          {s.late > 0 && <span className="rounded-md bg-red-50 px-1.5 py-px text-[11px] font-semibold text-red-600">опаздывает · {s.late} дн.</span>}</p>
-                        <p className="truncate text-[11.5px] text-slate-500">{[s.container_size && `${s.container_size} ft`, s.departure_date && `уехал ${fmtDate(s.departure_date)}`].filter(Boolean).join(' · ')}</p>
+                        <p className="truncate font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
+                        {s.container_size && <p className="truncate text-[11.5px] text-slate-500">{s.container_size} ft</p>}
                       </div>
                     </div>
                   </td>
-                  <td className="truncate px-3 py-2.5 font-medium text-slate-800">{s.client?.name || 'Без клиента'}</td>
+                  <td className="px-3 py-2.5">
+                    <p className="truncate font-medium text-slate-800">{s.client?.name || 'Без клиента'}</p>
+                    {s.cargo_description && <p className="truncate text-[11.5px] text-slate-500" title={s.cargo_description}>{s.cargo_description}</p>}
+                  </td>
+                  {/* Export date and how many days the papers are overdue (from the day after export). */}
+                  <td className="px-3 py-2.5">
+                    <p className="tabular-nums text-slate-800">{s.departure_date ? fmtDate(s.departure_date) : '—'}</p>
+                    {!s.done && (s.late > 0 ? <p className="text-[11.5px] font-medium text-red-600">{s.late} дн. без документов</p>
+                      : s.departure_date === today && <p className="text-[11.5px] font-medium text-slate-500">сегодня</p>)}
+                  </td>
                   <td className="hidden truncate px-3 py-2.5 text-slate-600 xl:table-cell">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</td>
                   <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 xl:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
                   <td className="px-3 py-2.5">
