@@ -698,7 +698,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
 
       {/* === AUTO TAB === the truck leg from the KZ border / customs to the client. */}
       {tab === 'auto' && !isCreateMode && (
-        <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] px-5 py-4">
+        <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] md:!shrink md:flex-1 px-5 py-4">
           <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Авто до клиента</p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
             <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Номер машины" field="truck_number" />
@@ -758,13 +758,15 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
           { label: 'Остаётся', Icon: TrendingUp, value: usd(m.revenue) },
         ]
         return (
+          <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] md:!shrink md:flex-1 px-5 py-4">
+          <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Финансы</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {tiles.map(({ field, label, Icon, value, hint }) => field && inlineField === field ? (
-              <div key={label} className="rounded-2xl bg-white p-2.5 ring-1 ring-slate-900/[0.04]"><EditField icon={<Icon className="w-3.5 h-3.5" />} label={label} field={field} type="number" /></div>
+              <div key={label} className="rounded-2xl bg-slate-50 p-2.5"><EditField icon={<Icon className="w-3.5 h-3.5" />} label={label} field={field} type="number" /></div>
             ) : (
               <button key={label} type="button" disabled={!canEdit || !field} onClick={() => field && startInlineEdit(field)}
-                className="flex min-w-0 items-center gap-3 rounded-2xl bg-white px-3 py-2.5 text-left ring-1 ring-slate-900/[0.04] transition-colors enabled:hover:bg-slate-50">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Icon className="h-4 w-4" /></div>
+                className="flex min-w-0 items-center gap-3 rounded-2xl bg-slate-50 px-3 py-2.5 text-left transition-colors enabled:hover:bg-slate-100">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600"><Icon className="h-4 w-4" /></div>
                 <div className="min-w-0">
                   {value
                     ? <p className="truncate text-[15px] font-bold leading-tight tabular-nums text-slate-900">{value}</p>
@@ -774,11 +776,12 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               </button>
             ))}
           </div>
+          </div>
         )
       })()}
 
       {tab === 'finance' && editing && (
-        <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-5">
+        <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] md:!shrink md:flex-1 p-5">
           <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Финансы</p>
           <div className="grid grid-cols-3 gap-3">
             {[
