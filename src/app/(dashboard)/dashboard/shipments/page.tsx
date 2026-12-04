@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'rea
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Tag, Box } from 'lucide-react'
+import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Tag, Box, Anchor, ArrowRight } from 'lucide-react'
 import { Place } from '@/components/place'
 import { RoutePoint } from '@/components/shipment-route-point'
 import { shipmentDateBounds, shipmentDateError, type ShipmentDateField } from '@/lib/shipment-dates'
@@ -13,6 +13,7 @@ import { ReferencesModal } from '@/components/references-modal'
 import { ContainerArt, containerTypeColor } from '@/components/container-art'
 import { NewCargoRequest } from '@/components/new-cargo-request'
 import { SearchableSelect } from '@/components/searchable-select'
+import { nextHints, type RouteKey, type RouteRow } from '@/lib/route-suggest'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { fmtDate } from '@/lib/utils'
 import { useShipmentModal } from '@/lib/shipment-modal'
@@ -96,7 +97,17 @@ interface RefLookups {
   carriers: { id: string; name: string }[]
   recipients: { id: string; name: string }[]
   refs: Record<string, string[]>
+  history: RouteRow[] // past routes, for the next-point hints
 }
+
+// The same five route points as the cargo request window: shipment field, label, icon, Справочники category, hint key.
+const NEW_ROUTE: [string, string, typeof Ship, string, RouteKey][] = [
+  ['origin', 'Откуда', Ship, 'city', 'origin'],
+  ['port', 'Порт перевалки', Anchor, 'port', 'port'],
+  ['via', 'Промежуточный', MapPin, 'via', 'transit'],
+  ['destination_station', 'Погранпереход КЗ', Filter, 'station', 'station'],
+  ['destination_city', 'Куда', Ship, 'city', 'destination'],
+]
 
 export default function ShipmentsPage() {
   const PAGE_SIZE = 50
@@ -244,7 +255,7 @@ export default function ShipmentsPage() {
       supabase.from('carriers').select('id, name').order('name'),
       supabase.from('recipients').select('id, name').order('name'),
       supabase.from('reference_items').select('category, name').order('name'),
-      supabase.from('shipments').select('client_id,carrier_id,recipient_id,sender_name,origin,destination_station,destination_city,cargo_description').limit(10000),
+      supabase.from('shipments').select('client_id,carrier_id,recipient_id,sender_name,origin,port,via,destination_station,destination_city,cargo_description').limit(10000),
     ])
 
     // Count usage per value to sort by popularity
@@ -298,6 +309,10 @@ export default function ShipmentsPage() {
       carriers: sortByCount(ca || [], counts.carrier_id, 'id'),
       recipients: sortByCount(re || [], counts.recipient_id, 'id'),
       refs,
+      history: (stats || []).map((r: Record<string, unknown>) => ({
+        origin: r.origin as string | null, port: r.port as string | null, transit: r.via as string | null,
+        station: r.destination_station as string | null, destination: r.destination_city as string | null,
+      })),
     })
   }
 
@@ -328,7 +343,7 @@ export default function ShipmentsPage() {
     if (!CONTAINER_NUMBER_PATTERN.test(newRow.container_number || '')) return
     setSavingNew(true)
     const payload: Record<string, unknown> = {}
-    const numFields = ['container_size']
+    const numFields = ['container_size', 'delivery_cost', 'price']
     for (const [k, v] of Object.entries(newRow)) {
       if (!v) continue
       payload[k] = numFields.includes(k) ? Number(v) : v
@@ -346,6 +361,12 @@ export default function ShipmentsPage() {
   }
 
   const setNew = (k: string, v: string) => setNewRow(prev => ({ ...prev, [k]: v }))
+  // A route point missing from Справочники is added there right away (as in the cargo request window).
+  const addRef = (category: string) => async (name: string) => {
+    const { error } = await supabase.from('reference_items').insert({ category, name })
+    if (error) return alert(`Не удалось добавить в справочник: ${error.message}`)
+    setLookups(l => l && { ...l, refs: { ...l.refs, [category]: [...(l.refs[category] ?? []), name] } })
+  }
 
   const activeFiltersCount = [carrierFilter, clientFilter, dateFrom, dateTo].filter(Boolean).length
   const clearFilters = () => { setCarrierFilter(''); setClientFilter(''); setDateFrom(''); setDateTo('') }
@@ -728,64 +749,66 @@ export default function ShipmentsPage() {
                 </div>
               </div>
 
-              {/* === Маршрут === */}
+              {/* === Маршрут: every point the container passes, as in the cargo request window === */}
               <div>
                 <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider mb-2 px-1">Маршрут</p>
                 <div className="bg-white/60 rounded-2xl p-4 ring-1 ring-white/80">
-                  {/* Timeline icons aligned with selects below (4 cols) */}
-                  <div className="hidden sm:block relative mb-3">
-                    {/* Connector lines between adjacent route icons (1-2 and 2-3) */}
-                    <div
-                      className={`absolute top-5 h-0.5 ${newRow.origin && newRow.destination_station ? 'bg-slate-400' : 'bg-slate-200'}`}
-                      style={{ left: 'calc(12.5% + 20px)', right: 'calc(62.5% + 20px)' }}
-                    />
-                    <div
-                      className={`absolute top-5 h-0.5 ${newRow.destination_station && newRow.destination_city ? 'bg-slate-400' : 'bg-slate-200'}`}
-                      style={{ left: 'calc(37.5% + 20px)', right: 'calc(37.5% + 20px)' }}
-                    />
-                    <div className="grid grid-cols-4 gap-3 relative">
-                      <div className="flex flex-col items-center">
-                        <div className={`relative z-10 w-10 h-10 rounded-full flex items-center justify-center transition-all ${newRow.origin ? 'bg-slate-800 text-white shadow-md' : 'bg-white ring-2 ring-dashed ring-slate-300 text-slate-400'}`}>
-                          <Ship className="w-4 h-4" />
+                  {(() => {
+                    const hint = nextHints(lookups.history, { origin: newRow.origin, port: newRow.port, transit: newRow.via, station: newRow.destination_station, destination: newRow.destination_city })
+                    return (
+                      <>
+                        <div className="mb-3 hidden grid-cols-5 gap-3 sm:grid">
+                          {NEW_ROUTE.map(([field, label, Icon]) => (
+                            <div key={field} className="flex flex-col items-center">
+                              <div className={`relative z-10 flex h-10 w-10 items-center justify-center rounded-full transition-all ${newRow[field] ? `${field === 'destination_city' ? 'bg-emerald-500' : 'bg-slate-800'} text-white shadow-md` : 'bg-white text-slate-400 ring-2 ring-dashed ring-slate-300'}`}><Icon className="h-4 w-4" /></div>
+                              <p className="mt-1.5 text-center text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
+                            </div>
+                          ))}
                         </div>
-                        <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mt-1.5">Откуда</p>
-                      </div>
-                      <div className="flex flex-col items-center">
-                        <div className={`relative z-10 w-10 h-10 rounded-full flex items-center justify-center transition-all ${newRow.destination_station ? 'bg-slate-600 text-white shadow-md' : 'bg-white ring-2 ring-dashed ring-slate-300 text-slate-400'}`}>
-                          <Filter className="w-4 h-4" />
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+                          {NEW_ROUTE.map(([field, label, , category, key]) => (
+                            <div key={field} className="min-w-0">
+                              <SearchableSelect placeholder={label} onCreate={addRef(category)} options={(lookups.refs[category] || []).map(n => ({ value: n, label: n }))} value={newRow[field] || ''} onChange={v => setNew(field, v)} />
+                              {/* Most common next point after the previous one; click fills it. */}
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {hint?.key === key && hint.hints.map(h => (
+                                  <button key={h.value} type="button" onClick={() => setNew(field, h.value)} title={h.pct === null ? 'Обычный маршрут' : `${h.pct}% перевозок`}
+                                    className="flex h-6 max-w-full items-center gap-1 rounded-md bg-white px-2 text-[11px] font-medium text-slate-700 ring-1 ring-slate-200 hover:ring-indigo-300">
+                                    <span className="truncate">{h.value}</span>{h.pct !== null && <span className="tabular-nums text-slate-400">{h.pct}%</span>}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
                         </div>
-                        <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mt-1.5">Граница</p>
-                      </div>
-                      <div className="flex flex-col items-center">
-                        <div className={`relative z-10 w-10 h-10 rounded-full flex items-center justify-center transition-all ${newRow.destination_city ? 'bg-emerald-500 text-white shadow-md' : 'bg-white ring-2 ring-dashed ring-slate-300 text-slate-400'}`}>
-                          <Ship className="w-4 h-4" />
-                        </div>
-                        <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mt-1.5">Доставка</p>
-                      </div>
-                      <div className="flex flex-col items-center">
-                        <div className={`relative z-10 w-10 h-10 rounded-full flex items-center justify-center transition-all ${newRow.delivery_cost ? 'bg-indigo-500 text-white shadow-md' : 'bg-white ring-2 ring-dashed ring-slate-300 text-slate-400'}`}>
-                          <DollarSign className="w-4 h-4" />
-                        </div>
-                        <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mt-1.5">Стоимость</p>
-                      </div>
-                    </div>
-                  </div>
+                        {newRow.origin && newRow.destination_city && (
+                          <p className="mt-3 flex flex-wrap items-center gap-1 text-[12px] text-slate-500">
+                            {NEW_ROUTE.map(([field]) => newRow[field]).filter(Boolean).map((p, i) => (
+                              <span key={i} className="flex items-center gap-1">{i > 0 && <ArrowRight className="size-3 text-slate-300" aria-hidden="true" />}{p}</span>
+                            ))}
+                          </p>
+                        )}
+                      </>
+                    )
+                  })()}
+                </div>
+              </div>
 
-                  {/* Selects + cost on same row */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <SearchableSelect options={(lookups.refs.city || []).map(n => ({ value: n, label: n }))} value={newRow.origin || ''} onChange={v => setNew('origin', v)} placeholder="Пункт отправления" />
-                    <SearchableSelect options={(lookups.refs.station || []).map(n => ({ value: n, label: n }))} value={newRow.destination_station || ''} onChange={v => setNew('destination_station', v)} placeholder="Погранпереход" />
-                    <SearchableSelect options={(lookups.refs.city || []).map(n => ({ value: n, label: n }))} value={newRow.destination_city || ''} onChange={v => setNew('destination_city', v)} placeholder="Пункт доставки" />
-                    <div className="relative">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[13px] font-medium pointer-events-none">$</span>
-                      <input
-                        type="number"
-                        placeholder="Стоимость доставки"
-                        value={newRow.delivery_cost || ''}
-                        onChange={e => setNew('delivery_cost', e.target.value || '')}
-                        className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-6 pr-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300"
-                      />
-                    </div>
+              {/* === Деньги === */}
+              <div>
+                <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider mb-2 px-1">Стоимость</p>
+                <div className="bg-white/60 rounded-2xl p-4 ring-1 ring-white/80">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {([['delivery_cost', 'Доставка до РК, $'], ['price', 'Цена клиенту, $']] as const).map(([field, label]) => (
+                      <label key={field} className="block">
+                        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+                        <span className="relative block">
+                          <DollarSign className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                          <input type="number" inputMode="decimal" value={newRow[field] || ''} onChange={e => setNew(field, e.target.value || '')} placeholder="—"
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-7 pr-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300" />
+                        </span>
+                      </label>
+                    ))}
                   </div>
                 </div>
               </div>
