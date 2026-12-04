@@ -10,7 +10,7 @@ import { tg } from '@/lib/telegram'
 // 1. "#0022 container provided [MSKU1234567]" (number typed or on a photo) → request gets the container,
 //    a shipment is created from the request (pipeline: «Загрузка»).
 // 2. Port waybill / weighbridge ticket (photo or PDF) captioned "#0022" → container, net weight, seal and
-//    ticket number are read off it, the file goes to the shipment; the weight sets «Экспорт» (departure_date) in the database.
+//    ticket number are read off it, the file goes to the shipment, departure_date = today if empty (pipeline: «Экспорт»).
 
 // Reading a few fields off a photo: the small model is enough; the check digit and the confirm button catch misreads.
 const MODEL = 'anthropic/claude-haiku-5.5'
@@ -241,11 +241,13 @@ export async function waybillButton(cb: Cb) {
     const up = await db.storage.from('shipment-docs').upload(path, bytes, { contentType: mime })
     if (up.error) throw up.error
     const url = db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
-    const { data: s } = await db.from('shipments').select('photos, excel_files, notes').eq('id', shipmentId).single()
+    const { data: s } = await db.from('shipments').select('photos, excel_files, notes, departure_date').eq('id', shipmentId).single()
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date())
     const line = [`Накладная из порта (${by}, ${today.split('-').reverse().join('.')})`, d.ticket && `№${d.ticket}`, d.grossKg && `брутто с контейнером ${kg(d.grossKg)}`, d.netWeightKg && `груз ≈ ${kg(d.netWeightKg)}`, d.seal && `пломба ${d.seal}`].filter(Boolean).join(', ')
     const { error } = await db.from('shipments').update({
-      container_number: d.container, // the weight below sets «Экспорт» (trigger shipments_weight_is_export)
+      container_number: d.container,
+      // The weighing = loading is over and the container left: «Экспорт» is today unless already set. Only the bot does this, not a hand-typed weight.
+      ...(s?.departure_date ? {} : { departure_date: today }),
       ...(d.seal ? { seal_number: d.seal } : {}),
       ...(d.ticket ? { weighbridge_ticket: d.ticket } : {}),
       ...(d.grossKg ? { gross_kg: d.grossKg } : {}),
