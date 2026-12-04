@@ -1,10 +1,10 @@
-import type { createServiceClient } from '@/lib/crm'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { tg } from '@/lib/telegram'
 import { itemsTotal } from '@/lib/loading-sheet'
 
 // The packing list is what a customs declaration is made from: open the card on «Таможня» (declarant_request_at)
 // and tell every declarant in Telegram. A resubmitted list says «обновлён» and reopens a card already marked ready.
-export async function toDeclarants(db: ReturnType<typeof createServiceClient>, shipmentId: string, items: Parameters<typeof itemsTotal>[0], files: number, again: boolean) {
+export async function toDeclarants(db: SupabaseClient, shipmentId: string, items: Parameters<typeof itemsTotal>[0], files: number, again: boolean) {
   const { data: s } = await db.from('shipments')
     .update({ declarant_request_at: new Date().toISOString(), declaration_at: null })
     .eq('id', shipmentId).select('container_number, container_size, origin, destination_station, destination_city, cargo_description, clients(name)').single()

@@ -1,5 +1,4 @@
 import { createClient } from '@/lib/supabase/server'
-import { createServiceClient } from '@/lib/crm'
 import { toDeclarants } from '@/lib/declarants'
 import { cleanItems, isImage, MAX_FILE_MB, safeName } from '@/lib/loading-sheet'
 import { parsePackingFile } from '@/lib/packing-parse'
@@ -11,7 +10,9 @@ import { parsePackingFile } from '@/lib/packing-parse'
 //   mode=invoice + file                   → the file goes to the documents and marks «Инвойс»; returns its url
 export async function POST(req: Request, ctx: RouteContext<'/api/shipments/[id]/packing'>) {
   const { id } = await ctx.params
-  const { data: role } = await (await createClient()).rpc('get_user_role')
+  // The staff member's own session: the database's rules decide what they may change, no service key needed.
+  const db = await createClient()
+  const { data: role } = await db.rpc('get_user_role')
   if (!['admin', 'manager', 'declarant'].includes(role as string)) return new Response('forbidden', { status: 403 })
 
   const form = await req.formData()
@@ -25,7 +26,6 @@ export async function POST(req: Request, ctx: RouteContext<'/api/shipments/[id]/
     return 'error' in r ? Response.json(r, { status: 400 }) : Response.json(r)
   }
 
-  const db = createServiceClient()
   const { data: s } = await db.from('shipments').select('photos, excel_files, packing_list').eq('id', id).maybeSingle()
   if (!s) return new Response('not found', { status: 404 })
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
