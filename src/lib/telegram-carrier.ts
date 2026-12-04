@@ -104,7 +104,8 @@ async function ensureShipment(db: SupabaseClient, r: Request, container: string)
     const { data, error } = await db.from('shipments').insert({
       client_id: r.client_id, container_number: container, container_size: r.container_size, container_type: r.container_type,
       origin: r.origin, port: r.port, via: r.transit, destination_station: r.station, destination_city: r.destination, delivery_cost: r.delivery_cost, price: r.price, carrier_id: r.carrier_id, sender_id: r.sender_id,
-      sender_name: r.sender_name ?? r.sender?.name ?? null, loading_date: r.loading_date, manager_id: r.created_by,
+      sender_name: r.sender_name ?? r.sender?.name ?? null, manager_id: r.created_by,
+      loading_date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date()), // the fact: the day the carrier reported it, not the request's planned date
       notes: `Из заявки #${pad(r.request_number)}`,
     }).select('id').single()
     if (error || !data) throw new Error(`shipment insert: ${error?.message}`)
