@@ -90,18 +90,18 @@ export default function ProcessPage() {
           <div className="flex w-max items-start gap-0 p-8">
             {nodes.map((n, i) => (
               <div key={n.id} className="flex items-start">
-                <div className="flex w-64 flex-col items-center">
+                <div className="flex w-80 flex-col items-center">
                   <button type="button" onClick={() => edit(n)} disabled={!canEdit}
                     className="group w-full rounded-xl bg-white p-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.06),0_8px_24px_-8px_rgba(15,23,42,0.12)] ring-1 ring-slate-900/[0.08] transition enabled:hover:ring-indigo-300">
                     <div className="flex items-center gap-2.5">
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">{icon(n.icon, 'size-4')}</span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[10.5px] font-medium leading-none text-slate-400">Шаг {i + 1}</p>
-                        <p className="mt-1 truncate text-[14px] font-bold leading-tight text-slate-900">{n.title}</p>
+                        <p className="text-[11.5px] font-medium leading-none text-slate-500">Шаг {i + 1}</p>
+                        <p className="mt-1 text-[15px] font-bold leading-tight text-slate-900">{n.title}</p>
                       </div>
                       {canEdit && <Pencil className="size-3.5 shrink-0 text-slate-300 opacity-0 transition group-hover:opacity-100" />}
                     </div>
-                    {n.note && <p className="mt-2 text-[12px] leading-snug text-slate-500">{n.note}</p>}
+                    {n.note && <p className="mt-2 text-[13.5px] leading-snug text-slate-700">{n.note}</p>}
                     <Actors keys={n.actors} />
                   </button>
 
@@ -114,9 +114,9 @@ export default function ProcessPage() {
                           className="w-full rounded-lg bg-white px-2.5 py-2 text-left ring-1 ring-slate-900/[0.08] transition enabled:hover:ring-indigo-300">
                           <div className="flex items-center gap-2">
                             <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">{icon(b.icon, 'size-3.5')}</span>
-                            <p className="min-w-0 flex-1 text-[12.5px] font-semibold leading-tight text-slate-800">{b.title}</p>
+                            <p className="min-w-0 flex-1 text-[14px] font-semibold leading-tight text-slate-900">{b.title}</p>
                           </div>
-                          {b.note && <p className="mt-1 text-[11px] leading-snug text-slate-500">{b.note}</p>}
+                          {b.note && <p className="mt-1.5 text-[13px] leading-snug text-slate-700">{b.note}</p>}
                           <Actors keys={b.actors} />
                         </button>
                       </div>
@@ -151,7 +151,7 @@ export default function ProcessPage() {
             ))}
             {!nodes.length && (canEdit
               ? <button type="button" onClick={() => setDraft(blank(null))}
-                  className="flex h-[60px] w-64 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-white/70 text-[13px] font-medium text-slate-500 hover:border-slate-400 hover:text-slate-700"><Plus className="size-4" />Первая операция</button>
+                  className="flex h-[60px] w-80 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-white/70 text-[13px] font-medium text-slate-500 hover:border-slate-400 hover:text-slate-700"><Plus className="size-4" />Первая операция</button>
               : <p className="px-10 py-14 text-[14px] text-slate-500">Операций пока нет</p>)}
           </div>
         </div>
@@ -218,8 +218,8 @@ function Actors({ keys }: { keys: string[] | null }) {
   return (
     <div className="mt-2 flex flex-wrap gap-1">
       {list.map(k => (
-        <span key={k} className={cn('flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium', ACTORS[k].tone ?? 'bg-slate-100 text-slate-600')}>
-          {createElement(ACTORS[k].icon, { className: 'size-3', 'aria-hidden': true })}{ACTORS[k].label}
+        <span key={k} className={cn('flex items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-medium', ACTORS[k].tone ?? 'bg-slate-100 text-slate-700')}>
+          {createElement(ACTORS[k].icon, { className: 'size-3.5', 'aria-hidden': true })}{ACTORS[k].label}
         </span>
       ))}
     </div>
