@@ -12,6 +12,11 @@ assert.equal(at({ weight_tons: 20 }), 'no_packing')
 assert.equal(at({ weight_tons: 20, has_packing: true }), 'no_invoice')
 assert.equal(at({ weight_tons: 20, has_packing: true, has_invoice: true }), 'ready')
 assert.equal(at({ departure_date: '2026-11-20' }), 'to_port')
+// Weighed and left together: the papers come first, then the trip to the port.
+assert.equal(at({ departure_date: '2026-12-02', weight_tons: 24 }), 'no_packing')
+assert.equal(at({ departure_date: '2026-12-02', weight_tons: 24, has_packing: true }), 'no_invoice')
+assert.equal(at({ departure_date: '2026-12-02', weight_tons: 24, has_packing: true, has_invoice: true }), 'to_port')
+assert.equal(at({ departure_date: '2026-12-02', export_date: '2026-12-03', weight_tons: 24 }), 'in_port') // at the port: the step is the port
 assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25' }), 'in_port')
 assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25', tracking_status: 'Bandar Abbas → Amirabad · departed · 30.11.2026', tracking_at: '2026-11-30T10:00:00Z' }), 'no_bl')
 assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25', has_bl: true, tracking_status: 'Bandar Abbas → Amirabad · departed · 30.11.2026', tracking_at: '2026-11-30T10:00:00Z' }), 'on_vessel')

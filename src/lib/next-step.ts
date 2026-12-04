@@ -45,6 +45,11 @@ export function stepOf(s: Ship, now: number): StepKey {
   if (s.arrival_date) return s.to_russia ? 'ru_transit' : s.has_docs ? 'border' : 'border_no_docs'
   const left = s.departure_date || s.export_date
   if (left) {
+    // The weighing is the departure (the bot sets both at once): the client's papers are still due on the way to the port.
+    if (s.weight_tons && !s.export_date && !s.via_date && !s.pre_border_at) {
+      if (!s.has_packing) return 'no_packing'
+      if (!s.has_invoice) return 'no_invoice'
+    }
     if (s.pre_border_at) return 'pre_border'
     const quiet = !s.tracking_at || now - Date.parse(s.tracking_at) > 30 * DAY
     if (quiet && now - Date.parse(left) > STALE_DAYS * DAY) return 'stale'
