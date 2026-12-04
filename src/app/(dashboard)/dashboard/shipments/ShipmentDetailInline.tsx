@@ -12,7 +12,7 @@ import { ShipmentTimeline, type PlaceField, type TimelineField } from '@/compone
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin, Stamp, TrendingUp } from 'lucide-react'
+import { Ship, X, Filter, Package, FileText, Wallet, User, Building2, Truck, Pencil, Check, Save, Trash2, Upload, Image, Plus, Send, MessageSquare, Lock, Weight, ClipboardList, MoreHorizontal, Anchor, MapPin, Stamp, TrendingUp, Container } from 'lucide-react'
 import { getShipmentStatus, type Shipment } from '@/types/database'
 import { DetailIcon } from '@/components/detail-icon'
 import { useProfile } from '@/lib/useProfile'
@@ -126,7 +126,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     const value = overrideValue !== undefined ? overrideValue : inlineValue
     const field = inlineField
 
-    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg']
+    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg', 'tare_kg']
     const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date', 'truck_date']
     const fkFields = ['client_id', 'carrier_id', 'recipient_id', 'sender_id', 'truck_carrier_id']
 
@@ -335,7 +335,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const handleSave = async () => {
     setSaving(true)
 
-    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg']
+    const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg', 'tare_kg']
     const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date', 'truck_date']
 
     // Build clean payload
@@ -809,10 +809,12 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       {/* Loading paperwork: seal, gross weight (container + cargo) and net cargo weight — what the documents are checked against. */}
       {tab === 'documents' && !isCreateMode && (
         <div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {([
               { field: 'seal_number', label: 'Пломба', Icon: Lock, value: shipment.seal_number, type: 'text' as const },
               { field: 'gross_kg', label: 'Брутто', Icon: Weight, value: shipment.gross_kg ? `${Number(shipment.gross_kg).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
+              // Tare = empty container, from the door photo the carrier sends when the container is provided.
+              { field: 'tare_kg', label: 'Тара', Icon: Container, value: shipment.tare_kg ? `${Number(shipment.tare_kg).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
               // Net = cargo only (weight_tons, filled by the bot from the waybill); shown in kg like gross, edited in tonnes.
               { field: 'weight_tons', label: (editing || inlineField === 'weight_tons') ? 'Нетто, т' : 'Нетто', Icon: Package, value: shipment.weight_tons ? `${Math.round(Number(shipment.weight_tons) * 1000).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
             ]).map(({ field, label, Icon, value, type }) => (editing || inlineField === field) ? (

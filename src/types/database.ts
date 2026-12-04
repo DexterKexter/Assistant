@@ -92,6 +92,7 @@ export interface Shipment {
   returned_at?: string | null
   weighbridge_ticket: string | null
   gross_kg: number | null
+  tare_kg: number | null
   packing_list: { name: string; qty: number; weight_kg: number | null }[] | null
   days_count: number | null
   additional_cost: number | null

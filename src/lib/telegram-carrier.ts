@@ -79,9 +79,12 @@ const TICKET = z.object({
 })
 
 // Ticket NET (2nd − 1st weighing) is cargo + empty container, so cargo = NET − tare.
-// ponytail: typical tares, not the one painted on the door; read that off the photo if precision matters.
+// The tare painted on the door (shipments.tare_kg, read when the container is provided); typical tares when unknown.
 const TARE: Record<number, number> = { 20: 2200, 40: 3800 }
-export const cargoWeight = (net: number, size: number | null) => Math.max(0, net - (TARE[size ?? 40] ?? TARE[40]))
+export const cargoWeight = (net: number, size: number | null, tare?: number | null) => Math.max(0, net - (tare || TARE[size ?? 40] || TARE[40]))
+// An empty 20'/40' weighs ~1.8–4.8 t: anything else is a misread (lb, max gross, payload).
+export const tareOk = (t: number | null | undefined) => (t && t >= 1500 && t <= 5500 ? Math.round(t) : null)
+const TARE_FIELD = z.number().nullable().describe('TARE weight in kg painted on the container door (the TARE line, not MAX GROSS / PAYLOAD / CUBE; kg, not lb); null if not readable')
 
 const pad = (n: number) => n.toString().padStart(4, '0')
 const kg = (n: number) => `${n.toLocaleString('ru-RU')} kg`
@@ -120,11 +123,11 @@ export async function provided(chatId: number, messageId: number, fromId: number
   const cmd = parseProvided(text)!
   const db = createServiceClient()
   // Only requests the bot posted to this group: a carrier can't touch another carrier's request.
-  const { data: request } = await db.from('cargo_requests').select('id, carrier_provided_at, container_number, container_size')
+  const { data: request } = await db.from('cargo_requests').select('id, carrier_provided_at, container_number, container_size, shipment_id')
     .eq('request_number', cmd.number).eq('carrier_chat_id', chatId).maybeSingle()
   if (!request) return say(`Request #${pad(cmd.number)} not found in this group.`)
   // Container already provided: a file now is the port waybill.
-  if (request.carrier_provided_at && file) return waybill(chatId, messageId, fromId, cmd.number, request.container_number, request.container_size, file)
+  if (request.carrier_provided_at && file) return waybill(chatId, messageId, fromId, cmd.number, request.container_number, request.container_size, request.shipment_id, file)
 
   let container = cmd.container
   // Photo first, "provided #0022" after: take this person's photo from the last 15 minutes (the group archive).
@@ -134,11 +137,15 @@ export async function provided(chatId: number, messageId: number, fromId: number
       .gte('sent_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).order('sent_at', { ascending: false }).limit(1).maybeSingle()
     if (recent?.file_id) file = { file_id: recent.file_id }
   }
-  if (!container && file) {
+  // The door photo: container number (unless typed) and the TARE painted on it — for the cargo net later.
+  let tare: number | null = null
+  if (file) {
     await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
     try {
-      container = normContainer((await read(file, z.object({ container: CONTAINER_FIELD }),
-        'Read the shipping container number (ISO 6346: owner code 4 letters, 6 digits, check digit) on this photo. Do not guess.')).container)
+      const r = await read(file, z.object({ container: CONTAINER_FIELD, tareKg: TARE_FIELD }),
+        'Read the shipping container number (ISO 6346: owner code 4 letters, 6 digits, check digit) and the TARE weight in kg painted on the door, on this photo. Do not guess.')
+      container ??= normContainer(r.container)
+      tare = tareOk(r.tareKg)
     } catch (e) {
       console.error('container photo', e)
     }
@@ -148,17 +155,18 @@ export async function provided(chatId: number, messageId: number, fromId: number
 
   return say([
     `📦 Request #${pad(cmd.number)} — container provided`,
-    `🔢 Container: ${container}${file ? ' (read from photo)' : ''}`,
+    `🔢 Container: ${container}${file && !cmd.container ? ' (read from photo)' : ''}`,
     ...(containerValid(container) ? [] : ['⚠️ Check digit does not match — please verify the number.']),
+    tare ? `⚖️ Tare (empty container): ${kg(tare)}` : '⚖️ Tare: — send a photo of the door with the TARE line',
     '',
     'Confirm?',
   ].join('\n'), { reply_markup: { inline_keyboard: [[
-    { text: '✅ Yes, confirm', callback_data: `prov:ok:${fromId}:${cmd.number}:${container}` },
+    { text: '✅ Yes, confirm', callback_data: `prov:ok:${fromId}:${cmd.number}:${container}:${tare ?? ''}` },
     { text: '✖ Cancel', callback_data: `prov:no:${fromId}` },
   ]] } })
 }
 
-async function waybill(chatId: number, messageId: number, fromId: number, number: number, provided: string | null, size: number | null, file: TgFile) {
+async function waybill(chatId: number, messageId: number, fromId: number, number: number, provided: string | null, size: number | null, shipmentId: string | null, file: TgFile) {
   const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
   await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
   let t: z.infer<typeof TICKET>
@@ -170,7 +178,9 @@ async function waybill(chatId: number, messageId: number, fromId: number, number
   }
   const container = normContainer(t.container) ?? provided
   const net = t.netWeightKg && t.netWeightKg > 0 ? Math.round(t.netWeightKg) : null
-  const cargo = net ? cargoWeight(net, size) : null
+  const { data: sh } = shipmentId ? await createServiceClient().from('shipments').select('tare_kg').eq('id', shipmentId).maybeSingle() : { data: null }
+  const tare = (sh?.tare_kg as number | null) ?? null
+  const cargo = net ? cargoWeight(net, size, tare) : null
   if (!container) return say(`Couldn't read the container number. Please resend with caption: #${pad(number)} MSKU1234567`)
   const { data: draft } = await createServiceClient().from('telegram_carrier_drafts')
     .insert({ from_id: fromId, data: { number, container, grossKg: net, netWeightKg: cargo, seal: t.seal, ticket: t.ticket, file } }).select('id').single()
@@ -180,7 +190,7 @@ async function waybill(chatId: number, messageId: number, fromId: number, number
     `🔢 Container: ${container}`,
     ...(provided && provided !== container ? [`⚠️ Differs from the provided container ${provided}`] : []),
     ...(containerValid(container) ? [] : ['⚠️ Check digit does not match — please verify the number.']),
-    net && cargo !== null ? `⚖️ Gross (with container): ${kg(net)}\n📦 Cargo: ${kg(cargo)} (minus empty container ~${kg(net - cargo)})` : '⚖️ Weight: — (not found)',
+    net && cargo !== null ? `⚖️ Gross (with container): ${kg(net)}\n📦 Cargo: ${kg(cargo)} (minus empty container ${tare ? '' : '~'}${kg(net - cargo)})` : '⚖️ Weight: — (not found)',
     ...(t.seal ? [`🔒 Seal: ${t.seal}`] : []),
     ...(t.ticket ? [`🧾 Ticket: ${t.ticket}`] : []),
     '',
@@ -200,7 +210,7 @@ const stamp = (cb: Cb, footer: string) =>
 const REQUEST_COLS = 'id, request_number, shipment_id, carrier_provided_at, container_number, client_id, container_size, container_type, origin, destination, carrier_id, sender_id, sender_name, loading_date, created_by, port, transit, station, delivery_cost, price, sender:senders(name)'
 
 export async function providedButton(cb: Cb) {
-  const [, action, author, number, container] = cb.data.split(':')
+  const [, action, author, number, container, tare] = cb.data.split(':')
   const notice = (text: string) => tg('answerCallbackQuery', { callback_query_id: cb.id, text })
   if (Number(author) !== cb.from.id) return notice('Only the person who sent the command can confirm')
   if (action !== 'ok') return Promise.all([stamp(cb, '✖ Cancelled'), notice('Cancelled')])
@@ -211,7 +221,8 @@ export async function providedButton(cb: Cb) {
     .eq('request_number', Number(number)).eq('carrier_chat_id', cb.message.chat.id).select(REQUEST_COLS).maybeSingle()
   if (!data) return notice('Request not found')
   try {
-    await ensureShipment(db, data as unknown as Request, container)
+    const id = await ensureShipment(db, data as unknown as Request, container)
+    if (tareOk(Number(tare))) await db.from('shipments').update({ tare_kg: Number(tare) }).eq('id', id)
   } catch (e) {
     console.error('provided shipment', e)
   }
@@ -295,15 +306,16 @@ export async function parseTicket(chatId: number, replyTo: number, file: TgFile,
   const [{ data: req }, { data: ship }] = container
     ? await Promise.all([
         db.from('cargo_requests').select('request_number, container_size').eq('container_number', container).order('created_at', { ascending: false }).limit(1).maybeSingle(),
-        db.from('shipments').select('container_size').eq('container_number', container).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+        db.from('shipments').select('container_size, tare_kg').eq('container_number', container).order('created_at', { ascending: false }).limit(1).maybeSingle(),
       ])
     : [{ data: null }, { data: null }]
   const size = (ship?.container_size ?? req?.container_size ?? (t.size === 20 || t.size === 40 ? t.size : null)) as number | null
   const n = (v: number) => `${v.toLocaleString(en ? 'en-US' : 'ru-RU')} ${en ? 'kg' : 'кг'}`
   const gross = t.grossKg && t.grossKg > 0 ? Math.round(t.grossKg) : null
+  const tare = (ship?.tare_kg as number | null) ?? null
   const weight = (s: number) => [
-    `➖ ${en ? `Container tare ${s} ft` : `Тара контейнера ${s} ft`}: ${n(TARE[s])}`,
-    `📦 ${en ? 'Net (cargo)' : 'Нетто (груз)'}: ${n(cargoWeight(gross!, s))}`,
+    `➖ ${tare ? (en ? 'Container tare (on the door)' : 'Тара контейнера (с двери)') : en ? `Container tare ${s} ft` : `Тара контейнера ${s} ft`}: ${n(tare || TARE[s])}`,
+    `📦 ${en ? 'Net (cargo)' : 'Нетто (груз)'}: ${n(cargoWeight(gross!, s, tare))}`,
   ]
   return say([
     en ? '📄 Weighbridge ticket — parsed' : '📄 Весовая накладная — разбор',
@@ -317,7 +329,7 @@ export async function parseTicket(chatId: number, replyTo: number, file: TgFile,
     '',
     ...(gross
       ? [`⚖️ ${en ? 'Gross (with container)' : 'Брутто (с контейнером)'}: ${n(gross)}`,
-         ...(size ? weight(size) : [en ? 'Size unknown — both options:' : 'Размер не указан — оба варианта:', ...weight(20), ...weight(40)])]
+         ...(size || tare ? weight(size ?? 40) : [en ? 'Size unknown — both options:' : 'Размер не указан — оба варианта:', ...weight(20), ...weight(40)])]
       : [en ? '⚖️ Weight: — (not found)' : '⚖️ Вес: — (не найден)']),
     ...(container && !req && !ship ? ['', en ? `⚠️ Container ${container} is not in the system — no request or shipment.` : `⚠️ Контейнера ${container} нет в базе — ни заявки, ни перевозки.`] : []),
     ...(req ? ['', en ? `🔗 Request #${pad(req.request_number)}` : `🔗 Заявка #${pad(req.request_number)}`] : []),
