@@ -160,7 +160,7 @@ export default function PackingPage() {
 // A paper's state in a row: a tick when it is in, a clock while the client has the link, plain grey when missing.
 function Mark({ ok, wait, children }: { ok: boolean; wait?: boolean; children: string }) {
   return (
-    <span className={cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600')}>
+    <span className={cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-100 text-emerald-700' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')}>
       {ok ? <Check className="size-3.5" aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
       {children}
     </span>
