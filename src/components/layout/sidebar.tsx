@@ -33,7 +33,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
     { href: '/dashboard/process', label: 'Процесс', icon: Workflow },
   ] },
   { label: 'Операции', items: [
-    { href: '/dashboard/cargo-requests', label: 'Загрузочные листы', icon: ClipboardList },
+    { href: '/dashboard/cargo-requests', label: 'Листы', icon: ClipboardList },
     { href: '/dashboard/shipments', label: 'Перевозки', icon: Ship },
     { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
     { href: '/dashboard/auto', label: 'Авто', icon: Truck },
