@@ -170,7 +170,7 @@ export default function PackingPage() {
 // A paper's state in a row: a tick when it is in, a clock while the client has the link, plain grey when missing.
 // onUpload: a missing paper can be uploaded right from its badge.
 function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; children: string; onUpload?: () => void }) {
-  const cls = cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-slate-100 text-slate-800' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')
+  const cls = cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-500 text-white' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')
   if (onUpload) return (
     <button type="button" onClick={e => { e.stopPropagation(); onUpload() }} title="Загрузить файл" className={cn(cls, 'transition hover:brightness-95')}>
       <Upload className="size-3.5" aria-hidden="true" />{children === 'Нет' ? 'Загрузить' : `${children} · загрузить`}
@@ -178,7 +178,7 @@ function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; c
   )
   return (
     <span className={cls}>
-      {ok ? <Check className="size-3.5 text-emerald-600" strokeWidth={2.5} aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
+      {ok ? <Check className="size-3.5" strokeWidth={2.5} aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
       {children}
     </span>
   )
