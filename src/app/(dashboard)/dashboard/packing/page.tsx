@@ -136,6 +136,7 @@ export default function PackingPage() {
                     {!s.done && s.departure_date && (s.late > 0 ? <p className="text-[11.5px] font-medium text-red-600">{s.late} дн. без документов</p>
                       : s.departure_date === today ? <p className="text-[11.5px] font-medium text-slate-500">сегодня</p>
                       : <p className="text-[11.5px] font-medium text-slate-500">через {Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.</p>)}
+                    {s.done && s.departure_date && <p className="text-[11.5px] font-medium text-emerald-600">{collected(s.departure_date, s.packing_at, s.invoice_at)}</p>}
                   </td>
                   <td className="hidden truncate px-3 py-2.5 text-slate-600 xl:table-cell">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</td>
                   <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 xl:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
@@ -167,6 +168,14 @@ export default function PackingPage() {
 }
 
 // A paper's state in a row: a tick when it is in, a clock while the client has the link, plain grey when missing.
+// Both papers in: how many days after export the last one came (the later of the two marks).
+function collected(departure: string, packing: string | null | undefined, invoice: string | null | undefined) {
+  const last = [packing, invoice].filter((d): d is string => !!d).sort().pop()
+  if (!last) return 'собрано'
+  const days = Math.round((Date.parse(last.slice(0, 10)) - Date.parse(departure)) / 86400000)
+  return days > 0 ? `собрано за ${days} дн.` : days === 0 ? 'собрано в день экспорта' : 'собрано до экспорта'
+}
+
 // onUpload: a missing paper can be uploaded right from its badge.
 function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; children: string; onUpload?: () => void }) {
   const cls = cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-500 text-white' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')
