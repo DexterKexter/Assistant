@@ -2,7 +2,7 @@ import { generateText, Output } from 'ai'
 import { inflateRawSync } from 'node:zlib'
 import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { openrouter } from '@/lib/agent-tools'
+import { openrouter, VISION_MODEL } from '@/lib/agent-tools'
 import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
 
@@ -13,7 +13,6 @@ import { tg } from '@/lib/telegram'
 //    ticket number are read off it, the file goes to the shipment, departure_date = today if empty (pipeline: «Экспорт»).
 
 // Reading a few fields off a photo: the small model is enough; the check digit and the confirm button catch misreads.
-const MODEL = 'anthropic/claude-haiku-5.5'
 // "request 0022" or "#0022" anywhere, or the bare number at the very start ("0022 MSKU1234567"),
 // so digits of a container number are never taken for the request number.
 const REQUEST = /(?:request\s*#?\s*|#\s*|^\s*)(\d{1,6})(?!\d)/i
@@ -61,7 +60,7 @@ export async function download(file: TgFile) {
 async function read<T extends z.ZodType>(file: TgFile, schema: T, prompt: string): Promise<z.infer<T>> {
   const { bytes, mime } = await download(file)
   const { output } = await generateText({
-    model: openrouter.chat(MODEL),
+    model: openrouter.chat(VISION_MODEL),
     output: Output.object({ schema }),
     messages: [{ role: 'user', content: [
       mime === 'application/pdf' ? { type: 'file', data: bytes, mediaType: mime } : { type: 'image', image: bytes },
@@ -406,7 +405,7 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
   const sheet = got && isXlsx(file) ? xlsxText(got.bytes) : ''
   const media = got && !sheet ? got : null
   const { output } = await generateText({
-    model: openrouter.chat('anthropic/claude-sonnet-5.5'), // haiku guessed at tables without headers (called a train a vessel)
+    model: openrouter.chat(VISION_MODEL), // a small model guessed at tables without headers (called a train a vessel)
     output: Output.object({ schema: TRACK }),
     messages: [{ role: 'user', content: [
       ...(media ? [media.mime === 'application/pdf' ? { type: 'file' as const, data: media.bytes, mediaType: media.mime } : { type: 'image' as const, image: media.bytes }] : []),

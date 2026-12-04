@@ -4,6 +4,8 @@ import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export const openrouter = createOpenRouter({ apiKey: process.env.OPENROUTER_API_KEY })
+// Reading photos, scans and PDFs (packing lists, weighbridge tickets, waybills, tracking tables): strong at documents, far cheaper than Claude.
+export const VISION_MODEL = 'google/gemini-3.8-flash'
 
 export const SYSTEM_PROMPT = `Ты — AI ассистент для логистической CRM-системы. Помогаешь менеджерам управлять контейнерными перевозками.
 

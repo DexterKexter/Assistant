@@ -1,7 +1,7 @@
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
-import { readSheet } from 'read-excel-file/node'
-import { openrouter } from '@/lib/agent-tools'
+import { openrouter, VISION_MODEL } from '@/lib/agent-tools'
+import { xlsxText } from '@/lib/telegram-carrier'
 import { MAX_FILE_MB, MAX_ITEMS } from '@/lib/loading-sheet'
 
 // A packing list as a photo, PDF or Excel (.xlsx) → rows for a person to check. Nothing is saved here.
@@ -28,10 +28,9 @@ export async function parsePackingFile(file: File): Promise<{ items: z.infer<typ
   const data = new Uint8Array(await file.arrayBuffer())
   let content
   if (isExcel(file)) {
-    // ponytail: the first sheet as tab-separated text, first 400 rows — enough for a container's list
-    const rows = await readSheet(Buffer.from(data)).catch(() => null)
-    if (!rows) return { error: 'Не удалось открыть Excel · Could not open the file' }
-    const table = rows.slice(0, 400).map(r => r.map(c => (c instanceof Date ? c.toISOString().slice(0, 10) : c ?? '')).join('\t')).join('\n')
+    // The project's own small .xlsx reader (the bot reads tracking tables with it); first 400 lines — enough for a container's list.
+    let table: string
+    try { table = xlsxText(data).split('\n').slice(0, 400).join('\n') } catch { return { error: 'Не удалось открыть Excel · Could not open the file' } }
     content = [{ type: 'text' as const, text: `Таблица из Excel:\n${table}\n\nРазбери список.` }]
   } else {
     content = [
@@ -41,7 +40,7 @@ export async function parsePackingFile(file: File): Promise<{ items: z.infer<typ
   }
   try {
     const { output } = await generateText({
-      model: openrouter.chat('anthropic/claude-sonnet-5.5'),
+      model: openrouter.chat(VISION_MODEL),
       output: Output.object({ schema }),
       system: SYSTEM,
       messages: [{ role: 'user', content }],
