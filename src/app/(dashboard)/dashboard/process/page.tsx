@@ -4,16 +4,21 @@ export const dynamic = 'force-dynamic'
 
 import { createElement, useEffect, useState } from 'react'
 import {
-  Plus, Pencil, Trash2, X, Inbox, Package, Truck, Anchor, MapPin, Flag, Stamp, Check, Wallet, FileText, Camera, Scale, Send,
+  Plus, Pencil, Trash2, X, History, Inbox, Package, Truck, Anchor, MapPin, Flag, Stamp, Check, Wallet, FileText, Camera, Scale, Send,
   MessageSquare, Ship, Clock, Link2, User, Users, Calculator, Building2, MessageCircle, Circle, type LucideIcon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, PageAction } from '@/components/page-header'
 import { confirmDialog } from '@/components/confirm-dialog'
 import { useProfile } from '@/lib/useProfile'
 import { cn } from '@/lib/utils'
 
-type Step = { id: string; parent_id: string | null; title: string; note: string | null; icon: string | null; actors: string[]; sort: number }
+type Who = { full_name: string | null } | null
+type Step = {
+  id: string; parent_id: string | null; title: string; note: string | null; icon: string | null; actors: string[]; sort: number
+  created_at: string; updated_at: string | null; author: Who; editor: Who
+}
+type LogRow = { id: number; action: 'added' | 'changed' | 'deleted'; title: string; parent_title: string | null; at: string; who: Who }
 // The edit window: a new node (parent null), a new branch (parent = node id) or an existing step.
 type Draft = { id?: string; parent_id: string | null; title: string; note: string; icon: string; actors: string[]; after?: number } // after: insert the new operation after nodes[after]
 
@@ -32,7 +37,9 @@ const ACTORS: Record<string, { label: string; icon: LucideIcon; tone?: string }>
 const icon = (key: string | null, className: string) => createElement(ICONS[key ?? ''] ?? Circle, { className, 'aria-hidden': true })
 const blank = (parent_id: string | null, after?: number): Draft => ({ parent_id, title: '', note: '', icon: parent_id ? 'check' : 'package', actors: [], after })
 
-const load = () => createClient().from('process_steps').select('id, parent_id, title, note, icon, actors, sort').order('sort').order('created_at')
+const load = () => createClient().from('process_steps')
+  .select('id, parent_id, title, note, icon, actors, sort, created_at, updated_at, author:profiles!process_steps_created_by_fkey(full_name), editor:profiles!process_steps_updated_by_fkey(full_name)')
+  .order('sort').order('created_at')
   .then(({ data }) => (data as Step[] | null) ?? [])
 
 // «Процесс»: the path of one shipment on a canvas. Nodes (main operations) left to right, their branches (sub-operations) under them;
@@ -40,6 +47,7 @@ const load = () => createClient().from('process_steps').select('id, parent_id, t
 export default function ProcessPage() {
   const [steps, setSteps] = useState<Step[] | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [history, setHistory] = useState(false)
   const { hasRole } = useProfile()
   const canEdit = hasRole('admin', 'manager')
 
@@ -79,7 +87,9 @@ export default function ProcessPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-120px)] flex-col gap-5 pb-6">
-      <PageHeader title="Процесс" subtitle="Путь одной перевозки: операции, что вокруг них и кто это делает" />
+      <PageHeader title="Процесс" subtitle="Путь одной перевозки: операции, что вокруг них и кто это делает">
+        <PageAction icon={History} variant="secondary" onClick={() => setHistory(true)}>История</PageAction>
+      </PageHeader>
 
       {steps === null ? (
         <div className="space-y-3">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-20 w-full rounded-2xl" />)}</div>
@@ -103,6 +113,7 @@ export default function ProcessPage() {
                     </div>
                     {n.note && <p className="mt-2 text-[13.5px] leading-snug text-slate-700">{n.note}</p>}
                     <Actors keys={n.actors} />
+                    <Stamp_ s={n} />
                   </button>
 
                   {/* Branches: a chain under the card — a line drops from the centre of the one above into the next. */}
@@ -117,6 +128,7 @@ export default function ProcessPage() {
                         </div>
                         {b.note && <p className="mt-1.5 text-[13px] leading-snug text-slate-700">{b.note}</p>}
                         <Actors keys={b.actors} />
+                        <Stamp_ s={b} />
                       </button>
                     </div>
                   ))}
@@ -154,6 +166,8 @@ export default function ProcessPage() {
           </div>
         </div>
       )}
+
+      {history && <HistoryPanel onClose={() => setHistory(false)} />}
 
       {draft && (
         <div data-overlay className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/30 p-4" onClick={() => setDraft(null)}>
@@ -205,6 +219,49 @@ export default function ProcessPage() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const nameOf = (w: Who) => w?.full_name || 'кто-то'
+
+// Who added the card and who changed it last, and when.
+function Stamp_({ s }: { s: Step }) {
+  const line = s.updated_at ? `Изменил ${nameOf(s.editor)} · ${when(s.updated_at)}` : s.author ? `Добавил ${nameOf(s.author)} · ${when(s.created_at)}` : null
+  return line ? <p className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-400">{line}</p> : null
+}
+
+const ACTION = { added: 'добавил', changed: 'изменил', deleted: 'удалил' } as const
+// «История»: every card added, changed or deleted — who, what and when (newest first).
+function HistoryPanel({ onClose }: { onClose: () => void }) {
+  const [rows, setRows] = useState<LogRow[] | null>(null)
+  useEffect(() => {
+    createClient().from('process_steps_log').select('id, action, title, parent_title, at, who:profiles(full_name)').order('at', { ascending: false }).limit(200)
+      .then(({ data }) => setRows((data as unknown as LogRow[] | null) ?? []))
+  }, [])
+  return (
+    <div data-overlay className="fixed inset-0 z-[1200] flex justify-end bg-slate-900/30" onClick={onClose}>
+      <div className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <h2 className="text-[16px] font-bold text-slate-900">История изменений</h2>
+          <button type="button" onClick={onClose} aria-label="Закрыть" className="flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><X className="size-4" /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-3">
+          {rows === null ? <div className="space-y-2">{[...Array(5)].map((_, i) => <div key={i} className="skeleton h-12 rounded-lg" />)}</div>
+            : !rows.length ? <p className="py-10 text-center text-[13px] text-slate-500">Пока никто ничего не менял</p>
+            : (
+              <ul className="divide-y divide-slate-100">
+                {rows.map(r => (
+                  <li key={r.id} className="py-2.5">
+                    <p className="text-[13.5px] text-slate-800"><b className="font-semibold">{nameOf(r.who)}</b> {ACTION[r.action]} «{r.title}»</p>
+                    <p className="text-[12px] text-slate-500">{r.parent_title ? `подоперация в «${r.parent_title}» · ` : ''}{when(r.at)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </div>
+      </div>
     </div>
   )
 }
