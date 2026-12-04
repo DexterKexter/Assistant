@@ -258,11 +258,12 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
           </label>
           {kind === 'list' && (rows.length > 0 || file) && busy !== 'parse' && (
             <div className="space-y-1.5">
-              <div className="grid grid-cols-[1fr_80px_90px_36px] gap-1.5 px-0.5 text-[12px] font-medium text-slate-500"><span>Наименование</span><span>Мест</span><span>Вес, кг</span><span /></div>
+              <div className="grid grid-cols-[28px_1fr_80px_90px_36px] gap-1.5 px-0.5 text-[12px] font-medium text-slate-500"><span>№</span><span>Наименование</span><span>Кол-во</span><span>Вес, кг</span><span /></div>
               {rows.map((r, i) => (
-                <div key={i} className="grid grid-cols-[1fr_80px_90px_36px] gap-1.5">
+                <div key={i} className="grid grid-cols-[28px_1fr_80px_90px_36px] items-center gap-1.5">
+                  <span className="text-right text-[12px] tabular-nums text-slate-500">{i + 1}</span>
                   <input className={cell} value={r.name} onChange={e => set(i, 'name', e.target.value)} aria-label={`Строка ${i + 1}: наименование`} />
-                  <input className={cell} inputMode="decimal" value={r.qty} onChange={e => set(i, 'qty', e.target.value)} aria-label={`Строка ${i + 1}: мест`} />
+                  <input className={cell} inputMode="decimal" value={r.qty} onChange={e => set(i, 'qty', e.target.value)} aria-label={`Строка ${i + 1}: количество`} />
                   <input className={cell} inputMode="decimal" value={r.weight_kg} onChange={e => set(i, 'weight_kg', e.target.value)} aria-label={`Строка ${i + 1}: вес`} />
                   <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Удалить строку ${i + 1}`}
                     className="flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><Trash2 className="size-4" /></button>
