@@ -23,10 +23,11 @@ const ICONS: Record<string, LucideIcon> = {
   wallet: Wallet, file: FileText, camera: Camera, scale: Scale, send: Send, message: MessageSquare, clock: Clock, link: Link2, user: User,
 }
 // Who does the step: our roles, the outside parties and the channels the site talks through.
-const ACTORS: Record<string, { label: string; icon: LucideIcon }> = {
+// tone: the channels carry their brand colour (Telegram blue, WhatsApp green); people stay grey.
+const ACTORS: Record<string, { label: string; icon: LucideIcon; tone?: string }> = {
   manager: { label: 'Менеджер', icon: Users }, accountant: { label: 'Бухгалтер', icon: Calculator }, declarant: { label: 'Декларант', icon: Stamp },
   auto: { label: 'Авто', icon: Truck }, client: { label: 'Клиент', icon: User }, carrier: { label: 'Перевозчик', icon: Building2 },
-  telegram: { label: 'Telegram', icon: Send }, whatsapp: { label: 'WhatsApp', icon: MessageCircle },
+  telegram: { label: 'Telegram', icon: Send, tone: 'bg-sky-100 text-sky-700' }, whatsapp: { label: 'WhatsApp', icon: MessageCircle, tone: 'bg-emerald-100 text-emerald-700' },
 }
 const icon = (key: string | null, className: string) => createElement(ICONS[key ?? ''] ?? Circle, { className, 'aria-hidden': true })
 const blank = (parent_id: string | null, after?: number): Draft => ({ parent_id, title: '', note: '', icon: parent_id ? 'check' : 'package', actors: [], after })
@@ -191,7 +192,7 @@ export default function ProcessPage() {
                 return (
                   <button key={k} type="button" aria-pressed={on}
                     onClick={() => setDraft({ ...draft, actors: on ? draft.actors.filter(x => x !== k) : [...draft.actors, k] })}
-                    className={cn('flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors', on ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200')}>
+                    className={cn('flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors', on ? 'bg-slate-900 text-white' : a.tone ?? 'bg-slate-100 text-slate-600 hover:bg-slate-200')}>
                     {createElement(a.icon, { className: 'size-3.5', 'aria-hidden': true })}{a.label}
                   </button>
                 )
@@ -217,7 +218,7 @@ function Actors({ keys }: { keys: string[] | null }) {
   return (
     <div className="mt-2 flex flex-wrap gap-1">
       {list.map(k => (
-        <span key={k} className="flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600">
+        <span key={k} className={cn('flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium', ACTORS[k].tone ?? 'bg-slate-100 text-slate-600')}>
           {createElement(ACTORS[k].icon, { className: 'size-3', 'aria-hidden': true })}{ACTORS[k].label}
         </span>
       ))}
