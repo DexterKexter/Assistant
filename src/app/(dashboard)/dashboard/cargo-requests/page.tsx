@@ -54,7 +54,7 @@ export default function CargoRequestsPage() {
 
   return (
     <div className="space-y-4 pb-6">
-      <PageHeader title="Заявки на груз">
+      <PageHeader title="Загрузочные листы">
         <PageAction icon={Plus} onClick={() => setCreateOpen(true)}>Новая заявка</PageAction>
       </PageHeader>
 
