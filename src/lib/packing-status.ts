@@ -1,10 +1,11 @@
-// Where a packing list stands: the client got a link → sent the list → the declarant made the declaration.
-export type PackingKey = 'wait' | 'expired' | 'received' | 'declared'
-export const PACKING: Record<PackingKey, string> = {
-  wait: 'Ждём клиента', expired: 'Ссылка истекла', received: 'Получен', declared: 'Декларация готова',
-}
+// «Списки»: a weighed container still needs two papers from the client — the packing list and the invoice.
+export type ListState = 'have' | 'asked' | 'none' // asked = the client has a live link and has not answered yet
+export type PackingShip = { packing_list?: unknown[] | null; packing_at?: string | null; invoice_at?: string | null; invoice_amount?: number | null }
 
-export function packingStatus(l: { submitted_at: string | null; expires_at: string; declaration_at?: string | null }, now = Date.now()): PackingKey {
-  if (l.submitted_at) return l.declaration_at ? 'declared' : 'received'
-  return Date.parse(l.expires_at) < now ? 'expired' : 'wait'
+// links: this shipment's client links (/load/<token>).
+export function packingNeeds(s: PackingShip, links: { submitted_at: string | null; expires_at: string }[], now = Date.now()) {
+  const have = !!s.packing_at || (Array.isArray(s.packing_list) && s.packing_list.length > 0) || links.some(l => l.submitted_at)
+  const list: ListState = have ? 'have' : links.some(l => Date.parse(l.expires_at) > now) ? 'asked' : 'none'
+  const invoice = !!s.invoice_at || (s.invoice_amount ?? 0) > 0
+  return { list, invoice, done: have && invoice }
 }
