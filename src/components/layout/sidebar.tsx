@@ -33,7 +33,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
     { href: '/dashboard/process', label: 'Процесс', icon: Workflow },
   ] },
   { label: 'Операции', items: [
-    { href: '/dashboard/cargo-requests', label: 'Листы', icon: ClipboardList },
+    { href: '/dashboard/packing', label: 'Листы', icon: ClipboardList },
     { href: '/dashboard/shipments', label: 'Перевозки', icon: Ship },
     { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
     { href: '/dashboard/auto', label: 'Авто', icon: Truck },
@@ -54,7 +54,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
 // Roles not listed here see everything.
 export const ROLE_ALLOWED: Record<string, string[]> = {
   accountant: ['/dashboard/shipments', '/dashboard/finance', '/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
-  declarant: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/documents', '/dashboard/auto'], // брокеры: задачи, таможня, документы, авто
+  declarant: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/packing', '/dashboard/documents', '/dashboard/auto'], // брокеры: задачи, таможня, документы, авто
   auto: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/documents', '/dashboard/auto'],
   client: ['/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
 }

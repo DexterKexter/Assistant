@@ -31,7 +31,7 @@ const menuSections = [
       { href: '/dashboard/pipeline', label: 'Воронка', icon: Kanban },
       { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
       { href: '/dashboard/auto', label: 'Авто', icon: Truck },
-      { href: '/dashboard/cargo-requests', label: 'Листы', icon: ClipboardList },
+      { href: '/dashboard/packing', label: 'Листы', icon: ClipboardList },
       { href: '/dashboard/clients', label: 'Клиенты', icon: Users },
       { href: '/dashboard/carriers', label: 'Перевозчики', icon: Truck },
       { href: '/dashboard/prices', label: 'Цены', icon: Tag },
@@ -198,7 +198,7 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
                 <div key={section.label} className="mb-2">
                   <p className="px-3 py-1.5 text-[11px] uppercase tracking-[0.1em] text-slate-400 font-semibold">{section.label}</p>
                   <div className="space-y-0.5">
-                    {section.items.filter(item => canSee(item.href) && (item.href !== '/dashboard/cargo-requests' || hasRole('admin', 'manager'))).map((item) => {
+                    {section.items.filter(item => canSee(item.href) && (item.href !== '/dashboard/packing' || hasRole('admin', 'manager', 'declarant'))).map((item) => {
                       const active = isActive(item.href)
                       return (
                         <Link

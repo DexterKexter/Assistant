@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { ClipboardList, Copy, ExternalLink, Check, Send } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { loadingLink } from '@/lib/loading-link'
 import { confirmDialog } from '@/components/confirm-dialog'
 import { fmtDate } from '@/lib/utils'
 
@@ -20,18 +20,10 @@ export function LoadingSheetButton({ shipmentId, className, showLabel }: { shipm
     setBusy(true)
     setSending('idle')
     fetch(`/api/crm/packing-list?shipmentId=${shipmentId}`).then(r => r.ok ? r.json() : null).then(d => setReceivedAt(d?.receivedAt ?? null))
-    const db = createClient()
-    const { data: fresh } = await db.from('loading_links').select('token').eq('shipment_id', shipmentId)
-      .gt('expires_at', new Date(Date.now() + 2 * 86400e3).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle()
-    let token = fresh?.token
-    if (!token) {
-      token = crypto.randomUUID().replace(/-/g, '')
-      const { data: { user } } = await db.auth.getUser()
-      const { error } = await db.from('loading_links').insert({ token, shipment_id: shipmentId, created_by: user?.id })
-      if (error) { setBusy(false); alert('Не удалось создать ссылку: ' + error.message); return }
-    }
+    const res = await loadingLink(shipmentId)
     setBusy(false)
-    setUrl(`${location.origin}/load/${token}`)
+    if ('error' in res) { alert('Не удалось создать ссылку: ' + res.error); return }
+    setUrl(res.url)
   }
   const send = async () => {
     if (receivedAt && !(await confirmDialog(`Упаковочный лист уже получен ${fmtDate(receivedAt.slice(0, 10))}.\nОтправить ссылку клиенту ещё раз?`, 'Отправить'))) return
