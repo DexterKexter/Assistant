@@ -6,7 +6,7 @@ import type { UserRole } from '@/types/database'
 import { useNotifications } from '@/lib/useNotifications'
 import { useTaskModal } from '@/lib/task-modal'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { Bell, CheckCheck, UserPlus, MessageSquare, X, HelpCircle, Eye, Shield, Users, Wallet, FileText, Camera, Calendar, DollarSign, Send, Stamp } from 'lucide-react'
+import { Bell, CheckCheck, UserPlus, MessageSquare, X, HelpCircle, Eye, Shield, Users, Wallet, FileText, Camera, Calendar, DollarSign, Send, Stamp, Truck } from 'lucide-react'
 import Link from 'next/link'
 
 const ROLE_LABELS: Record<string, string> = {
