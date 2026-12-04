@@ -27,7 +27,7 @@ const ICONS: Record<string, LucideIcon> = {
 const ACTORS: Record<string, { label: string; icon: LucideIcon; tone?: string }> = {
   manager: { label: 'Менеджер', icon: Users }, accountant: { label: 'Бухгалтер', icon: Calculator }, declarant: { label: 'Декларант', icon: Stamp },
   auto: { label: 'Авто', icon: Truck }, client: { label: 'Клиент', icon: User }, carrier: { label: 'Перевозчик', icon: Building2 },
-  telegram: { label: 'Telegram', icon: Send, tone: 'bg-sky-100 text-sky-700' }, whatsapp: { label: 'WhatsApp', icon: MessageCircle, tone: 'bg-emerald-100 text-emerald-700' },
+  telegram: { label: 'Telegram', icon: Send, tone: 'bg-[#229ED9] text-white' }, whatsapp: { label: 'WhatsApp', icon: MessageCircle, tone: 'bg-[#25D366] text-emerald-950' },
 }
 const icon = (key: string | null, className: string) => createElement(ICONS[key ?? ''] ?? Circle, { className, 'aria-hidden': true })
 const blank = (parent_id: string | null, after?: number): Draft => ({ parent_id, title: '', note: '', icon: parent_id ? 'check' : 'package', actors: [], after })
