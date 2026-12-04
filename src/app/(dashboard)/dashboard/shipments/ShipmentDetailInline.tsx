@@ -33,7 +33,7 @@ interface Lookups {
   refs: Record<string, string[]>
 }
 
-const CONTAINER_TYPES = ['Выкупной', 'Возвратный', 'Собственный', 'Малшы', 'Sinorail']
+const CONTAINER_TYPES = ['Выкупной', 'Возвратный', 'Малшы', 'Sinorail'] // «Собственный» is not offered any more; old shipments keep it
 
 export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { id: string; mode?: 'view' | 'create'; onClose: () => void }) {
   const isCreateMode = mode === 'create'
@@ -631,7 +631,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                 options={[{ value: '20', label: '20ft' }, { value: '40', label: '40ft' }]}
                 displayValue={shipment.container_size ? `${shipment.container_size}ft` : '—'} />
               <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Тип" field="container_type" type="select"
-                options={CONTAINER_TYPES.map(t => ({ value: t, label: t }))} />
+                options={[...new Set([...CONTAINER_TYPES, ...(shipment.container_type ? [shipment.container_type] : [])])].map(t => ({ value: t, label: t }))} />
               <EditField icon={<Package className="w-3.5 h-3.5" />} label="Груз" field="cargo_description" type="ref" refCategory="cargo" />
               {/* Latest status from the carrier's Telegram group (set by the bot), read-only. */}
               {!editing && shipment.tracking_status && (

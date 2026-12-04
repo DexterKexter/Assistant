@@ -29,3 +29,11 @@ export function clientHabits(rows: HabitRow[], limit = 3): Habit[] {
     }
   })
 }
+
+// The client's most frequent values of one field (where they load, which sender / carrier), with their share in percent.
+export function topValues(values: (string | null | undefined)[], limit = 3): { value: string; pct: number }[] {
+  const counts = new Map<string, number>()
+  for (const v of values) if (v?.trim()) counts.set(v.trim(), (counts.get(v.trim()) || 0) + 1)
+  const total = [...counts.values()].reduce((s, n) => s + n, 0)
+  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([value, n]) => ({ value, pct: Math.round((n / total) * 100) }))
+}

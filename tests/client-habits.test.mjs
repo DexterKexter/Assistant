@@ -18,3 +18,8 @@ test('no shipments, no hints; limit caps the list', () => {
   assert.deepEqual(clientHabits([]), [])
   assert.equal(clientHabits([row('A', 'B'), row('C', 'D'), row('E', 'F')], 2).length, 2)
 })
+
+const { topValues } = await import('../src/lib/client-habits.ts')
+assert.deepEqual(topValues(['Дубай', 'Дубай', 'Китай', null, '', ' Дубай ']), [{ value: 'Дубай', pct: 75 }, { value: 'Китай', pct: 25 }])
+assert.deepEqual(topValues([]), [])
+assert.equal(topValues(['a', 'b', 'c', 'd'], 2).length, 2)

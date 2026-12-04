@@ -679,7 +679,6 @@ export default function ShipmentsPage() {
                         {([
                           { value: 'Выкупной',    activeCls: 'bg-indigo-500 text-white border-indigo-500' },
                           { value: 'Возвратный',  activeCls: 'bg-amber-500 text-white border-amber-500' },
-                          { value: 'Собственный', activeCls: 'bg-emerald-500 text-white border-emerald-500' },
                           { value: 'Малшы',       activeCls: 'bg-violet-500 text-white border-violet-500' },
                           { value: 'Sinorail',    activeCls: 'bg-indigo-500 text-white border-indigo-500' },
                         ]).map(opt => (

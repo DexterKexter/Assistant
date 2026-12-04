@@ -6,12 +6,12 @@ import { ContainerArt, containerTypeColor } from '@/components/container-art'
 import { SearchableSelect } from '@/components/searchable-select'
 import { createClient } from '@/lib/supabase/client'
 import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-requests'
-import type { Habit } from '@/lib/client-habits'
+import { topValues, type Habit } from '@/lib/client-habits'
 import { nextHints, type RouteRow } from '@/lib/route-suggest'
 
 const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_id: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
 const CONTAINER_TYPES = [
-  ['Выкупной', 'bg-indigo-500 text-white border-indigo-500'], ['Возвратный', 'bg-amber-500 text-white border-amber-500'], ['Собственный', 'bg-emerald-500 text-white border-emerald-500'],
+  ['Выкупной', 'bg-indigo-500 text-white border-indigo-500'], ['Возвратный', 'bg-amber-500 text-white border-amber-500'],
   ['Малшы', 'bg-violet-500 text-white border-violet-500'], ['Sinorail', 'bg-indigo-500 text-white border-indigo-500'],
 ] as const
 // Classes shared with the new shipment window (shipments/page.tsx).
@@ -95,6 +95,33 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
     container_size: h.size === 20 || h.size === 45 ? String(h.size) : '40', container_type: CONTAINER_TYPES.some(([t]) => t === h.type) ? h.type : d.container_type,
     cargo: known('cargo', h.cargo), sender_id: senders.find(s => s.name === h.sender)?.id ?? d.sender_id,
   }))
+  // The chosen client's own history: where they load most, which sender and which carrier work with them most.
+  type Top = { value: string; label: string; pct: number }[]
+  const [tops, setTops] = useState<{ origin: Top; sender: Top; carrier: Top }>({ origin: [], sender: [], carrier: [] })
+  useEffect(() => {
+    if (!draft.client_id) return
+    createClient().from('shipments').select('origin, sender_name, carrier_id').eq('client_id', draft.client_id).order('created_at', { ascending: false }).limit(500)
+      .then(({ data }) => {
+        const rows = data ?? []
+        setTops({
+          origin: topValues(rows.map(r => r.origin)).map(t => ({ ...t, label: t.value })),
+          sender: topValues(rows.map(r => r.sender_name)).flatMap(t => { const s = senders.find(x => x.name === t.value); return s ? [{ value: s.id, label: s.name, pct: t.pct }] : [] }),
+          carrier: topValues(rows.map(r => r.carrier_id)).flatMap(t => { const c = carriers.find(x => x.id === t.value); return c ? [{ value: c.id, label: c.name, pct: t.pct }] : [] }),
+        })
+      })
+  }, [draft.client_id, senders, carriers])
+  const clientTops = draft.client_id ? tops : { origin: [], sender: [], carrier: [] }
+  // One-click chips under a field: the client's usual values with their share.
+  const chips = (list: Top, current: string, pick: (v: string) => void) => !current && list.length > 0 && (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {list.map(t => (
+        <button key={t.value} type="button" onClick={() => pick(t.value)} title={`${t.pct}% перевозок этого клиента`}
+          className="flex h-6 max-w-full items-center gap-1 rounded-md bg-white px-2 text-[11px] font-medium text-slate-700 ring-1 ring-slate-200 hover:ring-indigo-300">
+          <span className="truncate">{t.label}</span><span className="tabular-nums text-slate-400">{t.pct}%</span>
+        </button>
+      ))}
+    </div>
+  )
   const hint = nextHints(history, draft)
   const stationRef = (refs.station ?? []).find(o => o.value === draft.station)
   const via = draft.station ? stationEn(draft.station, stationRef?.name_en) : ''
@@ -173,9 +200,15 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
                 {/* Phones are not asked here: the client's comes from the client card, the sender's from the sender's record or the reference list. */}
                 <SearchableSelect placeholder="Клиент *" options={clients.map(c => ({ value: c.id, label: c.name }))} value={draft.client_id}
                   onChange={v => { const c = clients.find(c => c.id === v); setDraft(d => ({ ...d, client_id: v, client_name: c?.name ?? '', phone: c?.phone ?? '' })) }} />
-                <SearchableSelect placeholder="Отправитель (yard)" options={senders.map(s => ({ value: s.id, label: s.name }))} value={draft.sender_id}
-                  onChange={v => setDraft(d => ({ ...d, sender_id: v, shipper_phone: senders.find(s => s.id === v)?.phone ?? '' }))} />
-                <SearchableSelect placeholder="Перевозчик" options={carriers.map(c => ({ value: c.id, label: c.telegram_chat_id ? `${c.name} · Telegram` : c.name }))} value={draft.carrier_id} onChange={v => set('carrier_id', v)} />
+                <div className="min-w-0">
+                  <SearchableSelect placeholder="Отправитель (yard)" options={senders.map(s => ({ value: s.id, label: s.name }))} value={draft.sender_id}
+                    onChange={v => setDraft(d => ({ ...d, sender_id: v, shipper_phone: senders.find(s => s.id === v)?.phone ?? '' }))} />
+                  {chips(clientTops.sender, draft.sender_id, v => setDraft(d => ({ ...d, sender_id: v, shipper_phone: senders.find(s => s.id === v)?.phone ?? '' })))}
+                </div>
+                <div className="min-w-0">
+                  <SearchableSelect placeholder="Перевозчик" options={carriers.map(c => ({ value: c.id, label: c.telegram_chat_id ? `${c.name} · Telegram` : c.name }))} value={draft.carrier_id} onChange={v => set('carrier_id', v)} />
+                  {chips(clientTops.carrier, draft.carrier_id, v => set('carrier_id', v))}
+                </div>
               </div>
             </div>
           </div>
@@ -216,6 +249,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
                 {ROUTE.map(([key, label, , category]) => (
                   <div key={key} className="min-w-0">
                     <SearchableSelect placeholder={label} onCreate={addRef(category)} options={refs[category] ?? []} value={draft[key]} onChange={v => set(key, v)} />
+                    {key === 'origin' && chips(clientTops.origin, draft.origin, v => set('origin', v))}
                     {/* Most common next point after the previous one; click fills it. */}
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {hint?.key === key && hint.hints.map(h => (
