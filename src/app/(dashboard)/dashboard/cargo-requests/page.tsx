@@ -1,14 +1,14 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ClipboardList, ExternalLink, Plus } from 'lucide-react'
+import { ClipboardList, Plus } from 'lucide-react'
 import { NewCargoRequest } from '@/components/new-cargo-request'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { CARGO_STATUSES, type CargoRequest } from '@/lib/cargo-requests'
 import { CargoRequestDialog } from '@/components/cargo-request-dialog'
 import { Button } from '@/components/ui/button'
-import { PageHeader, PageAction, PageActionLink } from '@/components/page-header'
+import { PageHeader, PageAction } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 
 const date = (value: string) => new Date(value).toLocaleDateString('ru-RU')
@@ -55,7 +55,6 @@ export default function CargoRequestsPage() {
   return (
     <div className="space-y-4 pb-6">
       <PageHeader title="Заявки на груз">
-        <PageActionLink href="/cargo-request/demo" target="_blank" icon={ExternalLink}>Пример формы</PageActionLink>
         <PageAction icon={Plus} onClick={() => setCreateOpen(true)}>Новая заявка</PageAction>
       </PageHeader>
 

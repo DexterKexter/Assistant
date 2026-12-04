@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
 export async function updateSession(request: NextRequest) {
-  if (['/cargo-request/demo', '/privacy', '/en', '/api/cargo-request'].includes(request.nextUrl.pathname)) return NextResponse.next({ request })
+  if (['/privacy', '/en', '/api/cargo-request'].includes(request.nextUrl.pathname)) return NextResponse.next({ request })
   // Loading sheet link for the sender: no login, the token in the URL is the access (checked in the page and the route).
   if (/^\/(api\/)?load\/[0-9a-f]{32}(\/parse)?$/.test(request.nextUrl.pathname)) return NextResponse.next({ request })
   // No session on these: the webhook verifies Meta's signature itself, the notify job only drains its own queue.
