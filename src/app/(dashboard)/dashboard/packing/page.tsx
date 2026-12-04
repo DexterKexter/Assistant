@@ -97,23 +97,23 @@ export default function PackingPage() {
         ) : (
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="w-[230px]" /><col /><col className="hidden md:table-column" /><col className="hidden w-[110px] md:table-column" />
-              <col className="w-[150px]" /><col className="w-[100px]" /><col className="w-[96px]" />
+              <col className="w-[215px]" /><col /><col className="hidden xl:table-column" /><col className="hidden w-[110px] xl:table-column" />
+              <col className="w-[130px]" /><col className="w-[100px]" /><col className="w-[84px]" />
             </colgroup>
             <thead>
-              <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500">
-                <th className="px-4 py-2.5 font-semibold">Контейнер</th>
-                <th className="px-3 py-2.5 font-semibold">Клиент</th>
-                <th className="hidden px-3 py-2.5 font-normal md:table-cell">Маршрут</th>
-                <th className="hidden px-3 py-2.5 text-right font-normal md:table-cell">Вес нетто</th>
-                <th className="px-3 py-2.5 font-normal">Упак. лист</th>
-                <th className="px-3 py-2.5 font-normal">Инвойс</th>
+              <tr className="border-b border-slate-200/70 bg-slate-50 text-left text-[12px] font-medium text-slate-500">
+                <th className="px-4 py-2.5 font-medium">Контейнер</th>
+                <th className="px-3 py-2.5 font-medium">Клиент</th>
+                <th className="hidden px-3 py-2.5 font-medium xl:table-cell">Маршрут</th>
+                <th className="hidden px-3 py-2.5 text-right font-medium xl:table-cell">Вес нетто</th>
+                <th className="px-3 py-2.5 font-medium">Упак. лист</th>
+                <th className="px-3 py-2.5 font-medium">Инвойс</th>
                 <th className="px-3 py-2.5" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visible.map(s => (
-                <tr key={s.id} onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
+                <tr key={s.id} onClick={() => openShipment(s.id)} className={cn('cursor-pointer transition-colors hover:bg-slate-50', s.late > 0 && 'bg-red-50/40 hover:bg-red-50/70')}>
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-2.5">
                       <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
@@ -125,8 +125,8 @@ export default function PackingPage() {
                     </div>
                   </td>
                   <td className="truncate px-3 py-2.5 font-medium text-slate-800">{s.client?.name || 'Без клиента'}</td>
-                  <td className="hidden truncate px-3 py-2.5 text-slate-600 md:table-cell">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</td>
-                  <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 md:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
+                  <td className="hidden truncate px-3 py-2.5 text-slate-600 xl:table-cell">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</td>
+                  <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 xl:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
                   <td className="px-3 py-2.5">
                     <Mark ok={s.list === 'have'} wait={s.list === 'asked'}>{LIST[s.list]}</Mark>
                     {(s.packing_list?.length ?? 0) > 0 && <p className="mt-0.5 text-[11.5px] text-slate-500">{positions(s.packing_list as PackingItem[])}</p>}
@@ -160,8 +160,8 @@ export default function PackingPage() {
 // A paper's state in a row: a tick when it is in, a clock while the client has the link, plain grey when missing.
 function Mark({ ok, wait, children }: { ok: boolean; wait?: boolean; children: string }) {
   return (
-    <span className={cn('inline-flex items-center gap-1.5 font-medium', ok ? 'text-slate-900' : 'text-slate-500')}>
-      {ok ? <Check className="size-3.5" aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <span className="size-3.5 rounded-full border-[1.5px] border-slate-300" />}
+    <span className={cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600')}>
+      {ok ? <Check className="size-3.5" aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
       {children}
     </span>
   )
