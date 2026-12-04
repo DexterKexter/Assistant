@@ -105,32 +105,30 @@ export default function ProcessPage() {
                     <Actors keys={n.actors} />
                   </button>
 
-                  {/* Branches: a line down from the card, each sub-operation joined to it. */}
-                  <div className="ml-7 flex w-[calc(100%-1.75rem)] flex-col items-stretch self-start border-l-2 border-slate-300 pl-4 pt-3">
-                    {branches(n.id).map(b => (
-                      <div key={b.id} className="relative py-1">
-                        <span className="absolute -left-4 top-1/2 h-0.5 w-4 bg-slate-300" />
-                        <button type="button" onClick={() => edit(b)} disabled={!canEdit}
-                          className="w-full rounded-lg bg-white px-2.5 py-2 text-left ring-1 ring-slate-900/[0.08] transition enabled:hover:ring-indigo-300">
-                          <div className="flex items-center gap-2">
-                            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">{icon(b.icon, 'size-3.5')}</span>
-                            <p className="min-w-0 flex-1 text-[14px] font-semibold leading-tight text-slate-900">{b.title}</p>
-                          </div>
-                          {b.note && <p className="mt-1.5 text-[13px] leading-snug text-slate-700">{b.note}</p>}
-                          <Actors keys={b.actors} />
-                        </button>
-                      </div>
-                    ))}
-                    {canEdit && (
-                      <div className="relative py-1">
-                        <span className="absolute -left-4 top-1/2 h-0.5 w-4 bg-slate-300" />
-                        <button type="button" onClick={() => setDraft(blank(n.id))}
-                          className="flex h-8 w-full items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white/60 px-3 text-[12px] font-medium text-slate-500 hover:border-slate-400 hover:text-slate-700">
-                          <Plus className="size-3.5" />Подоперация
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  {/* Branches: a chain under the card — a line drops from the centre of the one above into the next. */}
+                  {branches(n.id).map(b => (
+                    <div key={b.id} className="flex w-full flex-col items-center">
+                      <span className="h-4 w-0.5 bg-slate-300" />
+                      <button type="button" onClick={() => edit(b)} disabled={!canEdit}
+                        className="w-[calc(100%-2rem)] rounded-lg bg-white px-2.5 py-2 text-left ring-1 ring-slate-900/[0.08] transition enabled:hover:ring-indigo-300">
+                        <div className="flex items-center gap-2">
+                          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">{icon(b.icon, 'size-3.5')}</span>
+                          <p className="min-w-0 flex-1 text-[14px] font-semibold leading-tight text-slate-900">{b.title}</p>
+                        </div>
+                        {b.note && <p className="mt-1.5 text-[13px] leading-snug text-slate-700">{b.note}</p>}
+                        <Actors keys={b.actors} />
+                      </button>
+                    </div>
+                  ))}
+                  {canEdit && (
+                    <>
+                      <span className="h-4 w-0.5 bg-slate-300" />
+                      <button type="button" onClick={() => setDraft(blank(n.id))}
+                        className="flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-slate-500 hover:text-indigo-600">
+                        <Plus className="size-4" />Подоперация
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 {/* Link to the next operation with a «+» on it that inserts one right here; after the last — the «+» that adds one at the end. */}
