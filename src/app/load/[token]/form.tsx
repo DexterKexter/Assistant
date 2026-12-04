@@ -17,6 +17,7 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
     : [blank(), blank(), blank()])
   const [notes, setNotes] = useState('')
   const [files, setFiles] = useState<File[]>([])
+  const [invoice, setInvoice] = useState<File | null>(null)
   const [state, setState] = useState<'idle' | 'sending' | 'scanning' | 'done'>('idle')
   const [error, setError] = useState('')
   const table = useRef<HTMLDivElement>(null)
@@ -61,8 +62,9 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
     body.set('items', JSON.stringify(parsed.items))
     body.set('notes', notes)
     files.forEach(x => body.append('files', x))
+    if (invoice) body.append('invoice', invoice)
     const res = await fetch(`/api/load/${token}`, { method: 'POST', body })
-    if (res.ok) { setState('done'); setFiles([]); setNotes(''); return }
+    if (res.ok) { setState('done'); setFiles([]); setInvoice(null); setNotes(''); return }
     setState('idle')
     setError((await res.json().catch(() => null))?.error ?? 'Ошибка, попробуйте ещё раз · Error, try again')
   }
@@ -101,9 +103,9 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm"><ScanLine className="h-5 w-5" /></div>
           <div className="min-w-0">
             <p className="text-[14px] font-semibold text-indigo-700">{state === 'scanning' ? 'Распознаём… · Reading…' : 'Распознать по фото · Scan a list'}</p>
-            <p className="text-[12px] text-indigo-600/80">Фото или PDF списка — строки заполнятся сами · Photo or PDF fills the rows</p>
+            <p className="text-[12px] text-indigo-600/80">Фото, PDF или Excel списка — строки заполнятся сами · Photo, PDF or Excel fills the rows</p>
           </div>
-          <input type="file" accept="image/*,application/pdf" className="hidden" onChange={e => { scan(e.target.files?.[0]); e.target.value = '' }} />
+          <input type="file" accept="image/*,application/pdf,.xlsx" className="hidden" onChange={e => { scan(e.target.files?.[0]); e.target.value = '' }} />
         </label>
 
         <div ref={table} className="rounded-2xl bg-white p-3 ring-1 ring-slate-900/[0.04] sm:p-4">
@@ -134,6 +136,17 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
             )}
           </div>
         </div>
+
+        {/* The invoice on its own: it marks «Инвойс» for the team, separate from cargo photos and other papers. */}
+        <label className="flex cursor-pointer items-center gap-3 rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.04] hover:bg-slate-50">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600"><FileText className="h-5 w-5" /></div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[14px] font-semibold text-slate-900">Инвойс · Invoice</p>
+            <p className="truncate text-[12px] text-slate-500">{invoice ? invoice.name : 'PDF, Excel или фото · PDF, Excel or photo'}</p>
+          </div>
+          {invoice && <button type="button" onClick={e => { e.preventDefault(); setInvoice(null) }} aria-label="Убрать инвойс" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200"><X className="h-4 w-4" /></button>}
+          <input type="file" accept="image/*,.pdf,.xls,.xlsx,.doc,.docx" className="hidden" onChange={e => { setInvoice(e.target.files?.[0] ?? null); e.target.value = '' }} />
+        </label>
 
         <div className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.04]">
           <div className="grid grid-cols-2 gap-3">

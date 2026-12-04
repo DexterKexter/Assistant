@@ -18,3 +18,13 @@ test('a weighed container needs the packing list and the invoice', () => {
   assert.equal(packingNeeds({ invoice_amount: 0 }, [], now).invoice, false)
   assert.deepEqual(packingNeeds({ packing_at: '2026-12-01', invoice_amount: 1200 }, [], now), { list: 'have', invoice: true, done: true })
 })
+
+test('late from the day after departure while a paper is missing', async () => {
+  const { lateDays } = await import('../src/lib/packing-status.ts')
+  assert.equal(lateDays('2026-12-04', false, '2026-12-04'), 0) // the departure day itself is on time
+  assert.equal(lateDays('2026-12-04', false, '2026-12-05'), 1)
+  assert.equal(lateDays('2026-12-01', false, '2026-12-05'), 4)
+  assert.equal(lateDays('2026-12-01', true, '2026-12-05'), 0) // both papers in
+  assert.equal(lateDays(null, false, '2026-12-05'), 0)
+  assert.equal(lateDays('2026-12-06', false, '2026-12-05'), 0) // a future date is not late
+})

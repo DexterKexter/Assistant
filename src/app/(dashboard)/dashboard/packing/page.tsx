@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
-import { ClipboardList, Clock, Check, FileText, Plus, Copy, Container, Send, X } from 'lucide-react'
+import { ClipboardList, Clock, Check, FileText, Plus, Copy, Container, Send, X, Upload, AlertTriangle, ScanLine, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
@@ -12,7 +12,8 @@ import { SearchableSelect } from '@/components/searchable-select'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { loadingLink } from '@/lib/loading-link'
-import { packingNeeds, type ListState, type PackingShip } from '@/lib/packing-status'
+import { lateDays, packingNeeds, type ListState, type PackingShip } from '@/lib/packing-status'
+import { itemsTotal, type PackingItem } from '@/lib/loading-sheet'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Ship = PackingShip & {
@@ -20,7 +21,7 @@ type Ship = PackingShip & {
   weight_tons: number | null; departure_date: string | null; client: { name: string } | null
 }
 type Link = { shipment_id: string; submitted_at: string | null; expires_at: string }
-type Row = Ship & { list: ListState; invoice: boolean; done: boolean }
+type Row = Ship & { list: ListState; invoice: boolean; done: boolean; late: number }
 type Tab = 'need' | 'no_list' | 'no_invoice' | 'done'
 
 const COLS = 'id, container_number, container_size, origin, destination_city, weight_tons, departure_date, packing_list, packing_at, invoice_at, invoice_amount, client:clients(name)'
@@ -37,7 +38,10 @@ async function load(): Promise<Row[]> {
   if (!ships.length) return []
   const { data: links } = await db.from('loading_links').select('shipment_id, submitted_at, expires_at').in('shipment_id', ships.map(s => s.id))
   const byShip = Map.groupBy((links as Link[] | null) ?? [], l => l.shipment_id)
-  return ships.map(s => ({ ...s, ...packingNeeds(s, byShip.get(s.id) ?? []) }))
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
+  // Late ones first, the longest overdue on top.
+  return ships.map(s => { const n = packingNeeds(s, byShip.get(s.id) ?? []); return { ...s, ...n, late: lateDays(s.departure_date, n.done, today) } })
+    .sort((a, b) => b.late - a.late)
 }
 
 // «Списки»: weighed containers without the client's papers. Ask for the packing list by link; the row leaves «Ждут» once both are in.
@@ -46,6 +50,7 @@ export default function PackingPage() {
   const [tab, setTab] = useState<Tab>('need')
   const [search, setSearch] = useState('')
   const [asking, setAsking] = useState<string | null>(null) // '' = pick a shipment, id = that shipment
+  const [uploading, setUploading] = useState<string | null>(null) // same, for «Загрузить»
   const { openShipment, selectedId } = useShipmentModal()
   const { hasRole } = useProfile()
   const canAsk = hasRole('admin', 'manager')
@@ -62,6 +67,7 @@ export default function PackingPage() {
   return (
     <div className="space-y-5 pb-6">
       <PageHeader title="Списки" subtitle="Контейнеры уехали со склада и взвешены — ждём от клиента упаковочный лист и инвойс">
+        {canAsk && <PageAction icon={Upload} variant="secondary" onClick={() => setUploading('')}>Загрузить</PageAction>}
         {canAsk && <PageAction icon={Plus} onClick={() => setAsking('')}>Запросить лист</PageAction>}
       </PageHeader>
 
@@ -69,7 +75,7 @@ export default function PackingPage() {
         <StatCard icon={Container} label="Ждут документы" value={rows ? of.need.length : '—'} />
         <StatCard icon={ClipboardList} label="Нет упаковочного листа" value={rows ? of.no_list.length : '—'} />
         <StatCard icon={FileText} label="Нет инвойса" value={rows ? of.no_invoice.length : '—'} />
-        <StatCard icon={Clock} label="Ссылка у клиента" value={rows ? all.filter(r => r.list === 'asked').length : '—'} />
+        <StatCard icon={AlertTriangle} label="Опаздывают" value={rows ? all.filter(r => r.late > 0).length : '—'} />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
@@ -91,8 +97,8 @@ export default function PackingPage() {
         ) : (
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="w-[190px]" /><col /><col className="hidden md:table-column" /><col className="hidden w-[110px] md:table-column" />
-              <col className="w-[130px]" /><col className="w-[100px]" /><col className="w-[60px]" />
+              <col className="w-[230px]" /><col /><col className="hidden md:table-column" /><col className="hidden w-[110px] md:table-column" />
+              <col className="w-[150px]" /><col className="w-[100px]" /><col className="w-[96px]" />
             </colgroup>
             <thead>
               <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500">
@@ -112,7 +118,8 @@ export default function PackingPage() {
                     <div className="flex items-center gap-2.5">
                       <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
                       <div className="min-w-0">
-                        <p className="truncate font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
+                        <p className="flex items-center gap-1.5 truncate font-semibold tabular-nums text-slate-900">{s.container_number || '—'}
+                          {s.late > 0 && <span className="rounded-md bg-red-50 px-1.5 py-px text-[11px] font-semibold text-red-600">опаздывает · {s.late} дн.</span>}</p>
                         <p className="truncate text-[11.5px] text-slate-500">{[s.container_size && `${s.container_size} ft`, s.departure_date && `уехал ${fmtDate(s.departure_date)}`].filter(Boolean).join(' · ')}</p>
                       </div>
                     </div>
@@ -120,12 +127,21 @@ export default function PackingPage() {
                   <td className="truncate px-3 py-2.5 font-medium text-slate-800">{s.client?.name || 'Без клиента'}</td>
                   <td className="hidden truncate px-3 py-2.5 text-slate-600 md:table-cell">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</td>
                   <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 md:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
-                  <td className="px-3 py-2.5"><Mark ok={s.list === 'have'} wait={s.list === 'asked'}>{LIST[s.list]}</Mark></td>
+                  <td className="px-3 py-2.5">
+                    <Mark ok={s.list === 'have'} wait={s.list === 'asked'}>{LIST[s.list]}</Mark>
+                    {(s.packing_list?.length ?? 0) > 0 && <p className="mt-0.5 text-[11.5px] text-slate-500">{positions(s.packing_list as PackingItem[])}</p>}
+                  </td>
                   <td className="px-3 py-2.5"><Mark ok={s.invoice}>{s.invoice ? 'Есть' : 'Нет'}</Mark></td>
                   <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
-                    {canAsk && s.list !== 'have' && (
-                      <button type="button" onClick={() => setAsking(s.id)} aria-label="Запросить упаковочный лист у клиента" title="Запросить упаковочный лист у клиента"
-                        className="ml-auto flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Send className="size-4" /></button>
+                    {canAsk && (
+                      <div className="flex justify-end gap-1">
+                        <button type="button" onClick={() => setUploading(s.id)} aria-label="Загрузить упаковочный лист или инвойс" title="Загрузить упаковочный лист или инвойс"
+                          className="flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Upload className="size-4" /></button>
+                        {s.list !== 'have' && (
+                          <button type="button" onClick={() => setAsking(s.id)} aria-label="Запросить упаковочный лист у клиента" title="Запросить упаковочный лист у клиента"
+                            className="flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Send className="size-4" /></button>
+                        )}
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -135,6 +151,7 @@ export default function PackingPage() {
         )}
       </div>
 
+      {uploading !== null && <UploadDialog initial={uploading} onClose={() => setUploading(null)} onDone={() => load().then(setRows)} />}
       {asking !== null && <AskDialog initial={asking} onClose={() => setAsking(null)} onDone={() => load().then(setRows)} />}
     </div>
   )
@@ -147,6 +164,107 @@ function Mark({ ok, wait, children }: { ok: boolean; wait?: boolean; children: s
       {ok ? <Check className="size-3.5" aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <span className="size-3.5 rounded-full border-[1.5px] border-slate-300" />}
       {children}
     </span>
+  )
+}
+
+const positions = (items: PackingItem[]) => {
+  const t = itemsTotal(items)
+  return [`${t.rows} поз.`, t.qty && `${t.qty.toLocaleString('ru-RU')} мест`, t.weight && `${Math.round(t.weight).toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')
+}
+// ponytail: the 500 newest shipments not yet delivered — a server search if someone needs an older one
+const activeShips = () => createClient().from('shipments').select('id, container_number, client:clients(name)').eq('kind', 'shipment').is('delivery_date', null)
+  .order('created_at', { ascending: false }).limit(500)
+  .then(({ data }) => ((data as unknown as { id: string; container_number: string | null; client: { name: string } | null }[] | null) ?? []).map(s => ({ value: s.id, label: shipName(s) })))
+
+type Draft = { name: string; qty: string; weight_kg: string }
+const blankRow = (): Draft => ({ name: '', qty: '', weight_kg: '' })
+
+// «Загрузить»: the manager adds the client's packing list (photo, PDF or Excel → rows by AI, checked here) or the invoice.
+function UploadDialog({ initial, onClose, onDone }: { initial: string; onClose: () => void; onDone: () => void }) {
+  const [ships, setShips] = useState<{ value: string; label: string }[]>([])
+  const [id, setId] = useState(initial)
+  const [kind, setKind] = useState<'list' | 'invoice'>('list')
+  const [file, setFile] = useState<File | null>(null)
+  const [rows, setRows] = useState<Draft[]>([])
+  const [busy, setBusy] = useState<'' | 'parse' | 'save'>('')
+  const [error, setError] = useState('')
+  useEffect(() => { activeShips().then(setShips) }, [])
+
+  const post = (body: FormData) => fetch(`/api/shipments/${id}/packing`, { method: 'POST', body }).then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) }))
+  const pickFile = async (f: File | undefined) => {
+    setFile(f ?? null); setError(''); setRows([])
+    if (!f || kind !== 'list' || !id) return
+    setBusy('parse')
+    const body = new FormData(); body.set('mode', 'parse'); body.set('file', f)
+    const r = await post(body)
+    setBusy('')
+    if (!r.ok) return setError(r.data.error ?? 'Не удалось распознать — впишите строки руками')
+    const items = (r.data.items ?? []) as { name: string; qty: number | null; weight_kg: number | null }[]
+    setRows(items.length ? items.map(i => ({ name: i.name, qty: i.qty == null ? '' : String(i.qty), weight_kg: i.weight_kg == null ? '' : String(i.weight_kg) })) : [blankRow()])
+  }
+  const save = async () => {
+    setBusy('save'); setError('')
+    const body = new FormData(); body.set('mode', kind)
+    if (file) body.set('file', file)
+    if (kind === 'list') body.set('items', JSON.stringify(rows))
+    const r = await post(body)
+    if (!r.ok) { setBusy(''); return setError(r.data.error ?? 'Не удалось сохранить') }
+    // An invoice goes to the carrier's Telegram group, like one attached in the shipment's documents.
+    if (kind === 'invoice' && r.data.url) await fetch(`/api/shipments/${id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: r.data.url }) }).catch(() => {})
+    onDone(); onClose()
+  }
+  const set = (i: number, k: keyof Draft, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  const cell = 'h-9 w-full rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-900 outline-none focus:border-slate-400'
+  const canSave = !!id && !busy && (kind === 'invoice' ? !!file : !!file || rows.some(r => r.name.trim()))
+
+  return (
+    <div data-overlay className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/30 p-4" onClick={onClose}>
+      <div className="flex max-h-[90dvh] w-full max-w-xl flex-col rounded-2xl bg-white p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-[16px] font-bold text-slate-900">Загрузить документ клиента</h2>
+          <button type="button" onClick={onClose} aria-label="Закрыть" className="flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><X className="size-4" /></button>
+        </div>
+        <div className="space-y-3 overflow-y-auto">
+          <div>
+            <p className="mb-1 text-[12px] font-medium text-slate-500">Перевозка</p>
+            <SearchableSelect options={ships} value={id} onChange={v => { setId(v); setFile(null); setRows([]) }} placeholder="Контейнер или клиент" autoFocus={!initial} />
+          </div>
+          <FilterTabs label="Что загружаем" value={kind} onChange={k => { setKind(k); setFile(null); setRows([]); setError('') }}
+            options={[{ key: 'list', label: 'Упаковочный лист' }, { key: 'invoice', label: 'Инвойс' }]} />
+          <label className={cn('flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-slate-200 p-4 hover:border-slate-300 hover:bg-slate-50', (!id || busy) && 'pointer-events-none opacity-60')}>
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">{kind === 'list' ? <ScanLine className="size-5" /> : <FileText className="size-5" />}</div>
+            <div className="min-w-0">
+              <p className="truncate text-[14px] font-semibold text-slate-900">{busy === 'parse' ? 'Распознаём…' : file ? file.name : kind === 'list' ? 'Фото, PDF или Excel списка' : 'Файл инвойса'}</p>
+              <p className="text-[12px] text-slate-500">{kind === 'list' ? 'ИИ разберёт строки — проверьте и сохраните' : 'PDF, Excel или фото — уйдёт в документы и перевозчику'}</p>
+            </div>
+            <input type="file" accept={kind === 'list' ? 'image/*,application/pdf,.xlsx' : 'image/*,.pdf,.xls,.xlsx,.doc,.docx'} className="hidden"
+              onChange={e => { pickFile(e.target.files?.[0]); e.target.value = '' }} />
+          </label>
+          {kind === 'list' && (rows.length > 0 || file) && busy !== 'parse' && (
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-[1fr_80px_90px_36px] gap-1.5 px-0.5 text-[12px] font-medium text-slate-500"><span>Наименование</span><span>Мест</span><span>Вес, кг</span><span /></div>
+              {rows.map((r, i) => (
+                <div key={i} className="grid grid-cols-[1fr_80px_90px_36px] gap-1.5">
+                  <input className={cell} value={r.name} onChange={e => set(i, 'name', e.target.value)} aria-label={`Строка ${i + 1}: наименование`} />
+                  <input className={cell} inputMode="decimal" value={r.qty} onChange={e => set(i, 'qty', e.target.value)} aria-label={`Строка ${i + 1}: мест`} />
+                  <input className={cell} inputMode="decimal" value={r.weight_kg} onChange={e => set(i, 'weight_kg', e.target.value)} aria-label={`Строка ${i + 1}: вес`} />
+                  <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Удалить строку ${i + 1}`}
+                    className="flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><Trash2 className="size-4" /></button>
+                </div>
+              ))}
+              <button type="button" onClick={() => setRows([...rows, blankRow()])} className="flex h-9 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100"><Plus className="size-4" />Строка</button>
+            </div>
+          )}
+          {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
+        </div>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-9 rounded-lg border border-slate-200 px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50">Отмена</button>
+          <button type="button" onClick={save} disabled={!canSave} className="h-9 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-40">
+            {busy === 'save' ? 'Сохраняем…' : 'Сохранить'}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -165,11 +283,8 @@ function AskDialog({ initial, onClose, onDone }: { initial: string; onClose: () 
     if ('error' in res) return alert('Не удалось создать ссылку: ' + res.error)
     setUrl(res.url); onDone()
   }
-  // ponytail: the 500 newest shipments not yet delivered — a server search if someone needs an older one
   useEffect(() => {
-    createClient().from('shipments').select('id, container_number, client:clients(name)').eq('kind', 'shipment').is('delivery_date', null)
-      .order('created_at', { ascending: false }).limit(500)
-      .then(({ data }) => setShips(((data as unknown as { id: string; container_number: string | null; client: { name: string } | null }[] | null) ?? []).map(s => ({ value: s.id, label: shipName(s) }))))
+    activeShips().then(setShips)
     if (initial) Promise.resolve().then(() => pick(initial))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the shipment the dialog was opened with
   }, [])

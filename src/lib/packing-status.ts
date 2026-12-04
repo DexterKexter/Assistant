@@ -9,3 +9,9 @@ export function packingNeeds(s: PackingShip, links: { submitted_at: string | nul
   const invoice = !!s.invoice_at || (s.invoice_amount ?? 0) > 0
   return { list, invoice, done: have && invoice }
 }
+
+// Papers are due the day the container leaves: from the next day on a container without them is late by that many days.
+export function lateDays(departure: string | null, done: boolean, today: string) {
+  if (done || !departure || today <= departure) return 0
+  return Math.round((Date.parse(today) - Date.parse(departure)) / 86400000)
+}
