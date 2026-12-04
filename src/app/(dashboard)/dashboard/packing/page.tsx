@@ -14,7 +14,6 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { loadingLink } from '@/lib/loading-link'
 import { lateDays, packingNeeds, type ListState, type PackingShip } from '@/lib/packing-status'
-import { itemsTotal, type PackingItem } from '@/lib/loading-sheet'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Ship = PackingShip & {
@@ -141,7 +140,6 @@ export default function PackingPage() {
                   <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 xl:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
                   <td className="px-3 py-2.5">
                     <Mark ok={s.list === 'have'} wait={s.list === 'asked'} onUpload={canUpload && s.list !== 'have' ? () => setUploading({ id: s.id, kind: 'list' }) : undefined}>{LIST[s.list]}</Mark>
-                    {(s.packing_list?.length ?? 0) > 0 && <p className="mt-1 whitespace-nowrap text-[11.5px] text-slate-500">{positions(s.packing_list as PackingItem[])}</p>}
                   </td>
                   <td className="px-3 py-2.5"><Mark ok={s.invoice} onUpload={canUpload && !s.invoice ? () => setUploading({ id: s.id, kind: 'invoice' }) : undefined}>{s.invoice ? 'Есть' : 'Нет'}</Mark></td>
                   <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
@@ -184,10 +182,6 @@ function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; c
   )
 }
 
-const positions = (items: PackingItem[]) => {
-  const t = itemsTotal(items)
-  return [`${t.rows} поз.`, t.weight && `${Math.round(t.weight).toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')
-}
 // ponytail: the 500 newest shipments not yet delivered — a server search if someone needs an older one
 const activeShips = () => createClient().from('shipments').select('id, container_number, client:clients(name)').eq('kind', 'shipment').is('delivery_date', null)
   .order('created_at', { ascending: false }).limit(500)
