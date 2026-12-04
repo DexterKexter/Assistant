@@ -83,8 +83,9 @@ const TICKET = z.object({
 const TARE: Record<number, number> = { 20: 2200, 40: 3800 }
 export const cargoWeight = (net: number, size: number | null, tare?: number | null) => Math.max(0, net - (tare || TARE[size ?? 40] || TARE[40]))
 // An empty 20'/40' weighs ~1.8–4.8 t: anything else is a misread (lb, max gross, payload).
-export const tareOk = (t: number | null | undefined) => (t && t >= 1500 && t <= 5500 ? Math.round(t) : null)
-const TARE_FIELD = z.number().nullable().describe('TARE weight in kg painted on the container door (the TARE line, not MAX GROSS / PAYLOAD / CUBE; kg, not lb); null if not readable')
+// «3.830 KGS» is written with a dot for thousands: 3.83 read as a decimal means 3 830 kg.
+export const tareOk = (t: number | null | undefined) => { const v = t && t < 10 ? t * 1000 : t; return v && v >= 1500 && v <= 5500 ? Math.round(v) : null }
+const TARE_FIELD = z.number().nullable().describe('TARE weight in kg painted on the container door (the TARE line, not MAX GROSS / PAYLOAD / CUBE; kg, not lb; a dot there separates thousands: "3.830 KGS" = 3830); null if not readable')
 
 const pad = (n: number) => n.toString().padStart(4, '0')
 const kg = (n: number) => `${n.toLocaleString('ru-RU')} kg`
