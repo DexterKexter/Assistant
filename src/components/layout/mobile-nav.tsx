@@ -90,8 +90,8 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
 
   // Same as the sidebar: staff open the WhatsApp CRM; other roles keep the team chat.
   const linkFor = (href: string) => href === '/dashboard/messages' && hasRole('admin', 'manager') ? '/dashboard/crm' : href
-  // Brokers (declarant) and «Авто» see only their sections, as in the sidebar. ponytail: other roles keep the full phone menu.
-  const narrow = profile?.role === 'declarant' || profile?.role === 'auto' ? ROLE_ALLOWED[profile.role] : null
+  // Brokers (declarant), «Авто» and the accountant see only their sections, as in the sidebar. ponytail: other roles keep the full phone menu.
+  const narrow = profile?.role === 'declarant' || profile?.role === 'auto' || profile?.role === 'accountant' ? ROLE_ALLOWED[profile.role] : null
   const canSee = (href: string) => !narrow || narrow.includes(href)
   const isActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard'
@@ -126,7 +126,7 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
               <Link
                 key={item.href}
                 href={linkFor(item.href)}
-                aria-label={item.label}
+                aria-label={item.href === '/dashboard/messages' && !hasRole('admin', 'manager') ? 'Команда' : item.label}
                 className="group flex items-center justify-center px-1.5 py-0.5 transition-all min-w-[44px]"
               >
                 <div className={cn(

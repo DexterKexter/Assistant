@@ -142,7 +142,7 @@ export default function AdminPage() {
                   { section: 'Обзор (Dashboard)', admin: true, manager: true, accountant: false, declarant: false, auto: false, client: true },
                   { section: 'Все перевозки', admin: true, manager: true, accountant: false, declarant: true, auto: true, client: false },
                   { section: 'Свои перевозки', admin: true, manager: true, accountant: false, declarant: true, auto: true, client: true },
-                  { section: 'Клиенты', admin: true, manager: true, accountant: true, declarant: false, auto: false, client: false },
+                  { section: 'Клиенты', admin: true, manager: true, accountant: false, declarant: false, auto: false, client: false },
                   { section: 'Финансы', admin: true, manager: true, accountant: true, declarant: false, auto: false, client: false },
                   { section: 'Таможня, декларации', admin: true, manager: true, accountant: false, declarant: true, auto: true, client: false },
                   { section: 'Авто (машины до клиента)', admin: true, manager: true, accountant: false, declarant: true, auto: true, client: false },

@@ -51,7 +51,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
 
 // Roles not listed here see everything.
 export const ROLE_ALLOWED: Record<string, string[]> = {
-  accountant: ['/dashboard/shipments', '/dashboard/clients', '/dashboard/finance', '/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
+  accountant: ['/dashboard/shipments', '/dashboard/finance', '/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
   declarant: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/documents', '/dashboard/auto'], // брокеры: задачи, таможня, документы, авто
   auto: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/documents', '/dashboard/auto'],
   client: ['/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
@@ -107,6 +107,11 @@ export function Sidebar({ unreadCount, taskCount, onNavigate, collapsed = false,
   const visibleSections = sections
     .map(s => ({ ...s, items: s.items.filter(i => !allowed || allowed.includes(i.href)) }))
     .filter(s => s.items.length)
+    // Not admin/manager: «Чаты» is the team chat, not the client one — call it «Команда», without the «Клиенты» heading.
+    .map(s => hasRole('admin', 'manager') ? s : {
+      label: s.items.some(i => i.href === '/dashboard/clients') ? s.label : s.label === 'Клиенты' ? null : s.label,
+      items: s.items.map(i => i.href === '/dashboard/messages' ? { ...i, label: 'Команда' } : i),
+    })
 
   const initials = profile?.full_name
     ? profile.full_name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
