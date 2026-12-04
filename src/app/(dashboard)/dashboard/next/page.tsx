@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { Check, ChevronDown, ChevronRight, CircleAlert, Hourglass, Truck, Flag, Inbox, Package, Ship, Stamp, RotateCcw, FilePen, Clock, Handshake, Container, ClipboardList, Receipt, CalendarPlus, Anchor, FileText, Milestone, MapPinned, TriangleAlert, ArrowRightLeft, FileX2, Navigation, Undo2, type LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
+import { PipelineTabs } from '@/components/pipeline-tabs'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { useShipmentModal } from '@/lib/shipment-modal'
@@ -103,7 +104,8 @@ export default function NextPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Что дальше" subtitle={items ? `${byDir.length} в работе · ${count('act')} ждут нашего действия` : 'Загрузка…'} />
+      <PageHeader title="Воронка" subtitle={items ? `${byDir.length} в работе · ${count('act')} ждут нашего действия` : 'Загрузка…'} />
+      <PipelineTabs />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard icon={CircleAlert} label="Наш ход" value={count('act')} hint="нужно что-то сделать" onClick={() => setTone(tone === 'act' ? null : 'act')} className={cn(tone === 'act' && 'ring-2 ring-indigo-500/40')} />

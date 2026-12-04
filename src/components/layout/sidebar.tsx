@@ -21,13 +21,12 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   CheckSquare,
-  Kanban, Tag, Stamp, ListChecks, Workflow, ClipboardList } from 'lucide-react'
+  Kanban, Tag, Stamp, Workflow, ClipboardList } from 'lucide-react'
 import { useProfile } from '@/lib/useProfile'
 
 const sections: { label: string | null; items: { href: string; label: string; icon: typeof Ship }[] }[] = [
   { label: null, items: [
     { href: '/dashboard', label: 'Обзор', icon: LayoutGrid },
-    { href: '/dashboard/next', label: 'Что дальше', icon: ListChecks },
     { href: '/dashboard/pipeline', label: 'Воронка', icon: Kanban },
     { href: '/dashboard/tasks', label: 'Задачи', icon: CheckSquare },
     { href: '/dashboard/process', label: 'Процесс', icon: Workflow },
@@ -101,6 +100,7 @@ export function Sidebar({ unreadCount, taskCount, onNavigate, collapsed = false,
     if (href === '/dashboard') return pathname === '/dashboard'
     if (href.includes('?')) return false
     if (href === '/dashboard/messages' && pathname.startsWith('/dashboard/crm')) return true
+    if (href === '/dashboard/pipeline' && pathname.startsWith('/dashboard/next')) return true
     return pathname.startsWith(href)
   }
 
