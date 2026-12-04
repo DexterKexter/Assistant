@@ -50,10 +50,11 @@ export default function PackingPage() {
   const [tab, setTab] = useState<Tab>('need')
   const [search, setSearch] = useState('')
   const [asking, setAsking] = useState<string | null>(null) // '' = pick a shipment, id = that shipment
-  const [uploading, setUploading] = useState<string | null>(null) // same, for «Загрузить»
+  const [uploading, setUploading] = useState<{ id: string; kind: 'list' | 'invoice' } | null>(null) // id '' = pick a shipment
   const { openShipment, selectedId } = useShipmentModal()
   const { hasRole } = useProfile()
   const canAsk = hasRole('admin', 'manager')
+  const canUpload = hasRole('admin', 'manager', 'declarant') // the server route lets the declarant upload too
 
   useEffect(() => { load().then(setRows) }, [selectedId]) // selectedId: papers may change in the shipment window
 
@@ -68,7 +69,7 @@ export default function PackingPage() {
   return (
     <div className="space-y-5 pb-6">
       <PageHeader title="Списки" subtitle="Контейнеры уехали со склада и взвешены — ждём от клиента упаковочный лист и инвойс">
-        {canAsk && <PageAction icon={Upload} variant="secondary" onClick={() => setUploading('')}>Загрузить</PageAction>}
+        {canUpload && <PageAction icon={Upload} variant="secondary" onClick={() => setUploading({ id: '', kind: 'list' })}>Загрузить</PageAction>}
         {canAsk && <PageAction icon={Plus} onClick={() => setAsking('')}>Запросить лист</PageAction>}
       </PageHeader>
 
@@ -138,15 +139,13 @@ export default function PackingPage() {
                   <td className="hidden truncate px-3 py-2.5 text-slate-600 xl:table-cell">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</td>
                   <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 xl:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
                   <td className="px-3 py-2.5">
-                    <Mark ok={s.list === 'have'} wait={s.list === 'asked'}>{LIST[s.list]}</Mark>
+                    <Mark ok={s.list === 'have'} wait={s.list === 'asked'} onUpload={canUpload && s.list !== 'have' ? () => setUploading({ id: s.id, kind: 'list' }) : undefined}>{LIST[s.list]}</Mark>
                     {(s.packing_list?.length ?? 0) > 0 && <p className="mt-0.5 text-[11.5px] text-slate-500">{positions(s.packing_list as PackingItem[])}</p>}
                   </td>
-                  <td className="px-3 py-2.5"><Mark ok={s.invoice}>{s.invoice ? 'Есть' : 'Нет'}</Mark></td>
+                  <td className="px-3 py-2.5"><Mark ok={s.invoice} onUpload={canUpload && !s.invoice ? () => setUploading({ id: s.id, kind: 'invoice' }) : undefined}>{s.invoice ? 'Есть' : 'Нет'}</Mark></td>
                   <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
                     {canAsk && (
                       <div className="flex justify-end gap-1">
-                        <button type="button" onClick={() => setUploading(s.id)} aria-label="Загрузить упаковочный лист или инвойс" title="Загрузить упаковочный лист или инвойс"
-                          className="flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Upload className="size-4" /></button>
                         {s.list !== 'have' && (
                           <button type="button" onClick={() => setAsking(s.id)} aria-label="Запросить упаковочный лист у клиента" title="Запросить упаковочный лист у клиента"
                             className="flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Send className="size-4" /></button>
@@ -161,16 +160,23 @@ export default function PackingPage() {
         )}
       </div>
 
-      {uploading !== null && <UploadDialog initial={uploading} onClose={() => setUploading(null)} onDone={() => load().then(setRows)} />}
+      {uploading !== null && <UploadDialog initial={uploading.id} initialKind={uploading.kind} onClose={() => setUploading(null)} onDone={() => load().then(setRows)} />}
       {asking !== null && <AskDialog initial={asking} onClose={() => setAsking(null)} onDone={() => load().then(setRows)} />}
     </div>
   )
 }
 
 // A paper's state in a row: a tick when it is in, a clock while the client has the link, plain grey when missing.
-function Mark({ ok, wait, children }: { ok: boolean; wait?: boolean; children: string }) {
+// onUpload: a missing paper can be uploaded right from its badge.
+function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; children: string; onUpload?: () => void }) {
+  const cls = cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-100 text-emerald-700' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')
+  if (onUpload) return (
+    <button type="button" onClick={e => { e.stopPropagation(); onUpload() }} title="Загрузить файл" className={cn(cls, 'transition hover:brightness-95')}>
+      <Upload className="size-3.5" aria-hidden="true" />{children === 'Нет' ? 'Загрузить' : `${children} · загрузить`}
+    </button>
+  )
   return (
-    <span className={cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-100 text-emerald-700' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')}>
+    <span className={cls}>
       {ok ? <Check className="size-3.5" aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
       {children}
     </span>
@@ -190,10 +196,10 @@ type Draft = { name: string; qty: string; weight_kg: string }
 const blankRow = (): Draft => ({ name: '', qty: '', weight_kg: '' })
 
 // «Загрузить»: the manager adds the client's packing list (photo, PDF or Excel → rows by AI, checked here) or the invoice.
-function UploadDialog({ initial, onClose, onDone }: { initial: string; onClose: () => void; onDone: () => void }) {
+function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: string; initialKind: 'list' | 'invoice'; onClose: () => void; onDone: () => void }) {
   const [ships, setShips] = useState<{ value: string; label: string }[]>([])
   const [id, setId] = useState(initial)
-  const [kind, setKind] = useState<'list' | 'invoice'>('list')
+  const [kind, setKind] = useState<'list' | 'invoice'>(initialKind)
   const [file, setFile] = useState<File | null>(null)
   const [rows, setRows] = useState<Draft[]>([])
   const [busy, setBusy] = useState<'' | 'parse' | 'save'>('')
