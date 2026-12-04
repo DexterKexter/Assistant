@@ -90,13 +90,14 @@ export default function PricesPage() {
       <PageHeader title="Цены" subtitle={prices?.length ? `Направлений: ${prices.length}` : undefined}>
         <PageAction icon={Plus} onClick={() => openForm(empty)}>Добавить цену</PageAction>
       </PageHeader>
-      <FilterBar>
-        <SearchInput value={search} onChange={setSearch} placeholder="Поиск по маршруту" className="sm:ml-auto" />
-      </FilterBar>
-
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-600">{error}</p>}
 
-      <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white">
+        <FilterBar className="border-b border-slate-100 px-4 py-3">
+          <p className="text-[13px] font-semibold text-slate-700">Прайс-лист</p>
+          <SearchInput value={search} onChange={setSearch} placeholder="Поиск по маршруту" />
+        </FilterBar>
+        <div className="overflow-x-auto">
         {!prices && !error ? <div role="status" aria-label="Загружаем цены" className="space-y-2 p-4">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-11 w-full rounded-lg" />)}</div>
         : shown.length === 0 ? (
           <div className="px-6 py-16 text-center">
@@ -143,6 +144,7 @@ export default function PricesPage() {
             </tbody>
           </table>
         )}
+        </div>
       </div>
 
       {/* Card: everything about one price, read-only */}
