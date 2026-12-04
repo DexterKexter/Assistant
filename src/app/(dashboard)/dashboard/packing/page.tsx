@@ -133,8 +133,9 @@ export default function PackingPage() {
                   {/* Export date and how many days the papers are overdue (from the day after export). */}
                   <td className="px-3 py-2.5">
                     <p className="tabular-nums text-slate-800">{s.departure_date ? fmtDate(s.departure_date) : '—'}</p>
-                    {!s.done && (s.late > 0 ? <p className="text-[11.5px] font-medium text-red-600">{s.late} дн. без документов</p>
-                      : s.departure_date === today && <p className="text-[11.5px] font-medium text-slate-500">сегодня</p>)}
+                    {!s.done && s.departure_date && (s.late > 0 ? <p className="text-[11.5px] font-medium text-red-600">{s.late} дн. без документов</p>
+                      : s.departure_date === today ? <p className="text-[11.5px] font-medium text-slate-500">сегодня</p>
+                      : <p className="text-[11.5px] font-medium text-slate-500">через {Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.</p>)}
                   </td>
                   <td className="hidden truncate px-3 py-2.5 text-slate-600 xl:table-cell">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</td>
                   <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 xl:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
