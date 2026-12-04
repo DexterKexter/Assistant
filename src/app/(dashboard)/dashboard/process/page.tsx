@@ -4,17 +4,62 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2, X } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { useProfile } from '@/lib/useProfile'
 import { cn } from '@/lib/utils'
 
-type Step = { id: string; parent_id: string | null; title: string; note: string | null; sort: number }
+// Array order = order on the canvas. parent_id null = operation (node), otherwise a sub-operation (branch) of that node.
+type Step = { id: string; parent_id: string | null; title: string; note: string | null }
 // The edit window: a new node (parent null), a new branch (parent = node id) or an existing step.
 type Draft = { id?: string; parent_id: string | null; title: string; note: string; after?: number } // after: insert the new operation after nodes[after]
 
-const load = () => createClient().from('process_steps').select('id, parent_id, title, note, sort').order('sort').order('created_at')
-  .then(({ data }) => (data as Step[] | null) ?? [])
+// The path as the CRM works today: [operation, note, [sub-operation, note][]].
+const SEED: [string, string, [string, string][]][] = [
+  ['Заявка', 'Менеджер создаёт заявку: клиент, маршрут, контейнер, цены. Уходит перевозчику в Telegram.', [
+    ['Маршрут по точкам', 'Откуда → Порт → Транзит → Погранпереход → Город; подсказки самых частых шагов.'],
+    ['Цены', '«Доставка до РК» — платим поставщику; «Цена клиенту».'],
+    ['Ответ перевозчика', 'Не отправлена → ждём ответ → принял, ждём контейнер.'],
+    ['Договор', 'Отметка в чек-листе документов.']]],
+  ['Загрузка', 'Контейнер поставлен под загрузку. Статус «Загрузка».', [
+    ['Вес нетто', 'Ждём конец загрузки и вес.'],
+    ['Фото груза', 'Загружаются в «Документы».'],
+    ['Загрузочный лист', 'Клиент заполняет по ссылке; декларантам Telegram, карточка «Ждут декларацию» на «Таможне».'],
+    ['Упаковочный лист / инвойс', 'Файл сам уходит в чат перевозчика как «Упаковочный лист».']]],
+  ['Экспорт', 'Загрузка закончена, контейнер отправлен (дата отправки). Статус «Экспорт».', [
+    ['WhatsApp клиенту', '«Контейнер отправлен».'],
+    ['Слежение', 'Бот читает статусы перевозчика и сам ставит даты и пункты.']]],
+  ['Порт перевалки', 'Бандар-Аббас, Циндао, Поти — дата в порту.', [
+    ['Погрузка на судно', 'Ждём погрузку.'],
+    ['Коносамент', 'На судне — ждём коносамент.']]],
+  ['Транзит', 'Амирабад, Баку, Сарахс, Хоргос — дата транзита.', [
+    ['Подход к КЗ', 'Готовим машину, реквизиты, оплату.']]],
+  ['Граница КЗ', 'Актау Порт, Алтынколь, Сары-агаш, Темир-Баба. Для РФ — транзит по КЗ.', [
+    ['Долг поставщику', '«Доставка» переходит в текущий долг поставщику.'],
+    ['Документы', 'Нет документов — «На границе — нет документов».'],
+    ['WhatsApp клиенту', 'Прибыл на границу.']]],
+  ['Таможня', 'Оформление на таможне КЗ.', [
+    ['Декларация', 'Декларант делает декларацию по загрузочному листу, жмёт «Декларация готова».'],
+    ['Растаможка', 'Стоимость по сетке: направление, размер, собственность, вес нетто.'],
+    ['Выпуск', 'Вышел с таможни — нужна машина.']]],
+  ['Доставка клиенту', 'Машина везёт клиенту, дата доставки — перевозка закрыта.', [
+    ['Машина', 'Раздел «Авто»: перевозчик машины, стоимость авто.'],
+    ['WhatsApp клиенту', 'Доставлен.']]],
+  ['Закрытие', 'Финансы и возврат контейнера.', [
+    ['Оплата клиента', 'Поступление в журнале операций.'],
+    ['Финансы → Перевозки', 'Себестоимость и что остаётся от цены.'],
+    ['Возврат контейнера', 'Для возвратных — вернуть порожний.']]],
+]
+const seed = (): Step[] => SEED.flatMap(([title, note, kids]) => {
+  const id = crypto.randomUUID()
+  return [{ id, parent_id: null, title, note }, ...kids.map(([t, n]) => ({ id: crypto.randomUUID(), parent_id: id, title: t, note: n }))]
+})
+
+// ponytail: the scheme lives in this browser only (localStorage) — a table in the database when the whole team should see and edit one scheme
+const KEY = 'process_steps_v1'
+const read = (): Step[] => {
+  try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw) as Step[] } catch {}
+  return seed()
+}
 
 // «Процесс»: the path of one shipment on a canvas. Nodes (main operations) left to right, their branches (sub-operations) under them.
 export default function ProcessPage() {
@@ -23,36 +68,31 @@ export default function ProcessPage() {
   const { hasRole } = useProfile()
   const canEdit = hasRole('admin', 'manager')
 
-  useEffect(() => { load().then(setSteps) }, [])
+  useEffect(() => { Promise.resolve().then(() => setSteps(read())) }, [])
+  const persist = (next: Step[]) => {
+    setSteps(next); setDraft(null)
+    try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { alert('Браузер не дал сохранить схему — она пропадёт после обновления страницы') }
+  }
 
   const nodes = (steps ?? []).filter(s => !s.parent_id)
   const branches = (id: string) => (steps ?? []).filter(s => s.parent_id === id)
-  // ponytail: no drag — a new operation goes where its «+» was pressed; sub-operations go to the end
-  const nextSort = (parent: string | null) => Math.max(0, ...(steps ?? []).filter(s => s.parent_id === parent).map(s => s.sort)) + 1
 
-  async function save() {
-    if (!draft?.title.trim()) return
+  function save() {
+    if (!draft?.title.trim() || !steps) return
     const row = { title: draft.title.trim(), note: draft.note.trim() || null }
-    const db = createClient().from('process_steps')
-    let sort = nextSort(draft.parent_id)
-    if (!draft.id && draft.after !== undefined && draft.after < nodes.length - 1) {
-      // Inserted between two operations: shift every later one by one to make room.
-      sort = nodes[draft.after].sort + 1
-      for (const n of nodes.slice(draft.after + 1)) await db.update({ sort: n.sort + 1 }).eq('id', n.id)
-    }
-    const { error } = draft.id ? await db.update(row).eq('id', draft.id)
-      : await db.insert({ ...row, parent_id: draft.parent_id, sort })
-    if (error) return alert(`Не сохранилось: ${error.message}`)
-    setDraft(null); setSteps(await load())
+    if (draft.id) return persist(steps.map(s => s.id === draft.id ? { ...s, ...row } : s))
+    const step: Step = { id: crypto.randomUUID(), parent_id: draft.parent_id, ...row }
+    // A new operation goes right after the one whose «+» was pressed (before the next operation); anything else goes to the end.
+    const nextNode = draft.parent_id === null && draft.after !== undefined ? nodes[draft.after + 1] : undefined
+    const at = nextNode ? steps.indexOf(nextNode) : steps.length
+    persist([...steps.slice(0, at), step, ...steps.slice(at)])
   }
 
-  async function remove() {
-    if (!draft?.id) return
+  function remove() {
+    if (!draft?.id || !steps) return
     const kids = branches(draft.id).length
     if (!confirm(kids ? `Удалить «${draft.title}» и ${kids} подопераций?` : `Удалить «${draft.title}»?`)) return
-    const { error } = await createClient().from('process_steps').delete().eq('id', draft.id)
-    if (error) return alert(`Не удалилось: ${error.message}`)
-    setDraft(null); setSteps(await load())
+    persist(steps.filter(s => s.id !== draft.id && s.parent_id !== draft.id))
   }
 
   const edit = (s: Step) => canEdit && setDraft({ id: s.id, parent_id: s.parent_id, title: s.title, note: s.note ?? '' })
@@ -82,8 +122,7 @@ export default function ProcessPage() {
                   </button>
 
                   {/* Branches: a line down from the card, each sub-operation joined to it. */}
-                  {(branches(n.id).length > 0 || canEdit) && <span className="h-4 w-0.5 bg-slate-300" />}
-                  <div className="flex w-full flex-col items-stretch border-l-2 border-slate-300 pl-4">
+                  <div className="ml-7 flex w-[calc(100%-1.75rem)] flex-col items-stretch self-start border-l-2 border-slate-300 pl-4 pt-3">
                     {branches(n.id).map(b => (
                       <div key={b.id} className="relative py-1">
                         <span className="absolute -left-4 top-1/2 h-0.5 w-4 bg-slate-300" />
