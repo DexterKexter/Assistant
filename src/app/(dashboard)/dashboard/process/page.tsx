@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { createElement, useEffect, useState } from 'react'
 import {
-  Plus, Pencil, Trash2, X, History, Inbox, Package, Truck, Anchor, MapPin, Flag, Stamp, Check, Wallet, FileText, Camera, Scale, Send,
+  Plus, Pencil, Trash2, X, History, Sparkles, Inbox, Package, Truck, Anchor, MapPin, Flag, Stamp, Check, Wallet, FileText, Camera, Scale, Send,
   MessageSquare, Ship, Clock, Link2, User, Users, Calculator, Building2, MessageCircle, Circle, type LucideIcon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -25,7 +25,7 @@ type Draft = { id?: string; parent_id: string | null; title: string; note: strin
 // Icons a step can have (the key is what the database stores).
 const ICONS: Record<string, LucideIcon> = {
   inbox: Inbox, package: Package, truck: Truck, ship: Ship, anchor: Anchor, 'map-pin': MapPin, flag: Flag, stamp: Stamp, check: Check,
-  wallet: Wallet, file: FileText, camera: Camera, scale: Scale, send: Send, message: MessageSquare, clock: Clock, link: Link2, user: User,
+  wallet: Wallet, file: FileText, camera: Camera, scale: Scale, send: Send, message: MessageSquare, clock: Clock, link: Link2, user: User, ai: Sparkles,
 }
 // Who does the step: our roles, the outside parties and the channels the site talks through.
 // tone: the channels carry their brand colour (Telegram blue, WhatsApp green); people stay grey.
@@ -33,6 +33,8 @@ const ACTORS: Record<string, { label: string; icon: LucideIcon; tone?: string }>
   manager: { label: 'Менеджер', icon: Users }, accountant: { label: 'Бухгалтер', icon: Calculator }, declarant: { label: 'Декларант', icon: Stamp },
   auto: { label: 'Авто', icon: Truck }, client: { label: 'Клиент', icon: User }, carrier: { label: 'Перевозчик', icon: Building2 },
   telegram: { label: 'Telegram', icon: Send, tone: 'bg-[#229ED9] text-white' }, whatsapp: { label: 'WhatsApp', icon: MessageCircle, tone: 'bg-[#25D366] text-emerald-950' },
+  // The AI steps (reading photos and documents, the assistant): a violet gradient so they stand out from people and channels.
+  ai: { label: 'ИИ', icon: Sparkles, tone: 'bg-gradient-to-r from-violet-500 via-fuchsia-500 to-indigo-500 text-white shadow-sm shadow-violet-500/30' },
 }
 const icon = (key: string | null, className: string) => createElement(ICONS[key ?? ''] ?? Circle, { className, 'aria-hidden': true })
 const blank = (parent_id: string | null, after?: number): Draft => ({ parent_id, title: '', note: '', icon: parent_id ? 'check' : 'package', actors: [], after })
