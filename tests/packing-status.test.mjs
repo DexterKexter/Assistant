@@ -28,3 +28,13 @@ test('late from the day after departure while a paper is missing', async () => {
   assert.equal(lateDays(null, false, '2026-12-05'), 0)
   assert.equal(lateDays('2026-12-06', false, '2026-12-05'), 0) // a future date is not late
 })
+
+test('shipment file names: the type stored in the file name, else «Документ N»', async () => {
+  const { docLabel } = await import('../src/lib/doc-label.ts')
+  const base = 'https://x.supabase.co/storage/v1/object/public/shipment-docs/abc/files/'
+  assert.equal(docLabel(base + '1733300000000_invoice_Invoice_INV-2612-01.pdf', 0), 'Инвойс')
+  assert.equal(docLabel(base + '1733300000000_list_packing.png', 1), 'Упаковочный лист')
+  assert.equal(docLabel(base + '1733300000000_0_invoice_1_scan.pdf', 2), 'Инвойс') // from the client's link
+  assert.equal(docLabel(base + '1733300000000_waybill_12.pdf', 3), 'Накладная из порта')
+  assert.equal(docLabel(base + '1733300000000_scan.pdf', 4), 'Документ 5')
+})

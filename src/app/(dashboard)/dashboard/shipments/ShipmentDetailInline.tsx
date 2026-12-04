@@ -7,6 +7,7 @@ import { itemsTotal } from '@/lib/loading-sheet'
 import { fmtDate } from '@/lib/utils'
 import { ShipmentChecklist } from '@/components/shipment-checklist'
 import { PhotoViewer } from '@/components/photo-viewer'
+import { docLabel } from '@/lib/doc-label'
 import { ShipmentTimeline, type PlaceField, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
@@ -964,12 +965,12 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                 return (
                 <div key={i} className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2">
                   {isPdf ? (
-                    <button onClick={() => setPreviewPdf({ url, name: `Документ ${i + 1}` })} className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
+                    <button onClick={() => setPreviewPdf({ url, name: docLabel(url, i) })} className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
                       <div className="w-7 h-6 rounded-md bg-gradient-to-b from-slate-100 to-slate-200 flex items-center justify-center shrink-0">
                         <FileText className="w-3 h-3 text-slate-500" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[12px] font-medium text-slate-800 truncate">Документ {i + 1}</p>
+                        <p className="text-[12px] font-medium text-slate-800 truncate">{docLabel(url, i)}</p>
                         <p className="text-[10px] text-slate-400">PDF</p>
                       </div>
                     </button>
@@ -979,14 +980,14 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                       <FileText className="w-3 h-3 text-slate-500" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[12px] font-medium text-slate-800 truncate">Документ {i + 1}</p>
+                      <p className="text-[12px] font-medium text-slate-800 truncate">{docLabel(url, i)}</p>
                       <p className="text-[10px] text-slate-400">Файл</p>
                     </div>
                   </a>
                   )}
                   {canUploadDocs && (
                     <button onClick={async () => {
-                      if (!(await confirmDialog(`Удалить документ ${i + 1}?`))) return
+                      if (!(await confirmDialog(`Удалить «${docLabel(url, i)}»?`))) return
                       const supabase = createClient()
                       const newFiles = excelFiles.filter((_, j) => j !== i)
                       await supabase.from('shipments').update({ excel_files: newFiles.length ? newFiles : null }).eq('id', shipment.id)
@@ -1036,7 +1037,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                             if (!file || !shipment) return
                             setUploading(true)
                             const supabase = createClient()
-                            const path = `${shipment.id}/files/${Date.now()}_${safeName(file.name)}`
+                            const path = `${shipment.id}/files/${Date.now()}_${fileDocName}_${safeName(file.name)}`
                             await supabase.storage.from('shipment-docs').upload(path, file)
                             const { data: { publicUrl } } = supabase.storage.from('shipment-docs').getPublicUrl(path)
 
