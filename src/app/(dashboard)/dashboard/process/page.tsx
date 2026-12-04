@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
+import { confirmDialog } from '@/components/confirm-dialog'
 import { useProfile } from '@/lib/useProfile'
 import { cn } from '@/lib/utils'
 
@@ -66,7 +67,8 @@ export default function ProcessPage() {
   async function remove() {
     if (!draft?.id) return
     const kids = branches(draft.id).length
-    if (!confirm(kids ? `Удалить «${draft.title}» и ${kids} подопераций?` : `Удалить «${draft.title}»?`)) return
+    // The site's own dialog: the native confirm() is blocked in embedded browsers.
+    if (!(await confirmDialog(kids ? `Удалить «${draft.title}» и ${kids} подопераций?` : `Удалить «${draft.title}»?`, 'Удалить'))) return
     const { error } = await createClient().from('process_steps').delete().eq('id', draft.id)
     if (error) return alert(`Не удалилось: ${error.message}`)
     setDraft(null); setSteps(await load())
