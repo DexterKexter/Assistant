@@ -1,5 +1,6 @@
 'use client'
 
+import { getCached, setCached } from '@/lib/useCachedState'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'react'
 import { useRouter } from 'next/navigation'
@@ -110,13 +111,16 @@ const NEW_ROUTE: [string, string, typeof Ship, string, RouteKey][] = [
   ['destination_city', 'Куда', Ship, 'city', 'destination'],
 ]
 
+// First page with no filters, kept while the tab lives: coming back to «Перевозки» shows it at once, the fresh request replaces it.
+const firstPage = () => getCached<{ rows: Shipment[]; count: number }>('shipments-first')
+
 export default function ShipmentsPage() {
   const PAGE_SIZE = 50
-  const [shipments, setShipments] = useState<Shipment[]>([])
-  const [totalCount, setTotalCount] = useState(0)
+  const [shipments, setShipments] = useState<Shipment[]>(() => firstPage()?.rows ?? [])
+  const [totalCount, setTotalCount] = useState(() => firstPage()?.count ?? 0)
   const [carriers, setCarriers] = useState<{ id: string; name: string }[]>([])
   const [clients, setClients] = useState<{ id: string; name: string }[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !firstPage())
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -152,6 +156,8 @@ export default function ShipmentsPage() {
     return () => document.documentElement.removeAttribute('data-chat-open')
   }, [addingNew])
 
+  const noFilters = !search.trim() && statusFilter === 'all' && mineOnly === 'all' && !carrierFilter && !clientFilter && !dateFrom && !dateTo
+
   const fetchPage = useCallback(async (from: number, append: boolean) => {
     if (append && pageRequest.current && !pageRequest.current.signal.aborted) return
     pageRequest.current?.abort()
@@ -160,10 +166,11 @@ export default function ShipmentsPage() {
     setLoadError(null)
     setLoadingMore(append)
     if (!append) {
-      setLoading(true)
+      const cached = noFilters ? firstPage() : null
+      setLoading(!cached)
       setHasMore(false)
-      setShipments([])
-      setTotalCount(0)
+      setShipments(cached?.rows ?? [])
+      setTotalCount(cached?.count ?? 0)
     }
 
     try {
@@ -201,6 +208,7 @@ export default function ShipmentsPage() {
       if (error) throw error
       const rows = (data as unknown as Shipment[]) || []
       setShipments(append ? prev => [...prev, ...rows] : rows)
+      if (!append && noFilters) setCached('shipments-first', { rows, count: count ?? 0 })
       setTotalCount(count ?? 0)
       setHasMore(rows.length > 0 && from + rows.length < (count ?? 0))
     } catch {
@@ -212,7 +220,7 @@ export default function ShipmentsPage() {
         setLoadingMore(false)
       }
     }
-  }, [supabase, search, statusFilter, mineOnly, profile, carrierFilter, clientFilter, dateFrom, dateTo])
+  }, [supabase, search, statusFilter, mineOnly, profile, carrierFilter, clientFilter, dateFrom, dateTo, noFilters])
 
   useEffect(() => {
     const init = async () => {
@@ -228,13 +236,13 @@ export default function ShipmentsPage() {
 
   // Cancel old searches immediately; only request once typing pauses.
   useEffect(() => {
-    setLoading(true)
+    setLoading(!(noFilters && firstPage()))
     const timer = setTimeout(() => { void fetchPage(0, false) }, search.trim() ? 250 : 0)
     return () => {
       clearTimeout(timer)
       pageRequest.current?.abort()
     }
-  }, [fetchPage, search])
+  }, [fetchPage, search, noFilters])
 
   useEffect(() => {
     const sentinel = loadMoreRef.current

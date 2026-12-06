@@ -1,5 +1,6 @@
 'use client'
 
+import { useCachedState, hasCached } from '@/lib/useCachedState'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -32,10 +33,10 @@ const STATUS_PAGE_SIZE = 50
 // pagination enabled
 
 export default function DocumentsPage() {
-  const [shipments, setShipments] = useState<Shipment[]>([])
-  const [allShipments, setAllShipments] = useState<Shipment[]>([])
+  const [shipments, setShipments] = useCachedState<Shipment[]>('docs-recent', [])
+  const [allShipments, setAllShipments] = useCachedState<Shipment[]>('docs-all', [])
   const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!hasCached('docs-all'))
   const [statusPage, setStatusPage] = useState(1)
   const { openShipment } = useShipmentModal()
   const isMobile = useIsMobile()

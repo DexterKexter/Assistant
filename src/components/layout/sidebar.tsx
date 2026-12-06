@@ -1,5 +1,6 @@
 'use client'
 
+import { clearCachedState } from '@/lib/useCachedState'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -89,6 +90,7 @@ export function Sidebar({ unreadCount, taskCount, onNavigate, collapsed = false,
   const handleLogout = async () => {
     const supabase = createClient()
     await supabase.auth.signOut()
+    clearCachedState()
     router.push('/login')
     router.refresh()
   }

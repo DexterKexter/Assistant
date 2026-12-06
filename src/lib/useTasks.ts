@@ -1,5 +1,6 @@
 'use client'
 
+import { useCachedState, hasCached } from '@/lib/useCachedState'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Task, TaskComment } from '@/types/database'
@@ -7,8 +8,8 @@ import type { Task, TaskComment } from '@/types/database'
 const TASK_SELECT = '*, assignee:profiles!assigned_to(id, full_name, role), assignees:task_assignees(id, task_id, user_id, profile:profiles(id, full_name, role)), creator:profiles!created_by(id, full_name, role)'
 
 export function useTasks() {
-  const [tasks, setTasks] = useState<Task[]>([])
-  const [loading, setLoading] = useState(true)
+  const [tasks, setTasks] = useCachedState<Task[]>('tasks', [])
+  const [loading, setLoading] = useState(!hasCached('tasks'))
   const mountedRef = useRef(true)
 
   const fetchTasks = useCallback(async () => {
@@ -21,7 +22,7 @@ export function useTasks() {
       setTasks(data as unknown as Task[])
       setLoading(false)
     }
-  }, [])
+  }, [setTasks])
 
   useEffect(() => {
     mountedRef.current = true

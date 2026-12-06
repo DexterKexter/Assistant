@@ -1,5 +1,6 @@
 'use client'
 
+import { clearCachedState } from '@/lib/useCachedState'
 import { confirmDialog } from '@/components/confirm-dialog'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
@@ -104,6 +105,7 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
     setMenuOpen(false)
     const supabase = createClient()
     await supabase.auth.signOut()
+    clearCachedState()
     router.push('/login')
     router.refresh()
   }
