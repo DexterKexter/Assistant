@@ -362,7 +362,7 @@ export async function blButton(cb: Cb) {
     const url = db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
     for (const r of d.rows) {
       if (!r.shipmentId) continue
-      const { data: s } = await db.from('shipments').select('photos, excel_files, tare_kg, weight_tons, bl_at, via, via_date, declarant_request_at').eq('id', r.shipmentId).single()
+      const { data: s } = await db.from('shipments').select('photos, excel_files, tare_kg, weight_tons, bl_at, via, declarant_request_at').eq('id', r.shipmentId).single()
       if (!s) continue
       const tare = tareOk(r.tareKg)
       const date = r.date && /^\d{4}-\d\d-\d\d$/.test(r.date) && r.date <= today ? r.date : null
@@ -372,8 +372,9 @@ export async function blButton(cb: Cb) {
         ...(!s.tare_kg && tare ? { tare_kg: tare } : {}),
         // BL GW is the cargo without the container — our «Нетто».
         ...(!s.weight_tons && r.cargoKg && r.cargoKg > 0 ? { weight_tons: Math.round(r.cargoKg) / 1000 } : {}),
-        // The BL is issued where the container sails from: our transit point (Amirabad).
-        ...(!s.via_date && date ? { via_date: date } : {}),
+        // The BL is issued where the container sails from: our transit point (Amirabad). The BL date is the document,
+        // so it replaces a date taken earlier from tracking.
+        ...(date ? { via_date: date } : {}),
         ...(!s.via && r.stop ? { via: r.stop } : {}),
         // The card on «Таможня» opens with the BL unless the packing list already opened it (a ready declaration stays ready).
         ...(s.declarant_request_at ? {} : { declarant_request_at: new Date().toISOString() }),

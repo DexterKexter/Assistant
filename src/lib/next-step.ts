@@ -53,7 +53,8 @@ export function stepOf(s: Ship, now: number): StepKey {
     if (s.pre_border_at) return 'pre_border'
     const quiet = !s.tracking_at || now - Date.parse(s.tracking_at) > 30 * DAY
     if (quiet && now - Date.parse(left) > STALE_DAYS * DAY) return 'stale'
-    if (s.via_date) return 'transit'
+    // A BL with a transit date = it sailed from the transit port (Amirabad → Aktau): on the vessel, not waiting there.
+    if (s.via_date) return s.has_bl ? 'on_vessel' : 'transit'
     // Tracking in the one format («Place → Next · event · date»): moving after the port = on the vessel.
     if (/· (departed|in transit) ·?/.test(s.tracking_status ?? '')) return s.has_bl ? 'on_vessel' : 'no_bl'
     return s.export_date ? 'in_port' : 'to_port'

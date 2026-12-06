@@ -21,6 +21,7 @@ assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25' }), 'i
 assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25', tracking_status: 'Bandar Abbas → Amirabad · departed · 30.11.2026', tracking_at: '2026-11-30T10:00:00Z' }), 'no_bl')
 assert.equal(at({ departure_date: '2026-11-20', export_date: '2026-11-25', has_bl: true, tracking_status: 'Bandar Abbas → Amirabad · departed · 30.11.2026', tracking_at: '2026-11-30T10:00:00Z' }), 'on_vessel')
 assert.equal(at({ departure_date: '2026-11-20', via_date: '2026-12-01' }), 'transit')
+assert.equal(at({ departure_date: '2026-11-20', via_date: '2026-11-30', has_bl: true }), 'on_vessel')
 assert.equal(at({ departure_date: '2026-06-01' }), 'stale')
 assert.equal(at({ departure_date: '2026-06-01', tracking_at: '2026-12-01T10:00:00Z' }), 'to_port') // old but tracked
 assert.equal(at({ departure_date: '2026-11-01', pre_border_at: '2026-12-02T10:00:00Z' }), 'pre_border')
