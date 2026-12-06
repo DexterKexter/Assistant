@@ -269,6 +269,7 @@ export async function waybillButton(cb: Cb) {
     }).eq('id', shipmentId)
     if (error) throw error
     await db.from('cargo_requests').update({ container_number: d.container }).eq('id', r.id)
+    await loadingDone(db, shipmentId, d.netWeightKg).catch(e => console.error('loading done', e))
   } catch (e) {
     console.error('waybill save', e)
     return Promise.all([stamp(cb, '⚠️ Not saved — please send the document again'), notice('Error, not saved')])
@@ -428,6 +429,26 @@ async function blNotify(db: SupabaseClient, ids: string[]) {
   const { data: people } = await db.from('profiles').select('role, telegram_id').in('role', ['declarant', 'auto']).not('telegram_id', 'is', null)
   // ponytail: one message; past ~25 containers it would hit Telegram's 4096 chars — split then.
   for (const p of people ?? []) await tg('sendMessage', { chat_id: p.telegram_id, text: p.role === 'auto' ? text.auto : text.declarants }).catch(() => {})
+}
+
+// The weighbridge photo is confirmed = loading is over: the shipment's / client's manager gets a Telegram message
+// to ask the client for the packing list. No manager with Telegram → every admin.
+async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: number | null) {
+  const { data: s } = await db.from('shipments')
+    .select('container_number, container_size, origin, destination_city, manager_id, clients(name, manager_id)').eq('id', shipmentId).single()
+  if (!s) return
+  const client = s.clients as unknown as { name: string; manager_id: string | null } | null
+  const ids = [s.manager_id, client?.manager_id].filter(Boolean) as string[]
+  const { data: staff } = await db.from('profiles').select('id, role, telegram_id').not('telegram_id', 'is', null)
+  const to = (staff ?? []).filter(p => ids.includes(p.id))
+  const text = [
+    `✅ Загрузка окончена — ${s.container_number}${s.container_size ? ` (${s.container_size}')` : ''}`,
+    `Клиент: ${client?.name ?? '—'}${s.origin || s.destination_city ? ` · ${[s.origin, s.destination_city].filter(Boolean).join(' → ')}` : ''}`,
+    ...(cargoKg ? [`Вес груза: ${cargoKg.toLocaleString('ru-RU')} кг`] : []),
+    '',
+    'Нужно: запросить загрузочный лист у клиента',
+  ].join('\n')
+  for (const p of to.length ? to : (staff ?? []).filter(p => p.role === 'admin')) await tg('sendMessage', { chat_id: p.telegram_id, text }).catch(() => {})
 }
 
 // «Бот, разбери этот снимок» from the director / owner: read a weighbridge ticket and report it, nothing is saved.
