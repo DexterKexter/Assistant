@@ -1,5 +1,6 @@
 'use client'
 
+import { useIsMobile } from '@/lib/useIsMobile'
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -18,6 +19,7 @@ interface ClientWithActivity extends Pick<Client, 'id' | 'name' | 'phone' | 'is_
 }
 
 export default function ClientsPage() {
+  const isMobile = useIsMobile()
   const [clients, setClients] = useState<ClientWithActivity[]>([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -272,7 +274,7 @@ export default function ClientsPage() {
       ) : (
         <>
         {/* Desktop table */}
-        <div className="bg-slate-50 rounded-xl border border-slate-200/60 overflow-hidden hidden md:block">
+        {!isMobile && <div className="bg-slate-50 rounded-xl border border-slate-200/60 overflow-hidden hidden md:block">
           <table className="w-full">
             <thead>
               <tr className="border-b border-slate-200/60">
@@ -330,10 +332,10 @@ export default function ClientsPage() {
               })}
             </tbody>
           </table>
-        </div>
+        </div>}
 
         {/* Mobile cards */}
-        <div className="md:hidden space-y-2">
+        {isMobile && <div className="md:hidden space-y-2">
           {filtered.map((c) => {
             const daysInfo = getDaysLabel(c.daysSince)
             return (
@@ -361,7 +363,7 @@ export default function ClientsPage() {
               </div>
             )
           })}
-        </div>
+        </div>}
         </>
       )}
     </div>

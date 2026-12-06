@@ -1,5 +1,6 @@
 'use client'
 
+import { useIsMobile } from '@/lib/useIsMobile'
 import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { FileText, Image as ImageIcon, ExternalLink, X, Clock, CheckCircle2, Receipt, Camera } from 'lucide-react'
@@ -37,6 +38,7 @@ export default function DocumentsPage() {
   const [loading, setLoading] = useState(true)
   const [statusPage, setStatusPage] = useState(1)
   const { openShipment } = useShipmentModal()
+  const isMobile = useIsMobile()
 
   // Reset pagination when search changes
   useEffect(() => { setStatusPage(1) }, [search])
@@ -109,7 +111,7 @@ export default function DocumentsPage() {
                 <h2 className="text-[15px] font-bold text-slate-900">Договора и счета</h2>
               </div>
               {/* Desktop: vertical scroll list */}
-              <div className="hidden md:block max-h-[400px] overflow-y-auto">
+              {!isMobile && <div className="hidden md:block max-h-[400px] overflow-y-auto">
                 {filteredContracts.length === 0 ? (
                   <p className="text-[13px] text-slate-400 py-8 text-center">Нет договоров</p>
                 ) : filteredContracts.map(s => (
@@ -126,9 +128,9 @@ export default function DocumentsPage() {
                     </a>
                   </div>
                 ))}
-              </div>
+              </div>}
               {/* Mobile: horizontal carousel */}
-              <div className="md:hidden overflow-x-auto snap-x snap-mandatory">
+              {isMobile && <div className="md:hidden overflow-x-auto snap-x snap-mandatory">
                 {filteredContracts.length === 0 ? (
                   <p className="text-[13px] text-slate-400 py-8 text-center">Нет договоров</p>
                 ) : (
@@ -153,7 +155,7 @@ export default function DocumentsPage() {
                     ))}
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
 
             {/* Photos — vertical list desktop, horizontal carousel mobile */}
@@ -162,7 +164,7 @@ export default function DocumentsPage() {
                 <h2 className="text-[15px] font-bold text-slate-900">Фото грузов</h2>
               </div>
               {/* Desktop: vertical scroll list */}
-              <div className="hidden md:block max-h-[400px] overflow-y-auto">
+              {!isMobile && <div className="hidden md:block max-h-[400px] overflow-y-auto">
                 {filteredPhotos.length === 0 ? (
                   <p className="text-[13px] text-slate-400 py-8 text-center">Нет фото</p>
                 ) : filteredPhotos.map(s => (
@@ -178,9 +180,9 @@ export default function DocumentsPage() {
                     <span className="text-[11px] text-slate-400 shrink-0 text-right">{s.photos!.length} фото<br/>{timeAgo(s.updated_at)}</span>
                   </div>
                 ))}
-              </div>
+              </div>}
               {/* Mobile: horizontal carousel */}
-              <div className="md:hidden overflow-x-auto snap-x snap-mandatory">
+              {isMobile && <div className="md:hidden overflow-x-auto snap-x snap-mandatory">
                 {filteredPhotos.length === 0 ? (
                   <p className="text-[13px] text-slate-400 py-8 text-center">Нет фото</p>
                 ) : (
@@ -205,7 +207,7 @@ export default function DocumentsPage() {
                     ))}
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
           </div>
 
@@ -277,7 +279,7 @@ export default function DocumentsPage() {
             </div>
 
             {/* Desktop table */}
-            <div className="hidden md:block overflow-x-auto bg-white rounded-b-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)]">
+            {!isMobile && <div className="hidden md:block overflow-x-auto bg-white rounded-b-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)]">
               <table className="w-full min-w-[600px]">
                 <thead>
                   <tr className="border-t border-b border-slate-100 bg-slate-50/60">
@@ -315,10 +317,10 @@ export default function DocumentsPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </div>}
 
             {/* Mobile cards — each as individual card */}
-            <div className="md:hidden space-y-2">
+            {isMobile && <div className="md:hidden space-y-2">
               {pageItems.map(s => {
                 const hasPdf = !!s.contract_pdf
                 const hasPhoto = !!s.photos?.length
@@ -377,7 +379,7 @@ export default function DocumentsPage() {
                   </button>
                 )
               })}
-            </div>
+            </div>}
 
             {/* Pagination */}
             {totalPages > 1 && (

@@ -233,6 +233,15 @@ html:has([data-slot="sheet-content"]) [data-agent-fab] {
 /* iOS Safari auto-zooms on input focus when font-size < 16px.
    Keep small visual fonts on desktop, force 16px on mobile for all form controls. */
 @media (max-width: 767px) {
+  /* Phones: no glass. A backdrop blur is re-drawn on every frame of the scroll under the bottom nav and of every
+     sheet sliding in — the main source of stutter. The glass panels become solid instead. */
+  *, *::before, *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  [class*="backdrop-blur-[24px]"] {
+    background: linear-gradient(135deg, #f5f6ff, #ffffff 50%, #f8f5ff) !important;
+  }
   input:not([type="checkbox"]):not([type="radio"]),
   select,
   textarea {

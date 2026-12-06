@@ -1,5 +1,6 @@
 'use client'
 
+import { useIsMobile } from '@/lib/useIsMobile'
 import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -126,6 +127,7 @@ export default function ShipmentsPage() {
   const supabase = createClient()
   const { hasRole, profile } = useProfile()
   const canEdit = hasRole('admin', 'manager')
+  const isMobile = useIsMobile()
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -384,7 +386,7 @@ export default function ShipmentsPage() {
   const shipmentList = useMemo(() => (
     <>
       {/* Desktop Table */}
-      <div className={`hidden md:block rounded-2xl border border-slate-200/70 bg-white overflow-hidden ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
+      {(loading || !isMobile) && <div className={`hidden md:block rounded-2xl border border-slate-200/70 bg-white overflow-hidden ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
         <div className="overflow-x-auto">
         <table className="w-full table-fixed" style={{ minWidth: 1120 }}>
           <thead className="sticky top-0 z-10 border-b border-slate-200/70 bg-slate-50">
@@ -497,10 +499,10 @@ export default function ShipmentsPage() {
           </tbody>
         </table>
         </div>
-      </div>
+      </div>}
 
       {/* Mobile Card View */}
-      <div className={`md:hidden space-y-2 ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
+      {(loading || isMobile) && <div className={`md:hidden space-y-2 ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
         {loading ? (
           <div className="space-y-2">{[...Array(6)].map((_, i) => <div key={i} className="skeleton h-20 w-full rounded-xl" />)}</div>
         ) : loadError && shipments.length === 0 ? null : shipments.length === 0 ? (
@@ -567,9 +569,9 @@ export default function ShipmentsPage() {
             )
           })
         })()}
-      </div>
+      </div>}
     </>
-  ), [addingNew, canEdit, loadError, loading, openShipment, search, shipments, updateDate])
+  ), [addingNew, canEdit, isMobile, loadError, loading, openShipment, search, shipments, updateDate])
 
   return (
     <div className="space-y-4">

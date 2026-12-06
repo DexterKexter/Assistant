@@ -1,5 +1,6 @@
 'use client'
 
+import { useIsMobile } from '@/lib/useIsMobile'
 import { type Task, TASK_STATUS_CONFIG, TASK_PRIORITY_CONFIG } from '@/types/database'
 import { useTaskModal } from '@/lib/task-modal'
 import { fmtDate } from '@/lib/utils'
@@ -14,6 +15,7 @@ const PRIORITY_ICONS = {
 
 export function ListView({ tasks, loading }: { tasks: Task[]; loading: boolean }) {
   const { openTask } = useTaskModal()
+  const isMobile = useIsMobile()
 
   if (loading) {
     return (
@@ -26,7 +28,7 @@ export function ListView({ tasks, loading }: { tasks: Task[]; loading: boolean }
   return (
     <>
       {/* Desktop table */}
-      <div className="hidden md:block bg-white rounded-xl border border-slate-100 overflow-hidden">
+      {!isMobile && <div className="hidden md:block bg-white rounded-xl border border-slate-100 overflow-hidden">
         <table className="w-full">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60">
@@ -98,10 +100,10 @@ export function ListView({ tasks, loading }: { tasks: Task[]; loading: boolean }
             })}
           </tbody>
         </table>
-      </div>
+      </div>}
 
       {/* Mobile cards */}
-      <div className="md:hidden space-y-2">
+      {isMobile && <div className="md:hidden space-y-2">
         {tasks.length === 0 && <div className="text-center py-10 text-[13px] text-slate-400">Нет задач</div>}
         {tasks.map(task => {
           const sCfg = TASK_STATUS_CONFIG[task.status]
@@ -141,7 +143,7 @@ export function ListView({ tasks, loading }: { tasks: Task[]; loading: boolean }
             </div>
           )
         })}
-      </div>
+      </div>}
     </>
   )
 }

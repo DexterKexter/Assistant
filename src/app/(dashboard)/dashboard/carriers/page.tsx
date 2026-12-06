@@ -1,5 +1,6 @@
 'use client'
 
+import { useIsMobile } from '@/lib/useIsMobile'
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -19,6 +20,7 @@ interface CarrierWithStats extends Pick<Carrier, 'id' | 'name'> {
 }
 
 export default function CarriersPage() {
+  const isMobile = useIsMobile()
   const [carriers, setCarriers] = useState<CarrierWithStats[]>([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -152,7 +154,7 @@ export default function CarriersPage() {
         <div className="text-center py-16"><Truck className="w-10 h-10 text-slate-200 mx-auto mb-2" strokeWidth={1.5} /><p className="text-[13px] text-slate-400">Перевозчики не найдены</p></div>
       ) : (
         <>
-        <div className="bg-slate-50 rounded-xl border border-slate-200/60 overflow-hidden hidden md:block">
+        {!isMobile && <div className="bg-slate-50 rounded-xl border border-slate-200/60 overflow-hidden hidden md:block">
           <table className="w-full">
             <thead>
               <tr className="border-b border-slate-200/60">
@@ -191,9 +193,9 @@ export default function CarriersPage() {
               })}
             </tbody>
           </table>
-        </div>
+        </div>}
 
-        <div className="md:hidden space-y-2">
+        {isMobile && <div className="md:hidden space-y-2">
           {filtered.map(c => {
             const daysInfo = getDaysLabel(c.daysSince)
             return (
@@ -213,7 +215,7 @@ export default function CarriersPage() {
               </div>
             )
           })}
-        </div>
+        </div>}
         </>
       )}
     </div>
