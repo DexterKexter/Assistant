@@ -834,18 +834,6 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               </button>
             ))}
           </div>
-          {/* Bill of lading as the bot read it from the carrier group (/BL). */}
-          {shipment.bl && (
-            <a href={shipment.bl.file} target="_blank" rel="noreferrer"
-              className="mt-3 flex items-start gap-3 rounded-2xl bg-white px-3 py-2.5 ring-1 ring-slate-900/[0.04] transition-colors hover:bg-slate-50">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Anchor className="h-4 w-4" /></div>
-              <div className="min-w-0 text-[13px] leading-snug text-slate-700">
-                <p className="font-semibold text-slate-900">Коносамент №{shipment.bl.number ?? '—'}{shipment.bl.date ? ` от ${fmtDate(shipment.bl.date)}` : ''}{shipment.bl.type ? ` · ${shipment.bl.type}` : ''}</p>
-                <p>Судно {shipment.bl.vessel ?? '—'} · {shipment.bl.from ?? '—'} → {shipment.bl.destination ?? '—'}</p>
-                <p className="text-slate-500">Отправитель: {shipment.bl.shipper ?? '—'} · Получатель: {shipment.bl.consignee ?? '—'}</p>
-              </div>
-            </a>
-          )}
         </div>
       )}
 

@@ -362,7 +362,7 @@ export async function blButton(cb: Cb) {
     const url = db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
     for (const r of d.rows) {
       if (!r.shipmentId) continue
-      const { data: s } = await db.from('shipments').select('photos, excel_files, tare_kg, weight_tons, bl_at, via, declarant_request_at').eq('id', r.shipmentId).single()
+      const { data: s } = await db.from('shipments').select('photos, excel_files, tare_kg, gross_kg, weight_tons, bl_at, via, declarant_request_at').eq('id', r.shipmentId).single()
       if (!s) continue
       const tare = tareOk(r.tareKg)
       const date = r.date && /^\d{4}-\d\d-\d\d$/.test(r.date) && r.date <= today ? r.date : null
@@ -372,6 +372,8 @@ export async function blButton(cb: Cb) {
         ...(!s.tare_kg && tare ? { tare_kg: tare } : {}),
         // BL GW is the cargo without the container — our «Нетто».
         ...(!s.weight_tons && r.cargoKg && r.cargoKg > 0 ? { weight_tons: Math.round(r.cargoKg) / 1000 } : {}),
+        // Брутто = cargo + container (the BL «Total»).
+        ...(!s.gross_kg && r.cargoKg && r.cargoKg > 0 && tare ? { gross_kg: Math.round(r.cargoKg) + tare } : {}),
         // The BL is issued where the container sails from: our transit point (Amirabad). The BL date is the document,
         // so it replaces a date taken earlier from tracking.
         ...(date ? { via_date: date } : {}),
