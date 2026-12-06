@@ -1,10 +1,20 @@
 export const CARGO_STATUSES = {
-  draft: { label: 'Черновик', className: 'bg-slate-100 text-slate-600' },
-  waiting: { label: 'Ожидаем данные', className: 'bg-sky-50 text-sky-700' },
-  submitted: { label: 'На проверке', className: 'bg-amber-50 text-amber-800' },
-  changes_requested: { label: 'Нужны исправления', className: 'bg-rose-50 text-rose-700' },
-  accepted: { label: 'Принято', className: 'bg-emerald-50 text-emerald-700' },
+  draft: { label: 'Черновик', tone: 'gray' },
+  waiting: { label: 'Ожидаем данные', tone: 'indigo' },
+  submitted: { label: 'На проверке', tone: 'amber' },
+  changes_requested: { label: 'Нужны исправления', tone: 'red' },
+  accepted: { label: 'Принято', tone: 'green' },
 } as const
+
+// Where the request is with the carrier: posted to its Telegram group → accepted → container provided.
+export const CARRIER_STAGES = {
+  unsent: { label: 'Не отправлена', tone: 'gray' },
+  sent: { label: 'Ждём ответа', tone: 'amber' },
+  accepted: { label: 'Подтверждено', tone: 'indigo' },
+  provided: { label: 'Контейнер поставлен', tone: 'green' },
+} as const
+export const carrierStage = (r: { carrier_message_id?: number | null; carrier_accepted_at?: string | null; carrier_provided_at?: string | null }): keyof typeof CARRIER_STAGES =>
+  r.carrier_provided_at ? 'provided' : r.carrier_accepted_at ? 'accepted' : r.carrier_message_id ? 'sent' : 'unsent'
 
 export interface CargoItem {
   id: string
@@ -39,13 +49,24 @@ export interface CargoRequest {
   carrier_accepted_at?: string | null
   carrier_accepted_by?: string | null
   carrier_provided_at?: string | null
+  shipment_id?: string | null
   carrier_provided_by?: string | null
   cargo_request_replies?: { id: string; author: string; text: string; created_at: string }[]
   container_type?: string | null
   via?: string | null
   weight_kg?: number | string | null
   sender_name?: string | null
+  creator?: { full_name: string | null } | null
+  sender?: { name: string } | null
+  carrier?: { name: string } | null
+  port?: string | null
+  transit?: string | null
+  station?: string | null
+  delivery_cost?: number | string | null
+  price?: number | string | null
 }
+// What the request window needs: the row, its cargo, carrier replies and the names behind its ids.
+export const CARGO_REQUEST_SELECT = '*, cargo_request_items(*), cargo_request_replies(*), creator:profiles!cargo_requests_created_by_fkey(full_name), sender:senders(name), carrier:carriers(name)'
 
 // The carrier message is in English: the KZ border station picked from Справочники, in English.
 // ponytail: hardcoded names; a station missing here (or set as name_en in Справочники) goes as written.

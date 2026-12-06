@@ -28,6 +28,7 @@ function timeAgo(dateStr: string | null | undefined): string {
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { PageHeader } from '@/components/page-header'
 import { FilterBar, SearchInput } from '@/components/filter-bar'
+import { Chip } from '@/components/chip'
 
 const STATUS_PAGE_SIZE = 50
 // pagination enabled
@@ -302,16 +303,16 @@ export default function DocumentsPage() {
                       <td className="px-3 py-2.5 text-[13px] text-slate-600">{s.departure_date ? s.departure_date.split('-').reverse().join('.') : '—'}</td>
                       <td className="px-3 py-2 text-center">
                         {s.contract_pdf ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-600">Есть</span>
+                          <Chip tone="green">Есть</Chip>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-red-50 text-red-400">Нет</span>
+                          <Chip tone="red">Нет</Chip>
                         )}
                       </td>
                       <td className="px-3 py-2 text-center">
                         {s.photos?.length ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-600">Есть</span>
+                          <Chip tone="green">Есть</Chip>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-red-50 text-red-400">Нет</span>
+                          <Chip tone="red">Нет</Chip>
                         )}
                       </td>
                     </tr>
@@ -355,12 +356,7 @@ export default function DocumentsPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-[13px] font-bold text-slate-900 font-mono truncate">{s.container_number}</span>
-                        <span
-                          className="px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold shrink-0"
-                          style={{ background: status.color + '18', color: status.color }}
-                        >
-                          {status.label}
-                        </span>
+                        <Chip tone={status.tone}>{status.label}</Chip>
                       </div>
                       <p className="text-[12px] text-slate-700 mt-0.5 truncate">{clientName || '—'}</p>
                       {recipientName && <p className="text-[11px] text-slate-400 truncate leading-tight">{recipientName}</p>}

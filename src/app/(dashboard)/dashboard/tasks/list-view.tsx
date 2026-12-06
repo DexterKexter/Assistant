@@ -5,6 +5,7 @@ import { type Task, TASK_STATUS_CONFIG, TASK_PRIORITY_CONFIG } from '@/types/dat
 import { useTaskModal } from '@/lib/task-modal'
 import { fmtDate } from '@/lib/utils'
 import { ArrowDown, Minus, ArrowUp, AlertTriangle, MessageSquare } from 'lucide-react'
+import { Chip } from '@/components/chip'
 
 const PRIORITY_ICONS = {
   low: ArrowDown,
@@ -55,10 +56,7 @@ export function ListView({ tasks, loading }: { tasks: Task[]; loading: boolean }
                     {task.description && <p className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">{task.description}</p>}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: sCfg.bg, color: sCfg.color }}>
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: sCfg.color }} />
-                      {sCfg.label}
-                    </span>
+                    <Chip tone={sCfg.tone}>{sCfg.label}</Chip>
                   </td>
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium" style={{ color: pCfg.color }}>
@@ -118,10 +116,7 @@ export function ListView({ tasks, loading }: { tasks: Task[]; loading: boolean }
                 <PIcon className="w-3.5 h-3.5 shrink-0" style={{ color: pCfg.color }} strokeWidth={2} />
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: sCfg.bg, color: sCfg.color }}>
-                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: sCfg.color }} />
-                  {sCfg.label}
-                </span>
+                <Chip tone={sCfg.tone}>{sCfg.label}</Chip>
                 {assignees.length > 0 && (
                   <div className="flex -space-x-1">
                     {assignees.slice(0, 3).map(a => {

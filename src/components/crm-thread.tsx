@@ -15,6 +15,7 @@ import { SearchableSelect } from '@/components/searchable-select'
 import { WaText } from '@/components/wa-text'
 import Link from 'next/link'
 import { ArrowLeft, Send, UserPlus, ExternalLink, PanelRight, Sparkles, Ship, ClipboardList, User, Unlink } from 'lucide-react'
+import { Chip } from '@/components/chip'
 
 export type CrmChat = {
   id: string; channel: 'whatsapp'; name: string; username: string | null; phone: string | null
@@ -150,7 +151,7 @@ export function CrmThread({ chat, clients, onBack, side = true, onClientCreated 
             <p className="text-[14px] font-semibold text-slate-900 truncate leading-tight">{title}</p>
             {chat.phone && <p className="text-[12px] text-slate-400 truncate leading-tight">{chat.phone}</p>}
           </div>
-          {chat.ai_category && <span title={chat.ai_summary || undefined} className={cn('hidden shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium sm:inline', CHAT_CATEGORIES[chat.ai_category].className)}>{CHAT_CATEGORIES[chat.ai_category].label}</span>}
+          {chat.ai_category && <Chip tone={CHAT_CATEGORIES[chat.ai_category].tone} title={chat.ai_summary || undefined} className="hidden sm:inline-flex">{CHAT_CATEGORIES[chat.ai_category].label}</Chip>}
           {side && <button onClick={() => setPanel(v => !v)} aria-label="Клиент и перевозки" title="Клиент и перевозки" aria-pressed={panel}
             className={`ml-auto w-8 h-8 shrink-0 rounded-lg flex items-center justify-center hover:bg-slate-100 ${panel ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
             <PanelRight className="w-4 h-4" />

@@ -11,6 +11,7 @@ import {
   Search, MapPin, Users, Package, TrendingUp, Calendar
 } from 'lucide-react'
 import { StatCard } from '@/components/stat-card'
+import { Chip } from '@/components/chip'
 
 const MONTH_LABELS = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
 
@@ -233,16 +234,14 @@ export default function CarrierDetailPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="text-[12px] font-mono font-semibold text-slate-800">{s.container_number || '—'}</span>
-                        {s.container_size && <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${s.container_size === 20 ? 'bg-blue-100 text-blue-600' : 'bg-violet-100 text-violet-600'}`}>{s.container_size}ft</span>}
-                        {s.delivery_cost && <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-600">${s.delivery_cost.toLocaleString()}</span>}
+                        {s.container_size && <Chip>{s.container_size}ft</Chip>}
+                        {s.delivery_cost && <Chip>${s.delivery_cost.toLocaleString()}</Chip>}
                       </div>
                       <p className="text-[11px] text-slate-400 mt-0.5">{s.origin || '?'} → {s.destination_city || s.destination_station || '?'}</p>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
                       <span className="text-[11px] text-slate-400 tabular-nums hidden sm:block">{fmtDate(s.departure_date)}</span>
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-full" style={{ backgroundColor: status.color + '18', color: status.color }}>
-                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: status.color }} />{status.label}
-                      </span>
+                      <Chip tone={status.tone}>{status.label}</Chip>
                       <ChevronRight className="w-3.5 h-3.5 text-slate-300" strokeWidth={2} />
                     </div>
                   </button>

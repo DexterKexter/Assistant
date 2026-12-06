@@ -42,13 +42,23 @@ const ROUTE = [
 
 // "New cargo request" window: same shell, cards and controls as the new shipment window on the shipments page.
 // Opened from the cargo requests page, the shipments toolbar and a CRM chat. `onCreated(sendFailed)` fires after the request is saved.
+// `editId`: edit that request instead — the form loads it, saving updates it and replaces its cargo; nothing is re-posted to the carrier.
 // From a chat: `chat` fills the client and links the request to the chat; `habits` are the client's usual routes as presets; `footer` sits under the form.
-export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer }: {
-  onClose: () => void; onCreated: (sendFailed: boolean) => void
+export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer, editId }: {
+  onClose: () => void; onCreated: (sendFailed: boolean) => void; editId?: string
   chat?: { id: string; client_id: string | null; client_name: string; phone: string }; habits?: Habit[]; footer?: ReactNode
 }) {
   const [draft, setDraft] = useState(chat ? { ...emptyDraft, client_id: chat.client_id ?? '', client_name: chat.client_name, phone: chat.phone } : emptyDraft)
   const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (!editId) return
+    createClient().from('cargo_requests').select('*, cargo_request_items(name, position)').eq('id', editId).single().then(({ data }) => {
+      if (!data) return
+      const row = data as Record<string, unknown> & { cargo_request_items: { name: string; position: number }[] }
+      const fields = Object.fromEntries(Object.keys(emptyDraft).map(k => [k, row[k] == null ? emptyDraft[k as keyof typeof emptyDraft] : String(row[k])]))
+      setDraft({ ...emptyDraft, ...fields, cargo: row.cargo_request_items.sort((a, b) => a.position - b.position)[0]?.name ?? '' })
+    })
+  }, [editId])
   const [saveError, setSaveError] = useState('')
   const [carriers, setCarriers] = useState<{ id: string; name: string; telegram_chat_id: number | null }[]>([])
   useEffect(() => {
@@ -130,7 +140,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
   const senderRef = (refs.sender ?? []).find(o => o.value === draftSender?.name)
   // The carrier is also the container supplier. One with a Telegram group gets the request posted there by the bot.
   const carrier = carriers.find(c => c.id === draft.carrier_id)
-  const willPost = !!carrier?.telegram_chat_id
+  const willPost = !editId && !!carrier?.telegram_chat_id
   const set = (key: keyof typeof emptyDraft, value: string) => setDraft(d => ({ ...d, [key]: value }))
   const closeCreate = () => { if (!saving) onClose() }
 
@@ -144,14 +154,23 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
     try {
       const shipper_phone = draft.shipper_phone.trim() || null
       const { cargo, ...fields } = draft
-      const { data, error } = await createClient().from('cargo_requests').insert({
+      const row = {
         ...fields, container_type: draft.container_type || null, client_id: draft.client_id || null, client_name: draft.client_name.trim(), container_number: draft.container_number || null,
         loading_date: draft.loading_date || null, supplier: carrier?.name ?? null, carrier_id: draft.carrier_id || null,
         sender_id: draft.sender_id || null, shipper_phone, weight_kg: draft.weight_kg ? Number(draft.weight_kg) : null,
-        container_size: Number(draft.container_size), container_owner: draft.container_owner || null, status: 'draft',
+        container_size: Number(draft.container_size), container_owner: draft.container_owner || null,
         delivery_cost: draft.delivery_cost ? Number(draft.delivery_cost) : null, price: draft.price ? Number(draft.price) : null,
         port: draft.port || null, transit: draft.transit || null, station: draft.station || null, via: via || null,
-        ...(chat && { chat_id: chat.id, source: 'whatsapp' }),
+      }
+      if (editId) {
+        const { error } = await createClient().from('cargo_requests').update(row).eq('id', editId)
+        if (error) throw error
+        await createClient().from('cargo_request_items').delete().eq('request_id', editId)
+        if (cargo) await createClient().from('cargo_request_items').insert({ request_id: editId, name: cargo, quantity: 1 })
+        return onCreated(false)
+      }
+      const { data, error } = await createClient().from('cargo_requests').insert({
+        ...row, status: 'draft', ...(chat && { chat_id: chat.id, source: 'whatsapp' }),
       }).select('id').single()
       if (error) throw error
       // The request is saved either way; a failed item insert only loses the cargo name.
@@ -159,7 +178,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
       // The carrier endpoint posts the request to the carrier's Telegram group.
       onCreated(willPost && !(await fetch('/api/cargo-request/carrier', { method: 'POST', body: JSON.stringify({ id: data.id }) })).ok)
     } catch {
-      setSaveError('Не удалось сохранить черновик. Данные остались в форме — попробуйте ещё раз.')
+      setSaveError(editId ? 'Не удалось сохранить изменения. Данные остались в форме — попробуйте ещё раз.' : 'Не удалось сохранить заявку. Данные остались в форме — попробуйте ещё раз.')
     } finally { setSaving(false) }
   }
 
@@ -169,7 +188,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
       <form onSubmit={saveDraft} onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Escape') closeCreate() }}
         className="relative mx-3 mb-3 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[28px] border border-white/60 bg-gradient-to-br from-indigo-50/70 via-white/60 to-violet-50/70 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_12px_40px_-4px_rgba(79,70,229,0.25),0_4px_12px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_0_rgba(255,255,255,0.8)] backdrop-blur-[24px] backdrop-saturate-200 animate-in slide-in-from-bottom duration-200 md:mx-0 md:mb-0 md:w-[90vw] md:max-w-[1100px] md:zoom-in-95">
         <div className="flex items-center justify-between border-b border-white/60 px-5 pb-3 pt-3">
-          <p className="font-heading text-[15px] font-bold text-slate-900">Новая заявка</p>
+          <p className="font-heading text-[15px] font-bold text-slate-900">{editId ? 'Редактирование заявки' : 'Новая заявка'}</p>
           <button type="button" onClick={closeCreate} aria-label="Закрыть" className="flex h-8 w-8 items-center justify-center rounded-full bg-white/50 transition-colors active:bg-white/80"><X className="h-4 w-4 text-slate-500" /></button>
         </div>
 
@@ -282,7 +301,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
               <pre className={`${cardCls} whitespace-pre-wrap break-words font-sans text-[13px] leading-snug text-slate-700`}>{carrierRequestText({ ...draft, via, container_size: Number(draft.container_size), yard: senderRef?.name_en || draftSender?.name, shipper_phone: draft.shipper_phone || senderRef?.phone, maps_url: senderRef?.maps_url })}</pre>
             </div>
           )}
-          <p className="px-1 text-[12px] text-slate-500">Ссылка для настоящей отправки клиенту появится на следующем этапе.</p>
+          {!editId && <p className="px-1 text-[12px] text-slate-500">Ссылка для настоящей отправки клиенту появится на следующем этапе.</p>}
           {footer}
           {saveError && <p role="alert" className="px-1 text-[13px] text-red-600">{saveError}</p>}
         </div>
@@ -290,7 +309,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer 
         <div className="flex items-center gap-2 border-t border-white/60 bg-white/20 px-5 pb-3 pt-3">
           <button type="button" onClick={closeCreate} className="h-10 flex-1 rounded-xl border border-white/80 bg-white/60 text-[13px] font-medium text-slate-600 transition-colors active:bg-white/90">Отмена</button>
           <button type="submit" disabled={saving} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 text-[13px] font-semibold text-white shadow-md shadow-indigo-500/25 active:bg-indigo-700 disabled:opacity-50">
-            <Save className="h-3.5 w-3.5" /> {saving ? 'Сохраняем…' : willPost ? 'Сохранить и отправить' : 'Сохранить черновик'}
+            <Save className="h-3.5 w-3.5" /> {saving ? 'Сохраняем…' : editId ? 'Сохранить' : willPost ? 'Сохранить и отправить' : 'Сохранить'}
           </button>
         </div>
       </form>

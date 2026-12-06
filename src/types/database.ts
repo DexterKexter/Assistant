@@ -1,3 +1,4 @@
+import type { ChipTone } from '@/components/chip'
 export type UserRole = 'admin' | 'manager' | 'accountant' | 'declarant' | 'auto' | 'client'
 export type TransactionType = 'income' | 'expense'
 export type DocumentType = 'invoice' | 'bill_of_lading' | 'customs_declaration' | 'contract' | 'other'
@@ -151,19 +152,19 @@ export interface Document {
   shipment?: Shipment
 }
 
-export function getShipmentStatus(s: Shipment, isRussia?: boolean): { key: string; label: string; color: string } {
+export function getShipmentStatus(s: Shipment, isRussia?: boolean): { key: string; label: string; color: string; tone: ChipTone } {
   // Same six stages as the pipeline and the timeline, latest filled date wins.
-  if (s.delivery_date || s.is_completed) return { key: 'delivered', label: 'Доставлен', color: '#22c55e' }
-  if (s.customs_date) return { key: 'customs', label: 'Таможня', color: '#f59e0b' }
+  if (s.delivery_date || s.is_completed) return { key: 'delivered', label: 'Доставлен', color: '#22c55e', tone: 'green' }
+  if (s.customs_date) return { key: 'customs', label: 'Таможня', color: '#f59e0b', tone: 'amber' }
   if (s.arrival_date) {
-    if (isRussia) return { key: 'transit_kz', label: 'Транзит КЗ', color: '#f59e0b' }
-    return { key: 'border', label: 'На границе', color: '#f59e0b' }
+    if (isRussia) return { key: 'transit_kz', label: 'Транзит КЗ', color: '#f59e0b', tone: 'amber' }
+    return { key: 'border', label: 'На границе', color: '#f59e0b', tone: 'amber' }
   }
   // Route points: the place name is the status («Амирабад», «Бандар-Аббас»).
-  if (s.via_date) return { key: 'via', label: s.via || 'Транзит', color: '#6366f1' }
-  if (s.export_date) return { key: 'export', label: s.port || 'Порт', color: '#6366f1' }
-  if (s.departure_date) return { key: 'in_transit', label: 'Экспорт', color: '#6366f1' }
-  return { key: 'loading', label: 'Загрузка', color: '#94a3b8' }
+  if (s.via_date) return { key: 'via', label: s.via || 'Транзит', color: '#6366f1', tone: 'indigo' }
+  if (s.export_date) return { key: 'export', label: s.port || 'Порт', color: '#6366f1', tone: 'indigo' }
+  if (s.departure_date) return { key: 'in_transit', label: 'Экспорт', color: '#6366f1', tone: 'indigo' }
+  return { key: 'loading', label: 'Загрузка', color: '#94a3b8', tone: 'gray' }
 }
 
 export function getShipmentProgress(s: Shipment): number {
@@ -276,18 +277,18 @@ export interface TaskComment {
   author?: Profile
 }
 
-export const TASK_STATUS_CONFIG: Record<TaskStatus, { label: string; color: string; bg: string }> = {
-  todo: { label: 'К выполнению', color: '#64748b', bg: '#f1f5f9' },
-  in_progress: { label: 'В работе', color: '#6366f1', bg: '#eef2ff' },
-  review: { label: 'На проверке', color: '#f59e0b', bg: '#fffbeb' },
-  done: { label: 'Готово', color: '#22c55e', bg: '#f0fdf4' },
+export const TASK_STATUS_CONFIG: Record<TaskStatus, { label: string; color: string; bg: string; tone: ChipTone }> = {
+  todo: { label: 'К выполнению', color: '#64748b', bg: '#f1f5f9', tone: 'gray' },
+  in_progress: { label: 'В работе', color: '#6366f1', bg: '#eef2ff', tone: 'indigo' },
+  review: { label: 'На проверке', color: '#f59e0b', bg: '#fffbeb', tone: 'amber' },
+  done: { label: 'Готово', color: '#22c55e', bg: '#f0fdf4', tone: 'green' },
 }
 
-export const TASK_PRIORITY_CONFIG: Record<TaskPriority, { label: string; color: string }> = {
-  low: { label: 'Низкий', color: '#94a3b8' },
-  medium: { label: 'Средний', color: '#6366f1' },
-  high: { label: 'Высокий', color: '#f59e0b' },
-  urgent: { label: 'Срочный', color: '#ef4444' },
+export const TASK_PRIORITY_CONFIG: Record<TaskPriority, { label: string; color: string; tone: ChipTone }> = {
+  low: { label: 'Низкий', color: '#94a3b8', tone: 'gray' },
+  medium: { label: 'Средний', color: '#6366f1', tone: 'indigo' },
+  high: { label: 'Высокий', color: '#f59e0b', tone: 'amber' },
+  urgent: { label: 'Срочный', color: '#ef4444', tone: 'red' },
 }
 
 /* ── Notifications ── */

@@ -14,6 +14,7 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { CUSTOMS_STAGES, customsStage, stageDate, type CustomsStage } from '@/lib/customs-job'
 import { cn, fmtDate } from '@/lib/utils'
+import { Chip } from '@/components/chip'
 
 type Job = {
   id: string; container_number: string | null; cargo_description: string | null; client: { name: string } | null
@@ -133,7 +134,7 @@ export default function CustomsJobsPage() {
                   <button type="button" onClick={() => openShipment(d.id)} className="min-w-0 flex-1 text-left">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate text-[13px] font-medium text-slate-900">{d.client?.name || 'Без клиента'}</span>
-                      <span className="shrink-0 rounded bg-white px-1.5 py-px font-mono text-[11px] text-slate-600">{d.container_number || 'без номера'}</span>
+                      <Chip mono className="bg-white">{d.container_number || 'без номера'}</Chip>
                     </span>
                     <span className="mt-0.5 block truncate text-[12px] text-slate-500">
                       {[d.origin, d.destination_station, d.destination_city].filter(Boolean).join(' → ') || '—'}{d.container_size ? ` · ${d.container_size} ft` : ''} · загрузочный лист {fmtDate(new Date(d.declarant_request_at).toLocaleDateString('sv-SE'))}{d.packing_list?.length ? ` · ${d.packing_list.length} поз.` : ''}

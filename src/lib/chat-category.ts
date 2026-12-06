@@ -1,10 +1,10 @@
 // Shared by the server (classifier) and the CRM UI. No server-only imports here.
 export const CHAT_CATEGORIES = {
-  lead: { label: 'Новая перевозка', className: 'bg-emerald-50 text-emerald-700' },
-  status: { label: 'Вопрос по статусу', className: 'bg-indigo-50 text-indigo-700' },
-  partner: { label: 'Партнёр', className: 'bg-sky-50 text-sky-700' },
-  spam: { label: 'Не по теме', className: 'bg-slate-100 text-slate-500' },
-  other: { label: 'Другое', className: 'bg-slate-100 text-slate-600' },
+  lead: { label: 'Новая перевозка', tone: 'green' },
+  status: { label: 'Вопрос по статусу', tone: 'indigo' },
+  partner: { label: 'Партнёр', tone: 'blue' },
+  spam: { label: 'Не по теме', tone: 'gray' },
+  other: { label: 'Другое', tone: 'gray' },
 } as const
 export type ChatCategory = keyof typeof CHAT_CATEGORIES
 

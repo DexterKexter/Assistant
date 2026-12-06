@@ -4,16 +4,10 @@ import { useState, useRef } from 'react'
 import { type Task, TASK_STATUS_CONFIG, TASK_PRIORITY_CONFIG, type TaskStatus } from '@/types/database'
 import { useTaskModal } from '@/lib/task-modal'
 import { createClient } from '@/lib/supabase/client'
-import { MessageSquare, MoreHorizontal, ArrowDown, Minus, ArrowUp, AlertTriangle, Calendar, GripVertical } from 'lucide-react'
+import { MessageSquare, MoreHorizontal, Calendar, GripVertical } from 'lucide-react'
+import { Chip } from '@/components/chip'
 
 const STATUS_ORDER: TaskStatus[] = ['todo', 'in_progress', 'review', 'done']
-
-const PRIORITY_ICONS = {
-  low: ArrowDown,
-  medium: Minus,
-  high: ArrowUp,
-  urgent: AlertTriangle,
-}
 
 // Card border colors per status
 const CARD_BORDER_COLORS: Record<TaskStatus, string> = {
@@ -33,7 +27,6 @@ const CARD_BG_COLORS: Record<TaskStatus, string> = {
 function TaskCard({ task, onDragStart }: { task: Task; onDragStart: (e: React.DragEvent, taskId: string) => void }) {
   const { openTask } = useTaskModal()
   const pCfg = TASK_PRIORITY_CONFIG[task.priority]
-  const PIcon = PRIORITY_ICONS[task.priority]
   const isOverdue = task.due_date && task.status !== 'done' && new Date(task.due_date) < new Date()
   const assignees = task.assignees || []
 
@@ -46,10 +39,7 @@ function TaskCard({ task, onDragStart }: { task: Task; onDragStart: (e: React.Dr
     >
       {/* Priority badge */}
       <div className="mb-3">
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg" style={{ backgroundColor: pCfg.color + '15', color: pCfg.color }}>
-          <PIcon className="w-3 h-3" strokeWidth={2.5} />
-          {pCfg.label}
-        </span>
+        <Chip tone={pCfg.tone}>{pCfg.label}</Chip>
       </div>
 
       {/* Title */}

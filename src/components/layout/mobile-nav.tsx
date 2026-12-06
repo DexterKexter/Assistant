@@ -14,6 +14,7 @@ import { useProfile } from '@/lib/useProfile'
 import { cn } from '@/lib/utils'
 import { APP_VERSION, BUILD_DATE } from '@/lib/version'
 import { ROLE_ALLOWED } from '@/components/layout/sidebar'
+import { Chip } from '@/components/chip'
 
 const items = [
   { href: '/dashboard', label: 'Обзор', icon: LayoutGrid },
@@ -308,9 +309,9 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
                   <p className="text-[14px] font-bold text-slate-900 truncate">{profileDraft.full_name || profile?.email || 'Без имени'}</p>
                   <p className="text-[11px] text-slate-500 truncate">{profile?.email}</p>
                   {profile?.role && (
-                    <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-700">
+                    <Chip className="mt-1">
                       {profile.role === 'admin' ? 'Администратор' : profile.role === 'manager' ? 'Менеджер' : profile.role === 'accountant' ? 'Бухгалтер' : profile.role === 'declarant' ? 'Декларант' : profile.role === 'auto' ? 'Авто' : 'Клиент'}
-                    </span>
+                    </Chip>
                   )}
                 </div>
               </div>

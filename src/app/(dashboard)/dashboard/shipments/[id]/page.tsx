@@ -13,6 +13,7 @@ import { getShipmentStatus, getShipmentProgress, type Shipment } from '@/types/d
 import { fmtDate } from '@/lib/utils'
 import { DetailIcon } from '@/components/detail-icon'
 import dynamic from 'next/dynamic'
+import { Chip } from '@/components/chip'
 
 const ShipmentMap = dynamic(() => import('@/components/shipment-map').then(m => ({ default: m.ShipmentMap })), { ssr: false })
 
@@ -82,13 +83,7 @@ export default function ShipmentDetailPage() {
             <ArrowLeft className="w-4 h-4 text-slate-500" />
           </button>
           <h1 className="text-[18px] font-bold text-slate-900 font-mono tracking-tight">{shipment.container_number || '—'}</h1>
-          <span
-            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
-            style={{ background: status.color + '15', color: status.color }}
-          >
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: status.color }} />
-            {status.label}
-          </span>
+          <Chip tone={status.tone}>{status.label}</Chip>
         </div>
       </div>
 

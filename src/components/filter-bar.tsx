@@ -15,7 +15,7 @@ export function FilterTabs<K extends string>({ options, value, onChange, label }
   label?: string
 }) {
   return (
-    <div role="group" aria-label={label} className="flex h-9 max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-0.5">
+    <div role="group" aria-label={label} className="flex h-9 max-w-full gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {options.map(o => {
         const active = o.key === value
         return (

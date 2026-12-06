@@ -1,17 +1,17 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cn } from '@/lib/utils'
 import { ChatTabs } from '@/components/chat-tabs'
 import { WaText } from '@/components/wa-text'
 import { TEMPLATES, compileTemplate, fillTemplate } from '@/lib/whatsapp-template'
+import { Chip, type ChipTone } from '@/components/chip'
 
-const STATUS: Record<string, { label: string; className: string }> = {
-  APPROVED: { label: 'Одобрен', className: 'bg-emerald-50 text-emerald-700' },
-  PENDING: { label: 'На проверке', className: 'bg-amber-50 text-amber-800' },
-  REJECTED: { label: 'Отклонён', className: 'bg-rose-50 text-rose-700' },
+const STATUS: Record<string, { label: string; tone: ChipTone }> = {
+  APPROVED: { label: 'Одобрен', tone: 'green' },
+  PENDING: { label: 'На проверке', tone: 'amber' },
+  REJECTED: { label: 'Отклонён', tone: 'red' },
 }
-const NOT_SENT = { label: 'Не отправлен в Meta', className: 'bg-slate-100 text-slate-500' }
+const NOT_SENT = { label: 'Не отправлен в Meta', tone: 'gray' as ChipTone }
 
 type MetaStatus = { name: string; status: string; rejected_reason?: string }
 
@@ -52,14 +52,14 @@ export default function TemplatesPage() {
         {TEMPLATES.map(t => {
           const { body, examples } = compileTemplate(t.text)
           const m = meta?.find(x => x.name === t.name)
-          const status = m ? STATUS[m.status] || { label: m.status, className: NOT_SENT.className } : NOT_SENT
+          const status = m ? STATUS[m.status] || { label: m.status, tone: NOT_SENT.tone } : NOT_SENT
           return (
             <div key={t.name} className="flex flex-col gap-3 rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[14px] font-semibold text-slate-900 font-heading">{t.title}</h2>
                 {meta === null
                   ? <span className="skeleton h-5 w-20 rounded-full" />
-                  : <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium', status.className)}>{status.label}</span>}
+                  : <Chip tone={status.tone}>{status.label}</Chip>}
               </div>
               <div className="flex-1 rounded-2xl rounded-tl-md bg-[#efeae2] p-2">
                 <p className="rounded-xl rounded-tl-sm bg-white px-3 py-2 text-[13px] leading-relaxed text-slate-800 shadow-sm"><WaText text={fillTemplate(body, examples)} /></p>

@@ -22,6 +22,7 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
+import { Chip, containerTypeTone } from '@/components/chip'
 
 
 // Mobile card: colour and step of each status, and the date that matters for it.
@@ -41,14 +42,6 @@ const STAGE: Record<string, { step: number; dot: string; text: string; since: st
 const statusDate = (s: Shipment, key: string) =>
   key === 'delivered' ? s.delivery_date : key === 'customs' ? s.customs_date : key === 'border' || key === 'transit_kz' ? s.arrival_date
     : key === 'via' ? s.via_date : key === 'export' ? s.export_date : key === 'loading' ? s.loading_date : s.departure_date
-
-const CONTAINER_TYPE_COLORS: Record<string, { backgroundColor: string; color: string }> = {
-  'Выкупной': { backgroundColor: '#fef3c7', color: '#92400e' },
-  'Возвратный': { backgroundColor: '#d1fae5', color: '#065f46' },
-  'Собственный': { backgroundColor: '#dbeafe', color: '#1e40af' },
-  'Малшы': { backgroundColor: '#ede9fe', color: '#5b21b6' },
-  'Sinorail': { backgroundColor: '#ccfbf1', color: '#115e59' },
-}
 
 const CITY_FLAGS: Record<string, string> = {
   'Дубай': '🇦🇪', 'Чингдао': '🇨🇳', 'Гуаньчжоу': '🇨🇳', 'Шанхай': '🇨🇳', 'Шэньчжень': '🇨🇳',
@@ -455,12 +448,8 @@ export default function ShipmentsPage() {
                             <span className="truncate"><Hl text={s.container_number || '—'} q={search} /></span>
                           </button>
                           <div className="flex min-w-0 items-center gap-1">
-                            {s.container_size && <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-slate-600" title={`Размер: ${s.container_size} ft`}>
-                              {s.container_size}ft
-                            </span>}
-                            {s.container_type && <span className="truncate rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-slate-600" style={CONTAINER_TYPE_COLORS[s.container_type]} title={`Тип: ${s.container_type}`}>
-                              {s.container_type}
-                            </span>}
+                            {s.container_size && <Chip title={`Размер: ${s.container_size} ft`}>{s.container_size}ft</Chip>}
+                            {s.container_type && <Chip tone={containerTypeTone(s.container_type)} title={`Тип: ${s.container_type}`} className="shrink">{s.container_type}</Chip>}
                           </div>
                         </div>
                         {/* Latest status from the carrier's Telegram group, while the container is on the way. */}

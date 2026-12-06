@@ -15,6 +15,7 @@ import { cpKey } from '@/lib/counterparties'
 import { paidUsd, reachedBorder, supplierDebt } from '@/lib/supplier-debt'
 import { cn, fmtDate } from '@/lib/utils'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Chip } from '@/components/chip'
 
 type Ship = {
   id: string; container_number: string | null; delivery_cost: number | null; client: { name: string } | null
@@ -143,9 +144,7 @@ export default function SupplierFinancePage() {
                       <p className="truncate text-[13px] font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
                       <p className="truncate text-[12px] text-slate-400">{[s.client?.name, s.departure_date && `отправлен ${fmtDate(s.departure_date)}`].filter(Boolean).join(' · ')}</p>
                     </div>
-                    <span className={cn('shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium', atBorder ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-500')}>
-                      {atBorder ? 'к оплате' : 'до границы'}
-                    </span>
+                    <Chip tone={atBorder ? 'amber' : 'gray'}>{atBorder ? 'к оплате' : 'до границы'}</Chip>
                     <p className={cn('w-[96px] shrink-0 text-right text-[14px] font-semibold tabular-nums', s.delivery_cost == null ? 'text-slate-300' : 'text-slate-900')}>
                       {s.delivery_cost == null ? '—' : usd(s.delivery_cost)}
                     </p>

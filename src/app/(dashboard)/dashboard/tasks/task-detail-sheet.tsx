@@ -7,6 +7,7 @@ import { useTaskComments } from '@/lib/useTasks'
 import { useProfile } from '@/lib/useProfile'
 import { type Task, type TaskStatus, type TaskPriority, TASK_STATUS_CONFIG, TASK_PRIORITY_CONFIG, type Profile } from '@/types/database'
 import { X, Trash2, Send, ArrowDown, Minus, ArrowUp, AlertTriangle, Link, User, Users, CheckCircle, Calendar, Check } from 'lucide-react'
+import { Chip } from '@/components/chip'
 
 const STATUS_ORDER: TaskStatus[] = ['todo', 'in_progress', 'review', 'done']
 const PRIORITY_ORDER: TaskPriority[] = ['low', 'medium', 'high', 'urgent']
@@ -230,11 +231,11 @@ export default function TaskDetailSheet() {
                     {createAssignees.map(uid => {
                       const p = profiles.find(pr => pr.id === uid)
                       return p ? (
-                        <span key={uid} className="inline-flex items-center gap-1 bg-indigo-50 text-indigo-700 text-[11px] font-medium px-2 py-0.5 rounded-md">
+                        <Chip key={uid}>
                           {p.full_name}
                           <span role="button" tabIndex={0} onClick={e => { e.stopPropagation(); setCreateAssignees(prev => prev.filter(id => id !== uid)) }}
-                            className="hover:text-indigo-900 ml-0.5 cursor-pointer"><X className="w-3 h-3" /></span>
-                        </span>
+                            className="ml-0.5 inline-flex cursor-pointer align-middle text-slate-400 hover:text-slate-900"><X className="w-3 h-3" /></span>
+                        </Chip>
                       ) : null
                     })}
                   </div>
@@ -378,15 +379,13 @@ export default function TaskDetailSheet() {
                     {taskAssigneeIds.map(uid => {
                       const p = profiles.find(pr => pr.id === uid)
                       if (!p) return null
-                      const initials = p.full_name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '??'
                       return (
-                        <span key={uid} className="inline-flex items-center gap-1.5 bg-slate-100 text-slate-700 text-[11px] font-medium pl-1 pr-2 py-0.5 rounded-lg">
-                          <span className="w-5 h-5 rounded-md bg-gradient-to-br from-indigo-500 to-indigo-600 flex items-center justify-center text-white text-[7px] font-bold">{initials}</span>
+                        <Chip key={uid}>
                           {p.full_name}
                           {canEdit && (
-                            <button type="button" onClick={() => toggleAssignee(uid)} className="text-slate-400 hover:text-red-500 ml-0.5"><X className="w-3 h-3" /></button>
+                            <button type="button" onClick={() => toggleAssignee(uid)} className="ml-0.5 inline-flex align-middle text-slate-400 hover:text-red-500"><X className="w-3 h-3" /></button>
                           )}
-                        </span>
+                        </Chip>
                       )
                     })}
                     {canEdit && (

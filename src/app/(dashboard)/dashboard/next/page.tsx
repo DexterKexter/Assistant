@@ -13,6 +13,7 @@ import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { CHECKS, MANUAL, STEPS, reqStepOf, shipState, type CheckKey, type StepKey, type Tone } from '@/lib/next-step'
 import { cn, fmtDate } from '@/lib/utils'
+import { Chip } from '@/components/chip'
 
 type Item = { id: string; step: StepKey; request: boolean; number: string | null; client: string; ru: boolean; route: string; since: string | null; note: string | null; checks?: Record<CheckKey, boolean | null>; pdf?: boolean; invAmt?: boolean } // null = check not applicable
 
@@ -172,7 +173,7 @@ export default function NextPage() {
                             <span className="min-w-0 flex-1">
                               <span className="flex min-w-0 items-center gap-2">
                                 <span className="truncate text-[13px] font-medium text-slate-900">{i.client}{i.ru && ' 🇷🇺'}</span>
-                                {i.number && <span className="shrink-0 rounded bg-white px-1.5 py-px font-mono text-[11px] text-slate-600">{i.number}</span>}
+                                {i.number && <Chip mono className="bg-white">{i.number}</Chip>}
                               </span>
                               <span className="mt-0.5 block truncate text-[12px] text-slate-500">{i.route}{i.note && ` · ${i.note}`}</span>
                             </span>

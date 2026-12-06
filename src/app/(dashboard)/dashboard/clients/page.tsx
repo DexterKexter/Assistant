@@ -9,6 +9,7 @@ import { useProfile } from '@/lib/useProfile'
 import type { Client } from '@/types/database'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
+import { Chip } from '@/components/chip'
 
 type ActivityTab = 'all' | 'active' | 'moderate' | 'inactive'
 
@@ -321,11 +322,7 @@ export default function ClientsPage() {
                     </td>
                     <td className="px-5 py-3 text-[12px] text-slate-500">{c.phone || '—'}</td>
                     <td className="px-5 py-3">
-                      {c.is_russia ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-600">РФ</span>
-                      ) : (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-600">КЗ</span>
-                      )}
+                      <Chip>{c.is_russia ? 'РФ' : 'КЗ'}</Chip>
                     </td>
                   </tr>
                 )
@@ -356,9 +353,7 @@ export default function ClientsPage() {
                       <span className="text-[10px] text-slate-400">{c.shipmentCount} перевозок</span>
                     </div>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-md text-[9px] font-semibold shrink-0 ${c.is_russia ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>
-                    {c.is_russia ? 'РФ' : 'КЗ'}
-                  </span>
+                  <Chip>{c.is_russia ? 'РФ' : 'КЗ'}</Chip>
                 </div>
               </div>
             )

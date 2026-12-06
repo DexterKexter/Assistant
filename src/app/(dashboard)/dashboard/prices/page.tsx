@@ -9,6 +9,7 @@ import { Place } from '@/components/place'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { FilterBar, SearchInput } from '@/components/filter-bar'
+import { Chip } from '@/components/chip'
 
 type Price = {
   id: string; title: string; origin: string; destination: string; border: string; transport: string; container: string
@@ -132,7 +133,7 @@ export default function PricesPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-0">{p.border ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5 text-slate-400" />{p.border}</span> : dash}</td>
                     <td className="whitespace-nowrap px-4 py-0">{p.transport ? <span className="inline-flex items-center gap-1.5"><TransportIcon className="size-3.5 text-slate-400" />{p.transport}</span> : dash}</td>
-                    <td className="whitespace-nowrap px-4 py-0">{p.container ? <span className="rounded-md bg-slate-100 px-2 py-1 text-[12px] font-medium text-slate-700">{p.container}</span> : dash}</td>
+                    <td className="whitespace-nowrap px-4 py-0">{p.container ? <Chip>{p.container}</Chip> : dash}</td>
                     <td className="whitespace-nowrap px-4 py-0">{p.transit_days ? <span className="inline-flex items-center gap-1.5"><Clock className="size-3.5 text-slate-400" />{p.transit_days}</span> : dash}</td>
                     <td className="whitespace-nowrap py-0 pl-4 pr-5 text-right tabular-nums">
                       {p.price == null ? <span className="text-slate-400">по запросу</span>

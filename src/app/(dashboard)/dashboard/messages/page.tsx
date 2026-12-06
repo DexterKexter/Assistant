@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { ChatTabs } from '@/components/chat-tabs'
+import { Chip } from '@/components/chip'
 
 /* ── Notification sound ── */
 function playNotificationSound() {
@@ -608,13 +609,12 @@ function MessageInput({ conversationId, profileId, onSent, onOptimisticSend, sen
       {files.length > 0 && (
         <div className="flex gap-2 mb-2 flex-wrap">
           {files.map((f, i) => (
-            <div key={i} className="flex items-center gap-1.5 px-2 py-1 bg-slate-100 rounded-lg text-[11px] text-slate-600">
-              <Paperclip className="w-3 h-3" />
-              <span className="truncate max-w-[100px]">{f.name}</span>
-              <button onClick={() => setFiles(prev => prev.filter((_, j) => j !== i))} className="text-slate-400 hover:text-slate-600">
+            <Chip key={i} icon={Paperclip}>
+              <span className="inline-block max-w-[100px] truncate align-middle">{f.name}</span>
+              <button onClick={() => setFiles(prev => prev.filter((_, j) => j !== i))} className="ml-1 inline-flex align-middle text-slate-400 hover:text-slate-600">
                 <X className="w-3 h-3" />
               </button>
-            </div>
+            </Chip>
           ))}
         </div>
       )}
@@ -775,12 +775,12 @@ function NewConversationDialog({ profile, onClose, onCreated }: {
           {selected.length > 0 && (
             <div className="flex gap-1.5 flex-wrap">
               {selected.map(s => (
-                <span key={s.id} className="flex items-center gap-1 px-2 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-[12px] font-medium">
+                <Chip key={s.id}>
                   {s.full_name}
-                  <button onClick={() => setSelected(prev => prev.filter(p => p.id !== s.id))} className="hover:text-indigo-900">
+                  <button onClick={() => setSelected(prev => prev.filter(p => p.id !== s.id))} className="ml-0.5 inline-flex align-middle text-slate-400 hover:text-slate-900">
                     <X className="w-3 h-3" />
                   </button>
-                </span>
+                </Chip>
               ))}
             </div>
           )}

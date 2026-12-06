@@ -22,6 +22,7 @@ function safeName(name: string) {
 }
 import { SearchableSelect } from '@/components/searchable-select'
 import { shipmentMargin } from '@/lib/shipment-margin'
+import { Chip } from '@/components/chip'
 
 const ShipmentMap = dynamic(() => import('@/components/shipment-map').then(m => ({ default: m.ShipmentMap })), { ssr: false })
 
@@ -557,11 +558,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
           </button>
           <h1 className="text-[16px] sm:text-[18px] font-bold text-slate-900 font-mono truncate">{isCreateMode ? 'Новая перевозка' : shipment.container_number}</h1>
           {!isCreateMode && (
-            // Readable on the glass header: white pill, dark text, the status colour only in the dot.
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 text-[12px] font-semibold text-slate-700 shadow-sm shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: status.color }} />
-              {status.label}
-            </span>
+            // White on the glass header, where a gray chip would fade.
+            <Chip tone={status.tone} className="bg-white">{status.label}</Chip>
           )}
         </div>
         {/* Header actions: buttons on desktop; on phones they go into one «⋯» menu with full labels. */}
