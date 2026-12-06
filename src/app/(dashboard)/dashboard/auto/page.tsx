@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Clock, Truck, CircleCheck, ArrowRight, X, Save, ExternalLink } from 'lucide-react'
+import { Ship, Clock, Truck, CircleCheck, ArrowRight, X, Save, ExternalLink } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
@@ -17,18 +17,18 @@ import { cn, fmtDate } from '@/lib/utils'
 type Row = {
   id: string; kind: string | null; container_number: string | null; client: { name: string } | null
   destination_station: string | null; destination_city: string | null
-  arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
+  arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null
   truck_number: string | null; truck_driver: string | null; truck_carrier_id: string | null; truck_cost: number | null
 }
 
-const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_carrier_id, truck_cost'
-const ICONS: Record<AutoStage, typeof Truck> = { waiting: Clock, truck: Truck, delivered: CircleCheck }
+const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_carrier_id, truck_cost, bl_at'
+const ICONS: Record<AutoStage, typeof Truck> = { soon: Ship, waiting: Clock, truck: Truck, delivered: CircleCheck }
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
 const num = (v: string) => (v.trim() ? Number(v.replace(',', '.').replace(/\s/g, '')) : null)
 const inp = 'h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 
 // «Авто»: the truck leg from the KZ border / customs to the client. Containers and customs-only jobs together:
-// everything that reached the border and is not delivered, plus everything that ever got a truck date.
+// everything that has a bill of lading or reached the border and is not delivered, plus everything that ever got a truck date.
 export default function AutoPage() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [carriers, setCarriers] = useState<Record<string, string>>({})
@@ -43,7 +43,7 @@ export default function AutoPage() {
 
   useEffect(() => {
     createClient().from('shipments').select(COLS)
-      .or('truck_date.not.is.null,and(delivery_date.is.null,is_completed.not.is.true,or(arrival_date.not.is.null,customs_date.not.is.null,release_date.not.is.null))')
+      .or('truck_date.not.is.null,and(delivery_date.is.null,is_completed.not.is.true,or(arrival_date.not.is.null,customs_date.not.is.null,release_date.not.is.null,bl_at.not.is.null))')
       .order('truck_date', { ascending: false, nullsFirst: true }).limit(1000)
       .then(({ data }) => setRows(((data as unknown as Row[]) ?? []).filter(autoStage)))
   }, [selectedId]) // selectedId: the truck fields may change in the shipment window
@@ -84,7 +84,7 @@ export default function AutoPage() {
     <div className="space-y-5 pb-6">
       <PageHeader title="Авто" subtitle="Доставка машиной от границы до клиента" />
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {AUTO_STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}
       </div>
 

@@ -276,6 +276,157 @@ export async function waybillButton(cb: Cb) {
   return Promise.all([stamp(cb, `✅ Confirmed by ${by}`), notice('Saved, thank you!')])
 }
 
+// Bills of lading: "/BL" with a PDF or photos (caption, reply, or "/BL" just before). One file may hold many BLs
+// (one per page). Each is matched to this carrier's shipment by container; on "Confirm" the shipment gets the file
+// («Коносамент»), shipments.bl, bl_at, the tare and the transit point + date (only where still empty).
+export const BL_CMD = /^\/bl(@\w+)?(?![\p{L}\p{N}_])/iu
+const BL = z.object({
+  rows: z.array(z.object({
+    number: z.string().nullable().describe('bill of lading number (B/L No.)'),
+    shipper: z.string().nullable().describe('Shipper company name, as written'),
+    consignee: z.string().nullable().describe('Consignee company name only, without address'),
+    vessel: z.string().nullable().describe('ocean vessel name / voyage, as written'),
+    from: z.string().nullable().describe('port of loading, as written'),
+    destination: z.string().nullable().describe('final destination (or port of discharge if none), as written'),
+    type: z.string().nullable().describe('container type as written in marks, e.g. "40HC", "20GP"'),
+    container: CONTAINER_FIELD,
+    tareKg: z.number().nullable().describe('container TARE weight (TW) in kg; "3.81 Metric Ton" = 3810'),
+    cargoKg: z.number().nullable().describe('cargo GROSS weight (GW) in kg, without the container tare; "26.34 Metric Ton" = 26340'),
+    date: z.string().nullable().describe('place-and-date-of-issue date (or shipped on board date) as YYYY-MM-DD'),
+    stop: z.enum(['', 'Амирабад', 'Бандар-Аббас', 'Поти', 'Баку', 'Циндао']).describe('port of loading if it is one of: Amirabad / Bandar Amirabad = Амирабад, Bandar Abbas = Бандар-Аббас, Poti = Поти, Baku = Баку, Qingdao = Циндао; empty otherwise'),
+  })).describe('one row per bill of lading (usually one per page); empty if the file has none'),
+})
+type BlRow = z.infer<typeof BL>['rows'][number] & { shipmentId: string | null; owner: 'ours' | 'other' | null }
+
+export async function billOfLading(chatId: number, messageId: number, fromId: number, file: TgFile) {
+  const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
+  await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
+  let got: z.infer<typeof BL>
+  try {
+    got = await read(file, BL, 'These are bills of lading for shipping containers, possibly several (one per page). List every bill of lading with its fields. Do not guess: null if not on the document.')
+  } catch (e) {
+    console.error('bl read', e)
+    return say('⚠️ Could not read the bill of lading. Please send it again (PDF or photo) with /BL.')
+  }
+  if (!got.rows.length) return say('⚠️ No bill of lading found in this file.')
+  const db = createServiceClient()
+  const rows = got.rows.map(r => ({ ...r, container: normContainer(r.container) ?? r.container?.toUpperCase().replace(/\s/g, '') ?? null }))
+  const { data: carrier } = await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
+  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed')
+    .in('container_number', rows.map(r => r.container).filter(Boolean) as string[]).order('created_at', { ascending: false })
+  // Same as tracking: this carrier's open shipment first; another carrier's shipment is never touched.
+  const pick = (c: string | null) => c ? (ships ?? []).filter(s => s.container_number === c)
+    .sort((a, b) => Number(b.carrier_id === carrier?.id) - Number(a.carrier_id === carrier?.id) || Number(!b.delivery_date && !b.is_completed) - Number(!a.delivery_date && !a.is_completed))[0] : undefined
+  const out: BlRow[] = rows.map(r => {
+    const s = pick(r.container)
+    const ours = !!s && !!carrier && s.carrier_id === carrier.id
+    return { ...r, shipmentId: ours ? s.id : null, owner: s ? (ours ? 'ours' : 'other') : null }
+  })
+  const ok = out.filter(r => r.shipmentId)
+  const date = (d: string | null) => d && /^\d{4}-\d\d-\d\d$/.test(d) ? d.split('-').reverse().join('.') : '—'
+  // Just the containers: the details go to the shipment, the group only needs to see what was recognised.
+  const text = [
+    `📄 Bill of lading — ${out.length} containers`,
+    '',
+    ...out.map((r, i) => `${i + 1}. 📦 ${r.container ?? '—'} · ⚖️ ${r.cargoKg ? kg(Math.round(r.cargoKg)) : '—'} · 📅 ${date(r.date)}${r.owner === 'ours' ? '' : r.owner === 'other' ? ' — another carrier, not saved' : ' — not in our system, not saved'}${r.container && !containerValid(r.container) ? ' ⚠️ check the number' : ''}`),
+  ].join('\n')
+  if (!ok.length) return say(text)
+  const { data: draft } = await db.from('telegram_carrier_drafts').insert({ from_id: fromId, data: { kind: 'bl', rows: out, file } }).select('id').single()
+  if (!draft) return say('⚠️ Could not save the draft. Please try again.')
+  return say(`${text}\n\nConfirm?`, { reply_markup: { inline_keyboard: [[
+    { text: '✅ Yes, confirm', callback_data: `bl:ok:${draft.id}` },
+    { text: '✖ Cancel', callback_data: `bl:no:${draft.id}` },
+  ]] } })
+}
+
+export async function blButton(cb: Cb) {
+  const [, action, draftId] = cb.data.split(':')
+  const notice = (text: string) => tg('answerCallbackQuery', { callback_query_id: cb.id, text })
+  const db = createServiceClient()
+  const { data: draft } = await db.from('telegram_carrier_drafts').select('from_id, data').eq('id', draftId).maybeSingle()
+  if (!draft) return notice('Already handled')
+  if (Number(draft.from_id) !== cb.from.id) return notice('Only the person who sent the document can confirm')
+  await db.from('telegram_carrier_drafts').delete().eq('id', draftId)
+  if (action !== 'ok') return Promise.all([stamp(cb, '✖ Cancelled'), notice('Cancelled')])
+
+  const d = draft.data as { rows: BlRow[]; file: TgFile }
+  const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date())
+  const saved: string[] = []
+  try {
+    // One upload, linked from every shipment in it. ponytail: the whole file, not split per page — pdf-lib if people want single pages.
+    const { bytes, mime, ext } = await download(d.file)
+    const path = `bl/${Date.now()}_bl_${d.rows.find(r => r.number)?.number ?? 'BL'}.${ext}`
+    const up = await db.storage.from('shipment-docs').upload(path, bytes, { contentType: mime })
+    if (up.error) throw up.error
+    const url = db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
+    for (const r of d.rows) {
+      if (!r.shipmentId) continue
+      const { data: s } = await db.from('shipments').select('photos, excel_files, tare_kg, weight_tons, bl_at, via, via_date, declarant_request_at').eq('id', r.shipmentId).single()
+      if (!s) continue
+      const tare = tareOk(r.tareKg)
+      const date = r.date && /^\d{4}-\d\d-\d\d$/.test(r.date) && r.date <= today ? r.date : null
+      const { error } = await db.from('shipments').update({
+        bl: { number: r.number, shipper: r.shipper, consignee: r.consignee, vessel: r.vessel, from: r.from, destination: r.destination, type: r.type, tare_kg: tare, cargo_kg: r.cargoKg ? Math.round(r.cargoKg) : null, date, file: url, by, at: today },
+        ...(s.bl_at ? {} : { bl_at: today }),
+        ...(!s.tare_kg && tare ? { tare_kg: tare } : {}),
+        // BL GW is the cargo without the container — our «Нетто».
+        ...(!s.weight_tons && r.cargoKg && r.cargoKg > 0 ? { weight_tons: Math.round(r.cargoKg) / 1000 } : {}),
+        // The BL is issued where the container sails from: our transit point (Amirabad).
+        ...(!s.via_date && date ? { via_date: date } : {}),
+        ...(!s.via && r.stop ? { via: r.stop } : {}),
+        // The card on «Таможня» opens with the BL unless the packing list already opened it (a ready declaration stays ready).
+        ...(s.declarant_request_at ? {} : { declarant_request_at: new Date().toISOString() }),
+        ...(mime === 'application/pdf' ? { excel_files: [...(s.excel_files ?? []), url] } : { photos: [...(s.photos ?? []), url] }),
+      }).eq('id', r.shipmentId)
+      if (error) console.error('bl save', r.container, error)
+      else saved.push(r.shipmentId)
+    }
+  } catch (e) {
+    console.error('bl save', e)
+    return Promise.all([stamp(cb, '⚠️ Not saved — please send the document again'), notice('Error, not saved')])
+  }
+  await blNotify(db, saved).catch(e => console.error('bl notify', e))
+  return Promise.all([stamp(cb, `✅ Confirmed by ${by} — saved ${saved.length}`), notice('Saved, thank you!')])
+}
+
+// Sea leg Amirabad → Aktau and the port: about 5 days from loading on the vessel to Kazakhstan.
+const BL_ETA_DAYS = 5
+const ru = (d: string) => d.split('-').reverse().join('.')
+export const blEta = (date: string) => new Date(Date.parse(date) + BL_ETA_DAYS * 86400000).toISOString().slice(0, 10)
+
+// One message per /BL to every declarant and every «Авто» person with Telegram: what sailed, when it reaches KZ.
+export function blMessages(rows: { container_number: string | null; container_size: number | null; destination_station: string | null; destination_city: string | null; weight_tons: number | null; client: string | null; bl: { vessel: string | null; consignee: string | null; type: string | null; cargo_kg?: number | null; date: string | null; at: string } }[]) {
+  const first = rows[0].bl
+  const loaded = first.date ?? first.at
+  const head = [
+    `🚢 Коносамент — ${rows.length} конт.${first.vessel ? ` · судно ${first.vessel}` : ''}`,
+    `📅 Погрузка на судно: ${ru(loaded)}`,
+    `🇰🇿 Прибытие в КЗ ≈ ${ru(blEta(loaded))}`,
+  ]
+  // One block per container; weight = cargo gross from the BL, else the shipment's net.
+  const box = (r: (typeof rows)[number], extra: string) => {
+    const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
+    return ['', `📦 ${r.container_number ?? '—'} · ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '—')}`, `👤 ${r.client ?? '—'}`, extra, `⚖️ ${w ? `${w.toLocaleString('ru-RU')} кг` : '—'}`].join('\n')
+  }
+  return {
+    declarants: [...head, ...rows.map(r => box(r, `🏢 Получатель: ${r.bl.consignee ?? '—'}`)),
+      '', '📝 Нужно подготовить декларацию · карточки на сайте → Таможня'].join('\n'),
+    auto: [...head, ...rows.map(r => box(r, `📍 ${r.destination_station ?? '—'} → ${r.destination_city ?? '—'}`)),
+      '', '🚛 Нужна машина к прибытию · на сайте → Авто'].join('\n'),
+  }
+}
+
+async function blNotify(db: SupabaseClient, ids: string[]) {
+  if (!ids.length) return
+  const { data } = await db.from('shipments').select('container_number, container_size, destination_station, destination_city, weight_tons, bl, clients(name)').in('id', ids)
+  if (!data?.length) return
+  const text = blMessages(data.map(s => ({ ...s, client: (s.clients as unknown as { name: string } | null)?.name ?? null })) as Parameters<typeof blMessages>[0])
+  const { data: people } = await db.from('profiles').select('role, telegram_id').in('role', ['declarant', 'auto']).not('telegram_id', 'is', null)
+  // ponytail: one message; past ~25 containers it would hit Telegram's 4096 chars — split then.
+  for (const p of people ?? []) await tg('sendMessage', { chat_id: p.telegram_id, text: p.role === 'auto' ? text.auto : text.declarants }).catch(() => {})
+}
+
 // «Бот, разбери этот снимок» from the director / owner: read a weighbridge ticket and report it, nothing is saved.
 // context = text around the photo (its caption, the replied message, the sender's text just before it): seal and size
 // are often typed there rather than printed on the ticket.

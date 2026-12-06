@@ -85,6 +85,7 @@ export interface Shipment {
   contract_at?: string | null
   invoice_at?: string | null
   bl_at?: string | null
+  bl?: { number: string | null; shipper: string | null; consignee: string | null; vessel: string | null; from: string | null; destination: string | null; type: string | null; tare_kg: number | null; cargo_kg?: number | null; date: string | null; file: string; by: string; at: string } | null // read by the bot from /BL
   packing_at?: string | null
   declarant_request_at?: string | null // client's packing list came in → card for the declarants
   declaration_at?: string | null

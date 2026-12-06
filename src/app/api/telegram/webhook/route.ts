@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { containersIn, download, isProvided, isXlsx, parseTicket, provided, providedButton, tracking, waybillButton } from '@/lib/telegram-carrier'
+import { BL_CMD, billOfLading, blButton, containersIn, download, isProvided, isXlsx, parseTicket, provided, providedButton, tracking, waybillButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
@@ -134,8 +134,13 @@ export async function POST(req: Request) {
     await waybillButton({ ...cb, data: cb.data, message: cb.message })
     return Response.json({ ok: true })
   }
+  // … and under a bill of lading card.
+  if (cb?.message && cb.data?.startsWith('bl:')) {
+    await blButton({ ...cb, data: cb.data, message: cb.message })
+    return Response.json({ ok: true })
+  }
   if (cb?.message) {
-    const at = { chat_id: cb.message.chat.id, message_id: cb.message.message_id }
+    const at ={ chat_id: cb.message.chat.id, message_id: cb.message.message_id }
     const buttons = (...row: [string, string][]) => ({ inline_keyboard: [row.map(([text, callback_data]) => ({ text, callback_data }))] })
     const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
     const { data: request } = await db.from('cargo_requests').select('id, carrier_accepted_at')
@@ -202,7 +207,20 @@ export async function POST(req: Request) {
     const own = m.text ?? m.caption ?? ''
     // A photo, or a PDF/image sent as a file (port waybills often come as PDF).
     const file = m.photo?.at(-1) ?? (m.document?.mime_type?.match(/^(image\/|application\/pdf)/) ? m.document : undefined)
-    const cmd = isProvided(own, !!file) ? own : file ? (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') : ''
+    // Bill of lading: "/BL" as the caption, as a reply to the file, or sent by the same person in the last 15 minutes
+    // (then each following file / album photo is a BL).
+    const blFile = file ?? (BL_CMD.test(own) ? docFile(m.reply_to_message) : undefined)
+    if (blFile && !isProvided(own, !!file)) {
+      const recentBl = BL_CMD.test(own) || BL_CMD.test(m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') ||
+        !!(await db.from('telegram_messages').select('message_id').eq('chat_id', m.chat.id).eq('from_id', m.from.id)
+          .ilike('text', '/bl%').lt('message_id', m.message_id)
+          .gte('sent_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).limit(1).maybeSingle()).data
+      if (recentBl) {
+        after(() => billOfLading(m.chat.id, m.message_id, m.from!.id, blFile))
+        return Response.json({ ok: true })
+      }
+    }
+    const cmd =isProvided(own, !!file) ? own : file ? (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') : ''
     if (isProvided(cmd, !!file)) {
       after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, file))
       return Response.json({ ok: true })
