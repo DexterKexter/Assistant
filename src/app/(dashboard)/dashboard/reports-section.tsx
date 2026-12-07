@@ -6,7 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, Cartes
 import { Ship, TrendingUp, TrendingDown, Clock, CheckCircle2, Truck, MapPin, Container, BarChart3, GitCompare, Globe, CalendarDays } from 'lucide-react'
 import { fmtDate } from '@/lib/utils'
 import { StatCard } from '@/components/stat-card'
-import { PageHeader } from '@/components/page-header'
+import { Chip } from '@/components/chip'
 
 const MONTHS = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
 const MONTH_NAMES = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь']
@@ -36,7 +36,7 @@ function pct(a: number, b: number) {
   return Math.round(((a - b) / b) * 100)
 }
 
-export default function ReportsPage() {
+export function ReportsSection() {
   const [data, setData] = useState<ShipmentRow[]>([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'charts' | 'compare' | 'monthly'>('charts')
@@ -273,7 +273,7 @@ export default function ReportsPage() {
   if (loading) {
     return (
       <div className="space-y-5">
-        <PageHeader title="Отчёты" />
+        <h2 className="text-[16px] font-semibold text-slate-900 font-heading">Отчёты</h2>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-24 rounded-xl" />)}</div>
         <div className="skeleton h-64 rounded-xl" />
       </div>
@@ -288,7 +288,7 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Отчёты" />
+      <h2 className="text-[16px] font-semibold text-slate-900 font-heading">Отчёты</h2>
 
       {/* Tabs */}
       <div className="flex gap-1 border-b border-slate-200">
@@ -575,13 +575,13 @@ export default function ReportsPage() {
             <tbody>
               {monthlyData.rows.map(s => {
                 const status = (() => {
-                  if (s.delivery_date || s.is_completed) return { label: 'Доставлен', color: '#22c55e' }
+                  if (s.delivery_date || s.is_completed) return { label: 'Доставлен', color: '#22c55e', tone: 'green' as const }
                   if (s.arrival_date) {
-                    if (s.is_russia) return { label: 'Транзит КЗ', color: '#f59e0b' }
-                    return { label: 'На границе', color: '#f59e0b' }
+                    if (s.is_russia) return { label: 'Транзит КЗ', color: '#f59e0b', tone: 'amber' as const }
+                    return { label: 'На границе', color: '#f59e0b', tone: 'amber' as const }
                   }
-                  if (s.departure_date) return { label: 'Экспорт', color: '#6366f1' }
-                  return { label: 'Загрузка', color: '#94a3b8' }
+                  if (s.departure_date) return { label: 'Экспорт', color: '#6366f1', tone: 'indigo' as const }
+                  return { label: 'Загрузка', color: '#94a3b8', tone: 'gray' as const }
                 })()
                 return (
                   <tr key={s.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
@@ -589,9 +589,7 @@ export default function ReportsPage() {
                       <span className="text-[12px] font-mono font-semibold text-slate-900">{s.container_number || '—'}</span>
                       <div className="flex items-center gap-1 mt-0.5">
                         {s.container_size && (
-                          <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${s.container_size === 20 ? 'bg-blue-50 text-blue-600' : 'bg-violet-50 text-violet-600'}`}>
-                            {s.container_size}ft
-                          </span>
+                          <Chip>{s.container_size}ft</Chip>
                         )}
                         {s.container_type && (
                           <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${
@@ -613,10 +611,7 @@ export default function ReportsPage() {
                     <td className="px-3 py-2.5 text-[12px] text-slate-600 tabular-nums">{fmtDate(s.arrival_date)}</td>
                     <td className="px-3 py-2.5 text-[12px] text-slate-600 tabular-nums">{fmtDate(s.delivery_date)}</td>
                     <td className="px-3 py-2.5">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-1 rounded-full" style={{ backgroundColor: status.color + '18', color: status.color }}>
-                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: status.color }} />
-                        {status.label}
-                      </span>
+                      <Chip tone={status.tone}>{status.label}</Chip>
                     </td>
                   </tr>
                 )
