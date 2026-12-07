@@ -10,8 +10,6 @@
 - **Шрифты**: Manrope (заголовки) + Inter (body) + JetBrains Mono (моно)
 
 ## Расположение файлов
-- Рабочая папка: `C:\Users\Omen\Desktop\Assistant`
-- Git репо: `/tmp/assistant-init` (для пуша на GitHub нужно копировать src туда)
 - `.env.local` — Supabase URL + anon key, `AI_GATEWAY_API_KEY` для AI ассистента
 - `.claude/launch.json` — dev сервер конфигурация (npm run dev, port 3000)
 
@@ -23,8 +21,7 @@
 
 ## Для деплоя
 ```bash
-cp -r "C:/Users/Omen/Desktop/Assistant/src" /tmp/assistant-init/
-cd /tmp/assistant-init && git add -A && git commit -m "описание" && git push origin main && vercel --prod --yes
+git add -A && git commit -m "описание" && git push origin main && vercel --prod --yes
 ```
 
 ## База данных (Supabase)
@@ -130,8 +127,3 @@ else → Загрузка (серый)
 - URL: https://wrmnnoznxiskbbcvzaow.supabase.co
 - Anon key: в .env.local
 - Service role key: используется для миграций
-
-## Glide API (для миграции данных)
-- API key: 314d5932-3d19-419f-9182-6f1c4f7130ea
-- App ID: DqjKCS7HuIiAh9avWxsO
-- Данные из Glide уже мигрированы в Supabase
