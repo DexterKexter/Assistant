@@ -12,7 +12,6 @@ import {
   Wallet,
   FileText,
   MessageSquare,
-  BarChart3,
   LogOut,
   Truck,
   Clock,
@@ -47,7 +46,6 @@ const sections: { label: string | null; items: { href: string; label: string; ic
     { href: '/dashboard/carriers', label: 'Перевозчики', icon: Truck },
     { href: '/dashboard/prices', label: 'Цены', icon: Tag },
     { href: '/dashboard/finance', label: 'Финансы', icon: Wallet },
-    { href: '/dashboard/reports', label: 'Отчёты', icon: BarChart3 },
   ] },
 ]
 

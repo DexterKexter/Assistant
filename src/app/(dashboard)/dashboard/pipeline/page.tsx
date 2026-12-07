@@ -164,16 +164,16 @@ export default function PipelinePage() {
       }
       // Stage names as everywhere else; the typical points sit under the title.
       const meta: Record<Stage, Pick<Column, 'title' | 'hint' | 'icon' | 'more'>> = {
-        loading: { title: 'Загрузка', icon: Package },
+        loading: { title: 'Загрузка', hint: 'Контейнер у отправителя', icon: Package },
         export: { title: 'Экспорт', hint: 'Бандар-Аббас / Циндао / Поти', icon: Anchor, more: '/dashboard/shipments?status=in_transit' },
         transit: { title: 'Транзит', hint: 'Амирабад / Сарахс / Хоргос', icon: Ship },
         border: { title: 'Граница', hint: 'Актау / Алматы / Сарыагаш', icon: Flag, more: '/dashboard/shipments?status=arrived' },
-        customs: { title: 'Таможня', icon: Stamp },
-        delivered: { title: 'Склад клиента', icon: Warehouse },
+        customs: { title: 'Таможня', hint: 'Растаможка в Казахстане', icon: Stamp },
+        delivered: { title: 'Склад клиента', hint: `Доставлено за ${DELIVERED_DAYS} дней`, icon: Warehouse },
       }
       setError('')
       setColumns([
-        { key: 'request', title: 'Заявка', icon: ClipboardList, cards: reqs, total: reqs.length },
+        { key: 'request', title: 'Заявка', hint: 'Ждём контейнер от перевозчика', icon: ClipboardList, cards: reqs, total: reqs.length },
         ...STAGES.map((st, i) => ({ key: st, ...meta[st], cards: (ships[i].data || []).map(shipCard(st)), total: ships[i].count || 0 })),
       ])
     })()

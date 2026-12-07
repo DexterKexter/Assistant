@@ -8,6 +8,7 @@ import { useProfile } from '@/lib/useProfile'
 import { Ship, ArrowRight, MapPin, Truck, Clock, CheckCircle2, Sparkles } from 'lucide-react'
 import { type Shipment } from '@/types/database'
 import { StatCard } from '@/components/stat-card'
+import { ReportsSection } from './reports-section'
 
 const FleetMap = dynamic(() => import('@/components/fleet-map').then(m => ({ default: m.FleetMap })), {
   ssr: false,
@@ -138,6 +139,8 @@ export function DashboardView({ data }: { data: DashboardData }) {
           </div>
         </div>
       </div>
+
+      <ReportsSection />
     </div>
   )
 }
