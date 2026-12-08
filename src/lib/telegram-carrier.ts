@@ -647,6 +647,7 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
   const owner = new Map<string, 'ours' | 'other'>()
   const filled = new Map<string, string>()
   const now = new Date().toISOString()
+  const near: Near[] = []
   for (const r of rows) {
     const s = pick.get(r.container)
     if (!s) continue
@@ -656,34 +657,44 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
       const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now, ...p?.patch }).eq('id', s.id)
       if (error) { console.error('tracking save', error); continue }
       if (p) filled.set(r.container, p.label)
-      if (r.before_kz && !s.pre_border_at && !s.arrival_date) await preBorder(db, s.id, r.status).catch(e => console.error('pre-border', e))
+      if (r.before_kz && !s.pre_border_at && !s.arrival_date) {
+        const n = await preBorder(db, s.id, r.stop || r.status).catch(e => { console.error('pre-border', e); return null })
+        if (n) near.push(n)
+      }
     }
     owner.set(r.container, ours ? 'ours' : 'other')
   }
+  if (near.length) await nearKz(db, near).catch(e => console.error('near kz', e))
   return say(trackingText(rows, owner, !!carrier, filled))
 }
 
-// The container is one point away from Kazakhstan: every admin / manager with Telegram gets a message,
-// the client's manager gets tasks (truck after customs, client's bank details, payment). Once per shipment.
-async function preBorder(db: SupabaseClient, shipmentId: string, status: string) {
+// The container is one point away from Kazakhstan: the client's manager gets tasks (truck after customs, client's
+// bank details, payment), once per shipment. The Telegram message goes out once per tracking, see nearKz.
+type Near = { container: string; size: number | null; client: string | null; station: string | null; city: string | null; now: string }
+async function preBorder(db: SupabaseClient, shipmentId: string, now: string): Promise<Near | null> {
   const { data: s } = await db.from('shipments').update({ pre_border_at: new Date().toISOString() })
     .eq('id', shipmentId).is('pre_border_at', null)
     .select('container_number, container_size, destination_station, destination_city, clients(name, manager_id)').maybeSingle()
-  if (!s) return // someone else's tracking got here first
+  if (!s) return null // someone else's tracking got here first
   const client = s.clients as unknown as { name: string; manager_id: string | null } | null
-  const { data: staff } = await db.from('profiles').select('id, role, telegram_id').in('role', ['admin', 'manager'])
-  const text = [
-    `🚛 Подходит к Казахстану — ${s.container_number}${s.container_size ? ` (${s.container_size}')` : ''}`,
-    `Клиент: ${client?.name ?? '—'}${s.destination_city ? ` · ${s.destination_city}` : ''}${s.destination_station ? ` · через ${s.destination_station}` : ''}`,
-    `Сейчас: ${status}`,
-    '',
-    'Нужно: машина к выходу с таможни · реквизиты клиента · оплата',
-  ].join('\n')
-  for (const p of staff ?? []) if (p.telegram_id) await tg('sendMessage', { chat_id: p.telegram_id, text }).catch(() => {})
-  const owner = client?.manager_id ?? staff?.find(p => p.role === 'admin')?.id
-  if (!owner) return
-  await db.from('tasks').insert(['Подготовить машину к выходу с таможни', 'Запросить реквизиты у клиента', 'Напомнить клиенту об оплате'].map(title => ({
-    title: `${title} — ${s.container_number}`, description: `Подходит к КЗ: ${status}`, priority: 'high',
+  const owner = client?.manager_id ?? (await db.from('profiles').select('id').eq('role', 'admin').limit(1).maybeSingle()).data?.id
+  if (owner) await db.from('tasks').insert(['Подготовить машину к выходу с таможни', 'Запросить реквизиты у клиента', 'Напомнить клиенту об оплате'].map(title => ({
+    title: `${title} — ${s.container_number}`, description: `Подходит к КЗ: ${now}`, priority: 'high',
     assigned_to: owner, created_by: owner, shipment_id: shipmentId,
   })))
+  return { container: s.container_number, size: s.container_size, client: client?.name ?? null, station: s.destination_station, city: s.destination_city, now }
+}
+
+export const nearKzText = (rows: Near[]) => [
+  `🚛 Подходят к Казахстану — ${rows.length} конт.`,
+  ...rows.flatMap(r => ['', `📦 ${r.container}${r.size ? ` · ${r.size}'` : ''}`, `👤 ${r.client ?? '—'}`,
+    `📍 Сейчас: ${r.now}`, `🇰🇿 ${r.station ?? '—'} → ${r.city ?? '—'}`]),
+  '', '✅ Нужно: машина к выходу с таможни · реквизиты клиента · оплата', '📋 Задачи — у менеджеров клиентов на сайте',
+].join('\n')
+
+// One message for the whole tracking to every admin / manager with Telegram.
+async function nearKz(db: SupabaseClient, rows: Near[]) {
+  const { data: staff } = await db.from('profiles').select('telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
+  // ponytail: past ~30 containers it would hit Telegram's 4096 chars — split then.
+  for (const p of staff ?? []) await tg('sendMessage', { chat_id: p.telegram_id, text: nearKzText(rows) }).catch(() => {})
 }
