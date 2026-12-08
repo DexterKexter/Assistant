@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Plus, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Paperclip, ChevronDown } from 'lucide-react'
 import { safeName } from '@/lib/loading-sheet'
 import { createClient } from '@/lib/supabase/client'
@@ -44,7 +44,7 @@ const num = (v: string) => (v.trim() ? Number(v.replace(',', '.').replace(/\s/g,
 // and finance work for it as well; the list here shows only these jobs, by stage.
 export default function CustomsJobsPage() {
   const [jobs, setJobs] = useState<Job[] | null>(null)
-  const [stage, setStage] = useState<'all' | CustomsStage>('all')
+  const [stage, setStage] = useState<'all' | CustomsStage>('customs')
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState<typeof emptyDraft | null>(null) // null = window closed
   const [saving, setSaving] = useState(false)
@@ -150,7 +150,9 @@ export default function CustomsJobsPage() {
 
   const all = jobs ?? []
   const q = search.trim().toLowerCase()
-  const visible = all.filter(j => (stage === 'all' || customsStage(j) === stage) && (!q || [j.container_number, j.recipient?.name, j.client?.name].some(v => v?.toLowerCase().includes(q))))
+  // «Все»: grouped by stage (at customs first), each group under its own header.
+  const order = (j: Job) => CUSTOMS_STAGES.findIndex(s => s.key === customsStage(j))
+  const visible = all.filter(j => (stage === 'all' || customsStage(j) === stage) && (!q || [j.container_number, j.recipient?.name, j.client?.name].some(v => v?.toLowerCase().includes(q)))).sort((a, b) => order(a) - order(b))
   const count = (st: CustomsStage) => all.filter(j => customsStage(j) === st).length
   const set = (patch: Partial<typeof emptyDraft>) => setDraft(d => d && { ...d, ...patch })
 
@@ -208,7 +210,7 @@ export default function CustomsJobsPage() {
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
-          <FilterTabs label="Этап" value={stage} onChange={setStage} options={[{ key: 'all' as const, label: 'Все', count: all.length }, ...CUSTOMS_STAGES.map(s => ({ key: s.key, label: s.label, count: count(s.key) }))]} />
+          <FilterTabs label="Этап" value={stage} onChange={setStage} options={[...CUSTOMS_STAGES.map(s => ({ key: s.key, label: s.label, count: count(s.key) })), { key: 'all' as const, label: 'Все', count: all.length }]} />
           <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, получатель, клиент" />
         </FilterBar>
         {jobs === null ? (
@@ -217,11 +219,14 @@ export default function CustomsJobsPage() {
           <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : all.length ? 'На этом этапе заказов нет' : 'Заказов пока нет — нажмите «Новый заказ»'}</p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {visible.map(j => {
+            {visible.map((j, i) => {
               const st = customsStage(j)
               const Icon = ICONS[st]
+              const header = stage === 'all' && (i === 0 || customsStage(visible[i - 1]) !== st)
               return (
-                <li key={j.id} className="flex items-center pr-4 hover:bg-slate-50/70">
+                <Fragment key={j.id}>
+                {header && <li className="bg-slate-50 px-4 py-1.5 text-[12px] font-medium text-slate-600">{CUSTOMS_STAGES.find(s => s.key === st)!.label} · {visible.filter(v => customsStage(v) === st).length}</li>}
+                <li className="flex items-center pr-4 hover:bg-slate-50/70">
                   <button type="button" onClick={() => openShipment(j.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Icon className="size-4" aria-hidden="true" /></div>
                     {/* container + recipient; point and cargo get their own columns from md up */}
@@ -271,6 +276,7 @@ export default function CustomsJobsPage() {
                   </div>
                   </div>
                 </li>
+                </Fragment>
               )
             })}
           </ul>
