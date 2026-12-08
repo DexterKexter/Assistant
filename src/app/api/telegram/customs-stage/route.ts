@@ -10,7 +10,7 @@ const CORRIDOR: Record<string, string> = { green: '🟢 Зелёный кори�
 
 type Row = {
   id: string; stage: string; changed_at: string; author: { full_name: string | null; email: string | null } | null
-  shipment: { container_number: string | null; destination_station: string | null; customs_corridor: string | null; gross_kg: number | null; client: { name: string } | null; recipient: { name: string } | null } | null
+  shipment: { container_number: string | null; destination_station: string | null; customs_corridor: string | null; gross_kg: number | null; recipient: { name: string } | null } | null
 }
 
 const stageText = (r: Row) => [
@@ -18,7 +18,6 @@ const stageText = (r: Row) => [
   `📦 ${r.shipment?.container_number ?? '—'}`,
   `🛂 ${r.shipment?.destination_station ?? '—'}`,
   `🏢 ${r.shipment?.recipient?.name ?? '—'}`,
-  `👤 ${r.shipment?.client?.name ?? '—'}`,
   `📅 ${fmtDate(new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }))}`,
   // Corridor matters only while at customs; after release it's noise.
   ...(r.stage === 'released' ? [`⚖️ Брутто: ${r.shipment?.gross_kg ? `${Number(r.shipment.gross_kg).toLocaleString('ru-RU')} кг` : '—'}`] : []),
@@ -31,7 +30,7 @@ const stageText = (r: Row) => [
 export async function POST() {
   const db = createServiceClient()
   const { data } = await db.from('tg_stage_queue')
-    .select('id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, destination_station, customs_corridor, gross_kg, client:clients(name), recipient:recipients(name))')
+    .select('id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, destination_station, customs_corridor, gross_kg, recipient:recipients(name))')
     .is('sent_at', null).order('changed_at').limit(20)
 
   let sent = 0
