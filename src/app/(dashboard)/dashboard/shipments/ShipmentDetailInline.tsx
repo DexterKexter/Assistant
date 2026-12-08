@@ -712,7 +712,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             <EditField icon={<Building2 className="w-3.5 h-3.5" />} label="Авто-перевозчик" field="truck_carrier_id" type="select"
               options={lookups?.carriers.map(c => ({ value: c.id, label: c.name })) || []}
               displayValue={truckCarrier || '—'} />
-            <EditField icon={<Check className="w-3.5 h-3.5" />} label="Выпуск с таможни" field="release_date" type="date" displayValue={fmtDate(shipment.release_date)} />
+            {hasRole('admin', 'declarant') ? <EditField icon={<Check className="w-3.5 h-3.5" />} label="Выпуск с таможни" field="release_date" type="date" displayValue={fmtDate(shipment.release_date)} /> : <DetailIcon icon={<Check className="w-3.5 h-3.5" />} label="Выпуск с таможни" value={fmtDate(shipment.release_date) || '—'} />}
             <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Авто отправлено" field="truck_date" type="date" displayValue={fmtDate(shipment.truck_date)} />
             <EditField icon={<Check className="w-3.5 h-3.5" />} label="Доставлен клиенту" field="delivery_date" type="date" displayValue={fmtDate(shipment.delivery_date)} />
             <EditField icon={<Wallet className="w-3.5 h-3.5" />} label="Стоимость авто, $" field="truck_cost" type="number" displayValue={shipment.truck_cost == null ? '—' : `$${shipment.truck_cost.toLocaleString('ru-RU')}`} />

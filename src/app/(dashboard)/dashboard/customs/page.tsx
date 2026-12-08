@@ -55,7 +55,8 @@ export default function CustomsJobsPage() {
   const { openShipment, selectedId } = useShipmentModal()
   const { hasRole } = useProfile()
   const canEdit = hasRole('admin', 'manager')
-  const canDeclare = hasRole('admin', 'manager', 'declarant')
+  // Customs results (corridor, release, declaration) — declarants and admins only; the database enforces it too.
+  const canDeclare = hasRole('admin', 'declarant')
   const [decls, setDecls] = useState<Decl[]>([])
   const [declsOpen, setDeclsOpen] = useState(false)
   const [declSearch, setDeclSearch] = useState('')
@@ -228,7 +229,7 @@ export default function CustomsJobsPage() {
                 {header && <li className="bg-slate-50 px-4 py-1.5 text-[12px] font-medium text-slate-600">{CUSTOMS_STAGES.find(s => s.key === st)!.label} · {visible.filter(v => customsStage(v) === st).length}</li>}
                 <li className="flex items-center pr-4 hover:bg-slate-50/70">
                   <button type="button" onClick={() => openShipment(j.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Icon className="size-4" aria-hidden="true" /></div>
+                    <div className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg', st === 'released' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500')}><Icon className="size-4" aria-hidden="true" /></div>
                     {/* container + recipient; point and cargo get their own columns from md up */}
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-mono text-[13px] font-semibold text-slate-900">{j.container_number || 'Без номера'}</p>
