@@ -128,7 +128,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     const field = inlineField
 
     const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg', 'tare_kg']
-    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date', 'truck_date']
+    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date', 'truck_date', 'release_date']
     const fkFields = ['client_id', 'carrier_id', 'recipient_id', 'sender_id', 'truck_carrier_id']
 
     let parsed: unknown = value
@@ -295,6 +295,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       additional_cost: shipment.additional_cost ?? '',
       truck_cost: shipment.truck_cost ?? '',
       truck_date: shipment.truck_date || '',
+      release_date: shipment.release_date || '',
       truck_number: shipment.truck_number || '',
       truck_driver: shipment.truck_driver || '',
       truck_carrier_id: shipment.truck_carrier_id || '',
@@ -337,7 +338,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     setSaving(true)
 
     const numFields = ['container_size', 'delivery_cost', 'price', 'invoice_amount', 'client_payment', 'customs_cost', 'weight_tons', 'additional_cost', 'truck_cost', 'gross_kg', 'tare_kg']
-    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date', 'truck_date']
+    const dateFields = ['departure_date', 'export_date', 'via_date', 'arrival_date', 'delivery_date', 'truck_date', 'release_date']
 
     // Build clean payload
     const payload: Record<string, unknown> = {}
@@ -706,6 +707,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             <EditField icon={<Building2 className="w-3.5 h-3.5" />} label="Авто-перевозчик" field="truck_carrier_id" type="select"
               options={lookups?.carriers.map(c => ({ value: c.id, label: c.name })) || []}
               displayValue={truckCarrier || '—'} />
+            <EditField icon={<Check className="w-3.5 h-3.5" />} label="Выпуск с таможни" field="release_date" type="date" displayValue={fmtDate(shipment.release_date)} />
             <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Авто отправлено" field="truck_date" type="date" displayValue={fmtDate(shipment.truck_date)} />
             <EditField icon={<Check className="w-3.5 h-3.5" />} label="Доставлен клиенту" field="delivery_date" type="date" displayValue={fmtDate(shipment.delivery_date)} />
             <EditField icon={<Wallet className="w-3.5 h-3.5" />} label="Стоимость авто, $" field="truck_cost" type="number" displayValue={shipment.truck_cost == null ? '—' : `$${shipment.truck_cost.toLocaleString('ru-RU')}`} />

@@ -80,11 +80,16 @@ export default function CustomsJobsPage() {
     if (error) { setError(`Не сохранилось: ${error.message}`); return }
     setDecls(d => d.filter(x => x.id !== id))
   }
-  const setCorridor = async (id: string, v: Corridor | null) => {
-    setJobs(js => js && js.map(j => (j.id === id ? { ...j, customs_corridor: v } : j)))
-    const { error } = await createClient().from('shipments').update({ customs_corridor: v }).eq('id', id)
-    if (error) { setError(`Коридор не сохранился: ${error.message}`); setVersion(x => x + 1) }
+  const patchJob = async (id: string, patch: Partial<Pick<Job, 'customs_corridor' | 'release_date'>>, what: string) => {
+    setJobs(js => js && js.map(j => (j.id === id ? { ...j, ...patch } : j)))
+    const { error } = await createClient().from('shipments').update(patch).eq('id', id)
+    if (error) { setError(`${what} не сохранился: ${error.message}`); setVersion(x => x + 1) }
   }
+  const today = () => new Date().toLocaleDateString('sv-SE')
+  // Green corridor = no checks, the goods are released right away: it also sets today's release date.
+  const setCorridor = (j: Job, v: Corridor | null) =>
+    patchJob(j.id, v === 'green' && !j.release_date ? { customs_corridor: v, release_date: today() } : { customs_corridor: v }, 'Коридор')
+  const setRelease = (id: string, d: string | null) => patchJob(id, { release_date: d }, 'Выпуск')
 
   // Customs-only jobs plus our own shipments that reached the border and are not delivered yet.
   useEffect(() => {
@@ -214,6 +219,21 @@ export default function CustomsJobsPage() {
                       <p className="text-[11.5px] text-slate-400">{fmtDate(stageDate(j, st)) || '—'}</p>
                     </div>
                   </button>
+                  {/* release: button while at customs, then the date (tap to correct); phone: under the corridor */}
+                  <div className="flex shrink-0 flex-col items-end gap-1.5 py-2 sm:flex-row sm:items-center sm:gap-2 sm:py-0">
+                  <div className="shrink-0 text-right sm:w-[132px]">
+                    {canDeclare && j.release_date ? (
+                      <label title="Дата выпуска — нажмите, чтобы изменить" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[12px] text-slate-600 hover:bg-slate-100">
+                        <ShieldCheck aria-hidden="true" className="size-3.5 text-emerald-600" />Выпуск {fmtDate(j.release_date)}
+                        <input type="date" aria-label="Дата выпуска" value={j.release_date} onChange={e => setRelease(j.id, e.target.value || null)} className="absolute inset-0 cursor-pointer opacity-0" />
+                      </label>
+                    ) : canDeclare && st === 'customs' ? (
+                      <button type="button" onClick={() => setRelease(j.id, today())} title="Таможня выпустила груз — поставить сегодняшнюю дату"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50">
+                        <ShieldCheck aria-hidden="true" className="size-3.5 text-slate-400" />Выпущен
+                      </button>
+                    ) : j.release_date && <span className="text-[12px] text-slate-500">Выпуск {fmtDate(j.release_date)}</span>}
+                  </div>
                   <div className="shrink-0 text-right sm:w-[120px]">
                     {canDeclare ? (
                       // A control, not a label: bordered button with a chevron; the native select on top does the picking.
@@ -221,13 +241,14 @@ export default function CustomsJobsPage() {
                         <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', j.customs_corridor ? CORRIDOR_DOT[j.customs_corridor] : 'border border-dashed border-slate-400')} />
                         <span className={j.customs_corridor ? undefined : 'text-slate-500'}>{j.customs_corridor ? CORRIDORS[j.customs_corridor].label : 'Коридор'}</span>
                         <ChevronDown aria-hidden="true" className="size-3.5 text-slate-400" />
-                        <select aria-label="Коридор" value={j.customs_corridor ?? ''} onChange={e => setCorridor(j.id, (e.target.value || null) as Corridor | null)}
+                        <select aria-label="Коридор" value={j.customs_corridor ?? ''} onChange={e => setCorridor(j, (e.target.value || null) as Corridor | null)}
                           className="absolute inset-0 cursor-pointer opacity-0">
                           <option value="">Не назначен</option>
                           {(Object.keys(CORRIDORS) as Corridor[]).map(k => <option key={k} value={k}>{CORRIDORS[k].label}</option>)}
                         </select>
                       </label>
                     ) : j.customs_corridor && <Chip tone={CORRIDORS[j.customs_corridor].tone}>{CORRIDORS[j.customs_corridor].label}</Chip>}
+                  </div>
                   </div>
                 </li>
               )
