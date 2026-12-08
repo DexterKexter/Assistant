@@ -1027,6 +1027,10 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                         <option value="bl">Коносамент / ЖД накладная</option>
                         <option value="requisites">Реквизиты клиента</option>
                         <option value="customs">Таможенная декларация</option>
+                        <option value="esf">ЭСФ</option>
+                        <option value="snt">СНТ</option>
+                        <option value="tax_letter">Сопроводительное письмо с Налоговой</option>
+                        <option value="nakladnaya">Накладная</option>
                         <option value="other">Другой документ</option>
                       </select>
                       {fileDocName && (

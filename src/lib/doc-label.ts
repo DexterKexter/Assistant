@@ -3,6 +3,7 @@
 const TYPES: [RegExp, string][] = [
   [/_invoice_/i, 'Инвойс'], [/_(list|excel)_/i, 'Упаковочный лист'], [/_bl_/i, 'Коносамент'], [/_requisites_/i, 'Реквизиты'],
   [/_customs_/i, 'Таможенная декларация'], [/_waybill_/i, 'Накладная из порта'], [/_contract_pdf_/i, 'Договор'],
+  [/_esf_/i, 'ЭСФ'], [/_snt_/i, 'СНТ'], [/_tax_letter_/i, 'Сопроводительное письмо с Налоговой'], [/_nakladnaya_/i, 'Накладная'],
 ]
 
 export function docLabel(url: string, i: number): string {

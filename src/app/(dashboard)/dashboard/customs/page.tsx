@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Plus, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Paperclip } from 'lucide-react'
+import { Plus, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Paperclip, ChevronDown } from 'lucide-react'
 import { safeName } from '@/lib/loading-sheet'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
@@ -14,19 +14,24 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { CUSTOMS_STAGES, customsStage, stageDate, type CustomsStage } from '@/lib/customs-job'
 import { cn, fmtDate } from '@/lib/utils'
-import { Chip } from '@/components/chip'
+import { Chip, type ChipTone } from '@/components/chip'
 
 type Job = {
-  id: string; container_number: string | null; cargo_description: string | null; client: { name: string } | null
+  id: string; container_number: string | null; cargo_description: string | null; client: { name: string } | null; recipient: { name: string } | null
   destination_station: string | null; destination_city: string | null
-  customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
+  customs_corridor: Corridor | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
 type Opt = { value: string; label: string }
+type Corridor = 'green' | 'yellow' | 'red'
+// The corridor the risk system gave the declaration.
+const CORRIDORS: Record<Corridor, { label: string; tone: ChipTone }> = {
+  green: { label: 'Зелёный', tone: 'green' }, yellow: { label: 'Жёлтый', tone: 'amber' }, red: { label: 'Красный', tone: 'red' },
+}
 
 // A shipment whose packing list came in: the declarant makes the declaration from it.
 type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
 const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
-const COLS = 'id, container_number, cargo_description, client:clients(name), destination_station, destination_city, customs_date, release_date, truck_date, delivery_date, is_completed'
+const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed'
 const ICONS: Record<CustomsStage, typeof Stamp> = { customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
 const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
@@ -51,6 +56,10 @@ export default function CustomsJobsPage() {
   const canEdit = hasRole('admin', 'manager')
   const canDeclare = hasRole('admin', 'manager', 'declarant')
   const [decls, setDecls] = useState<Decl[]>([])
+  const [declsOpen, setDeclsOpen] = useState(false)
+  const [declSearch, setDeclSearch] = useState('')
+  const dq = declSearch.trim().toLowerCase()
+  const declsShown = dq ? decls.filter(d => [d.client?.name, d.container_number, d.origin, d.destination_station, d.destination_city].some(v => v?.toLowerCase().includes(dq))) : decls
   useEffect(() => {
     createClient().from('shipments').select(DECL_COLS).not('declarant_request_at', 'is', null).is('declaration_at', null)
       .order('declarant_request_at').limit(200).then(({ data }) => setDecls((data as unknown as Decl[]) ?? []))
@@ -70,9 +79,15 @@ export default function CustomsJobsPage() {
     if (error) { setError(`Не сохранилось: ${error.message}`); return }
     setDecls(d => d.filter(x => x.id !== id))
   }
+  const setCorridor = async (id: string, v: Corridor | null) => {
+    setJobs(js => js && js.map(j => (j.id === id ? { ...j, customs_corridor: v } : j)))
+    const { error } = await createClient().from('shipments').update({ customs_corridor: v }).eq('id', id)
+    if (error) { setError(`Коридор не сохранился: ${error.message}`); setVersion(x => x + 1) }
+  }
 
+  // Customs-only jobs plus our own shipments that reached the border and are not delivered yet.
   useEffect(() => {
-    createClient().from('shipments').select(COLS).eq('kind', 'customs').order('customs_date', { ascending: false, nullsFirst: true }).limit(1000)
+    createClient().from('shipments').select(COLS).or('kind.eq.customs,and(kind.eq.shipment,arrival_date.not.is.null,delivery_date.is.null,is_completed.eq.false)').order('customs_date', { ascending: false, nullsFirst: true }).limit(1000)
       .then(({ data }) => setJobs((data as unknown as Job[]) ?? []))
   }, [selectedId, version]) // selectedId: dates may change in the shipment window
 
@@ -109,7 +124,7 @@ export default function CustomsJobsPage() {
 
   const all = jobs ?? []
   const q = search.trim().toLowerCase()
-  const visible = all.filter(j => (stage === 'all' || customsStage(j) === stage) && (!q || [j.container_number, j.client?.name].some(v => v?.toLowerCase().includes(q))))
+  const visible = all.filter(j => (stage === 'all' || customsStage(j) === stage) && (!q || [j.container_number, j.recipient?.name, j.client?.name].some(v => v?.toLowerCase().includes(q))))
   const count = (st: CustomsStage) => all.filter(j => customsStage(j) === st).length
   const set = (patch: Partial<typeof emptyDraft>) => setDraft(d => d && { ...d, ...patch })
 
@@ -118,16 +133,22 @@ export default function CustomsJobsPage() {
       <PageHeader title="Таможня" subtitle="Растаможка в Казахстане и авто до клиента">
         {canEdit && <PageAction icon={Plus} onClick={() => { setError(''); setDraft(emptyDraft) }}>Новый заказ</PageAction>}
       </PageHeader>
+      {error && !draft && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
 
       {decls.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white">
-          <div className="flex items-center gap-3 rounded-t-2xl border-b border-slate-100 bg-slate-50 px-4 py-2.5">
+          <button type="button" onClick={() => setDeclsOpen(o => !o)} aria-expanded={declsOpen}
+            className={cn('flex w-full items-center gap-3 rounded-t-2xl bg-slate-50 px-4 py-2.5 text-left', declsOpen ? 'border-b border-slate-100' : 'rounded-b-2xl')}>
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-sm"><FileText className="size-4" /></span>
             <h2 className="flex-1 text-[14px] font-semibold text-slate-900 font-heading">Ждут декларацию</h2>
-            <span className="text-[12px] tabular-nums text-slate-500">{decls.length}</span>
-          </div>
-          <ul className="space-y-1.5 p-3">
-            {decls.map(d => {
+            <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-slate-900 px-2 text-[12px] font-semibold tabular-nums text-white">{decls.length}</span>
+            <ChevronDown className={cn('size-4 text-slate-400 transition-transform', !declsOpen && '-rotate-90')} />
+          </button>
+          {declsOpen && <div className="space-y-2 p-3">
+          <SearchInput value={declSearch} onChange={setDeclSearch} placeholder="Клиент, контейнер, город" className="sm:w-full" />
+          {!declsShown.length && <p className="py-4 text-center text-[13px] text-slate-400">Ничего не найдено</p>}
+          <ul className="space-y-1.5">
+            {declsShown.map(d => {
               const days = Math.floor((Date.now() - Date.parse(d.declarant_request_at)) / 86400000)
               return (
                 <li key={d.id} className="flex items-center gap-3 rounded-xl bg-slate-100 px-3 py-2.5">
@@ -151,6 +172,7 @@ export default function CustomsJobsPage() {
               )
             })}
           </ul>
+          </div>}
         </section>
       )}
 
@@ -161,7 +183,7 @@ export default function CustomsJobsPage() {
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
           <FilterTabs label="Этап" value={stage} onChange={setStage} options={[{ key: 'all' as const, label: 'Все', count: all.length }, ...CUSTOMS_STAGES.map(s => ({ key: s.key, label: s.label, count: count(s.key) }))]} />
-          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер или клиент" />
+          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, получатель, клиент" />
         </FilterBar>
         {jobs === null ? (
           <div className="space-y-2 p-4">{[...Array(3)].map((_, i) => <div key={i} className="skeleton h-12 w-full rounded-lg" />)}</div>
@@ -173,13 +195,13 @@ export default function CustomsJobsPage() {
               const st = customsStage(j)
               const Icon = ICONS[st]
               return (
-                <li key={j.id}>
-                  <button type="button" onClick={() => openShipment(j.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50/70">
+                <li key={j.id} className="flex items-center pr-4 hover:bg-slate-50/70">
+                  <button type="button" onClick={() => openShipment(j.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Icon className="size-4" aria-hidden="true" /></div>
                     <div className="min-w-0 flex-1">
                       <p className="flex min-w-0 items-baseline gap-2">
                         <span className="shrink-0 text-[13px] font-semibold tabular-nums text-slate-900">{j.container_number || 'Без номера'}</span>
-                        <span className="truncate text-[13px] text-slate-600">{j.client?.name || 'Без клиента'}</span>
+                        <span className="truncate text-[13px] font-semibold text-slate-900">{j.recipient?.name || j.client?.name || 'Без получателя'}</span>
                       </p>
                       <p className="flex min-w-0 items-center gap-1 truncate text-[12px] text-slate-400">
                         {j.destination_station || '—'}<ArrowRight className="size-3 shrink-0" aria-hidden="true" />{j.destination_city || '—'}{j.cargo_description && ` · ${j.cargo_description}`}
@@ -190,6 +212,21 @@ export default function CustomsJobsPage() {
                       <p className="text-[11.5px] text-slate-400">{fmtDate(stageDate(j, st)) || '—'}</p>
                     </div>
                   </button>
+                  <div className="w-[104px] shrink-0 text-right">
+                    {canDeclare ? (
+                      // ponytail: native select under the chip, so the chip stays the one look
+                      <label className="relative inline-flex cursor-pointer" title="Коридор">
+                        <Chip tone={j.customs_corridor ? CORRIDORS[j.customs_corridor].tone : undefined} className={j.customs_corridor ? undefined : 'text-slate-400'}>
+                          {j.customs_corridor ? CORRIDORS[j.customs_corridor].label : 'Коридор'}
+                        </Chip>
+                        <select aria-label="Коридор" value={j.customs_corridor ?? ''} onChange={e => setCorridor(j.id, (e.target.value || null) as Corridor | null)}
+                          className="absolute inset-0 cursor-pointer opacity-0">
+                          <option value="">Не назначен</option>
+                          {(Object.keys(CORRIDORS) as Corridor[]).map(k => <option key={k} value={k}>{CORRIDORS[k].label}</option>)}
+                        </select>
+                      </label>
+                    ) : j.customs_corridor && <Chip tone={CORRIDORS[j.customs_corridor].tone}>{CORRIDORS[j.customs_corridor].label}</Chip>}
+                  </div>
                 </li>
               )
             })}
