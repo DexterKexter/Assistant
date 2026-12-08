@@ -75,7 +75,7 @@ export function CargoRequestDialog({ request: r, onClose, onChanged }: { request
           {hasRole('admin', 'manager') && <>
             <button type="button" onClick={() => setEditing(true)} aria-label="Редактировать заявку" title="Редактировать заявку" className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/60 active:bg-white/90 hover:bg-white"><Pencil className="h-4 w-4 text-slate-600" /></button>
             {/* Same rule as the cargo_requests_delete_guard trigger: once a container or a shipment exists, the request stays. */}
-            {!r.shipment_id && !r.container_number && !r.carrier_provided_at && <button type="button" onClick={remove} aria-label="Удалить заявку" title="Удалить заявку" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/60 active:bg-white/90 hover:bg-red-50"><Trash2 className="h-4 w-4 text-slate-600" /></button>}
+            {!r.shipment_id && <button type="button" onClick={remove} aria-label="Удалить заявку" title="Удалить заявку" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/60 active:bg-white/90 hover:bg-red-50"><Trash2 className="h-4 w-4 text-slate-600" /></button>}
           </>}
         </div>
 
