@@ -203,7 +203,7 @@ export default function ShipmentsPage() {
       else if (statusFilter === 'border') query = query.eq('is_completed', false).not('arrival_date', 'is', null).is('delivery_date', null)
 
       const { data, count, error } = await query
-        .order('departure_date', { ascending: false, nullsFirst: false })
+        .order('departure_date', { ascending: false, nullsFirst: true }) // no departure yet = just loaded: on top
         .order('id')
         .range(from, from + PAGE_SIZE - 1)
         .abortSignal(controller.signal)
@@ -431,7 +431,7 @@ export default function ShipmentsPage() {
               let lastMonth = ''
               const monthCounts: Record<string, number> = {}
               for (const s of shipments) {
-                const k = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : '—'
+                const k = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : 'Ждут отправки'
                 monthCounts[k] = (monthCounts[k] || 0) + 1
               }
               return [...shownRequests.map((r, i) => (
@@ -455,7 +455,7 @@ export default function ShipmentsPage() {
                 const status = getShipmentStatus(s, isRussia)
                 const StatusIcon = status.key === 'delivered' ? Check : ['in_transit', 'export', 'via', 'transit_kz'].includes(status.key) ? Truck : status.key === 'border' ? MapPin : Container
                 const days = s.departure_date && status.key !== 'delivered' ? Math.floor((Date.now() - new Date(s.departure_date).getTime()) / 86400000) : null
-                const curMonth = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : '—'
+                const curMonth = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : 'Ждут отправки'
                 const showHeader = curMonth !== lastMonth
                 if (showHeader) lastMonth = curMonth
 
@@ -465,7 +465,7 @@ export default function ShipmentsPage() {
                       <tr className="border-y border-slate-100 bg-slate-50/50">
                         <td colSpan={7} className="px-5 py-2">
                           <div className="flex items-baseline gap-2 text-[11px]">
-                            <span className="font-medium text-slate-600 capitalize">{curMonth}</span>
+                            <span className="font-medium inline-block text-slate-600 first-letter:uppercase">{curMonth}</span>
                             <span className="text-slate-400 tabular-nums">· {monthCounts[curMonth]} {pluralRu(monthCounts[curMonth], 'перевозка', 'перевозки', 'перевозок')}</span>
                           </div>
                         </td>
@@ -559,7 +559,7 @@ export default function ShipmentsPage() {
           )), ...shipments.map((s) => {
             const isRussia = (s.client as unknown as { is_russia?: boolean })?.is_russia || false
             const status = getShipmentStatus(s, isRussia)
-            const curMonth = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : ''
+            const curMonth = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : 'Ждут отправки'
             const showMonthHeader = curMonth && curMonth !== lastMonth
             if (showMonthHeader) lastMonth = curMonth
 
