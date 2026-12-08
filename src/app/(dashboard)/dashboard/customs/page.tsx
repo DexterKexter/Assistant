@@ -90,6 +90,26 @@ export default function CustomsJobsPage() {
   const setCorridor = (j: Job, v: Corridor | null) =>
     patchJob(j.id, v === 'green' && !j.release_date ? { customs_corridor: v, release_date: today() } : { customs_corridor: v }, 'Коридор')
   const setRelease = (id: string, d: string | null) => patchJob(id, { release_date: d }, 'Выпуск')
+  // «Выпущен»: a window to attach the release document; it goes into the shipment's files and sets the release date.
+  const [releasing, setReleasing] = useState<{ job: Job; date: string; file: File | null } | null>(null)
+  const [releaseSaving, setReleaseSaving] = useState(false)
+  const release = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!releasing?.file) return
+    const { job, date, file } = releasing
+    setReleaseSaving(true); setError('')
+    const db = createClient(), path = `${job.id}/release/${Date.now()}_${safeName(file.name)}`
+    const up = await db.storage.from('shipment-docs').upload(path, file, { contentType: file.type || undefined })
+    const { data: s } = up.error ? { data: null } : await db.from('shipments').select('excel_files').eq('id', job.id).single()
+    const { error } = up.error ? up : await db.from('shipments').update({
+      excel_files: [...(s?.excel_files ?? []), db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl],
+      release_date: date,
+    }).eq('id', job.id)
+    setReleaseSaving(false)
+    if (error) { setError(`Не сохранилось: ${error.message}`); return }
+    setJobs(js => js && js.map(j => (j.id === job.id ? { ...j, release_date: date } : j)))
+    setReleasing(null)
+  }
 
   // Customs-only jobs plus our own shipments that reached the border and are not delivered yet.
   useEffect(() => {
@@ -214,21 +234,21 @@ export default function CustomsJobsPage() {
                       <p className="flex items-center gap-1 truncate text-[12px] text-slate-400"><ArrowRight className="size-3 shrink-0" aria-hidden="true" />{j.destination_city || '—'}</p>
                     </div>
                     <p className="hidden w-36 shrink-0 truncate text-[12.5px] text-slate-700 md:block">{j.cargo_description || '—'}</p>
-                    <div className="hidden shrink-0 text-right sm:block">
+                    <div className="hidden w-28 shrink-0 text-right sm:block">
                       <p className="text-[12px] font-medium text-slate-700">{CUSTOMS_STAGES.find(s => s.key === st)!.label}</p>
                       <p className="text-[11.5px] text-slate-400">{fmtDate(stageDate(j, st)) || '—'}</p>
                     </div>
                   </button>
                   {/* release: button while at customs, then the date (tap to correct); phone: under the corridor */}
                   <div className="flex shrink-0 flex-col items-end gap-1.5 py-2 sm:flex-row sm:items-center sm:gap-2 sm:py-0">
-                  <div className="shrink-0 text-right sm:w-[132px]">
+                  <div className="shrink-0 text-right sm:w-[150px]">
                     {canDeclare && j.release_date ? (
-                      <label title="Дата выпуска — нажмите, чтобы изменить" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[12px] text-slate-600 hover:bg-slate-100">
+                      <label title="Дата выпуска — нажмите, чтобы изменить" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12px] text-slate-600 hover:bg-slate-100">
                         <ShieldCheck aria-hidden="true" className="size-3.5 text-emerald-600" />Выпуск {fmtDate(j.release_date)}
                         <input type="date" aria-label="Дата выпуска" value={j.release_date} onChange={e => setRelease(j.id, e.target.value || null)} className="absolute inset-0 cursor-pointer opacity-0" />
                       </label>
                     ) : canDeclare && st === 'customs' ? (
-                      <button type="button" onClick={() => setRelease(j.id, today())} title="Таможня выпустила груз — поставить сегодняшнюю дату"
+                      <button type="button" onClick={() => { setError(''); setReleasing({ job: j, date: today(), file: null }) }} title="Таможня выпустила груз — приложить документ о выпуске"
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50">
                         <ShieldCheck aria-hidden="true" className="size-3.5 text-slate-400" />Выпущен
                       </button>
@@ -256,6 +276,39 @@ export default function CustomsJobsPage() {
           </ul>
         )}
       </div>
+
+      {releasing && (
+        <div data-overlay className="fixed inset-0 z-[100] flex items-end justify-center md:items-center md:p-4" onClick={() => !releaseSaving && setReleasing(null)}>
+          <div className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-in fade-in duration-150" />
+          <form onSubmit={release} onClick={e => e.stopPropagation()}
+            className="relative mx-3 mb-3 flex w-full flex-col overflow-hidden rounded-[28px] border border-white/60 bg-gradient-to-br from-indigo-50/70 via-white/60 to-violet-50/70 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_12px_40px_-4px_rgba(79,70,229,0.25),0_4px_12px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_0_rgba(255,255,255,0.8)] backdrop-blur-[24px] backdrop-saturate-200 animate-in slide-in-from-bottom duration-200 md:mx-0 md:mb-0 md:max-w-[440px]">
+            <div className="flex items-center justify-between border-b border-white/60 px-5 py-3">
+              <div className="min-w-0">
+                <p className="font-heading text-[15px] font-bold text-slate-900">Выпуск с таможни</p>
+                <p className="truncate font-mono text-[12px] text-slate-500">{releasing.job.container_number ?? '—'}</p>
+              </div>
+              <button type="button" onClick={() => setReleasing(null)} aria-label="Закрыть" className="flex size-8 items-center justify-center rounded-full bg-white/50 active:bg-white/80"><X className="size-4 text-slate-500" /></button>
+            </div>
+            <div className="space-y-3 px-5 py-4">
+              <label className="block"><span className={label}>Дата выпуска</span><input type="date" required className={inp} value={releasing.date} onChange={e => setReleasing({ ...releasing, date: e.target.value })} /></label>
+              <label className="block">
+                <span className={label}>Документ о выпуске *</span>
+                <span className="flex h-20 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 bg-white/60 px-3 text-[13px] text-slate-500 hover:border-indigo-300">
+                  {releasing.file ? <><FileText className="size-4 shrink-0 text-slate-600" /><span className="truncate text-slate-700">{releasing.file.name}</span></> : <><Paperclip className="size-4" />Выбрать файл</>}
+                </span>
+                <input type="file" required accept="image/*,.pdf,.doc,.docx,.xls,.xlsx" className="sr-only" onChange={e => setReleasing({ ...releasing, file: e.target.files?.[0] ?? null })} />
+              </label>
+              {error && <p role="alert" className="px-1 text-[13px] text-red-600">{error}</p>}
+            </div>
+            <div className="flex items-center gap-2 border-t border-white/60 bg-white/20 px-5 pt-3">
+              <button type="button" onClick={() => setReleasing(null)} className="h-10 flex-1 rounded-xl border border-white/80 bg-white/60 text-[13px] font-medium text-slate-600 active:bg-white/90">Отмена</button>
+              <button type="submit" disabled={releaseSaving || !releasing.file} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 text-[13px] font-semibold text-white shadow-md shadow-indigo-500/25 active:bg-indigo-700 disabled:opacity-50">
+                <ShieldCheck className="size-3.5" /> {releaseSaving ? 'Сохраняем…' : 'Выпущен'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {draft && (
         <div data-overlay className="fixed inset-0 z-[100] flex items-end justify-center md:items-center md:p-4" onClick={() => !saving && setDraft(null)}>
