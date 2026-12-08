@@ -21,6 +21,13 @@ type Ship = {
 }
 const EMPTY: Party = { legal_name: '', signer: '', signer_short: '', requisites: '' }
 const NO_BANK: Bank = { bin: '', iik: '', kbe: '', bank: '', bik: '' }
+// Each supplier numbers its contracts on its own. Old contracts are PDFs only, the number sits in the file name
+// (…Договор_поставки_№139_compressed.pdf → «____139_compressed»); generated ones keep it in contract.no.
+type Numbered = { recipient_id: string | null; contract: ContractData | null; contract_pdf: string | null }
+const nextNo = (rows: Numbered[], sellerId: string | null) => String(1 + Math.max(0, ...rows
+  .filter(r => (r.contract?.seller_id ?? r.recipient_id) === sellerId)
+  .map(r => Math.max(parseInt(r.contract?.no ?? '') || 0, +(r.contract_pdf?.match(/_(\d{1,4})_compressed|dogovor_(\d+)\.pdf/)?.slice(1).find(Boolean) ?? 0))))
+)
 type Buyer = Party & { id: string; name: string; address: string | null }
 type Seller = Party & Bank & { id: string; name: string }
 
@@ -33,6 +40,7 @@ export default function ContractPage() {
   const [bank, setBank] = useState<Bank>(NO_BANK)
   const [busy, setBusy] = useState('')
   const [buyers, setBuyers] = useState<Buyer[]>([])
+  const [numbered, setNumbered] = useState<Numbered[]>([])
   const [sellers, setSellers] = useState<Seller[]>([])
   const [refs, setRefs] = useState<Record<string, string[]>>({})
   useEffect(() => {
@@ -53,14 +61,14 @@ export default function ContractPage() {
     const sb = createClient()
     Promise.all([
       sb.from('shipments').select(`id, container_number, contract, contract_pdf, cargo_description, invoice_amount, client_id, recipient_id, packing_list, client:clients(name, address, ${PARTY_COLS}), recipient:recipients(name, ${PARTY_COLS}, ${BANK_COLS})`).eq('id', id).single(),
-      // next number = biggest numeric contract no + 1
-      sb.from('shipments').select('contract').not('contract', 'is', null),
+      // ponytail: every contract in one request (~700 now); page it past 1000
+      sb.from('shipments').select('recipient_id, contract, contract_pdf').or('contract.not.is.null,contract_pdf.not.is.null'),
       sb.from('clients').select(`id, name, address, ${PARTY_COLS}`).order('name'),
       sb.from('recipients').select(`id, name, ${PARTY_COLS}, ${BANK_COLS}`).order('name'),
     ]).then(([{ data }, { data: all }, { data: bs }, { data: ss }]) => {
       const s = data as unknown as Ship
       if (!s) return
-      const maxNo = Math.max(0, ...(all ?? []).map(r => parseInt((r.contract as ContractData).no) || 0))
+      setNumbered((all ?? []) as Numbered[])
       setShip(s)
       setBuyers((bs ?? []) as Buyer[]); setSellers((ss ?? []) as Seller[])
       // A party picked earlier for this contract wins over the shipment's own client / recipient.
@@ -69,8 +77,9 @@ export default function ContractPage() {
       setBuyer({ ...EMPTY, legal_name: b?.name ?? '', ...strip(b) })
       setSeller({ ...EMPTY, legal_name: r?.name ?? '', ...strip(r) })
       setBank({ ...NO_BANK, ...pick(r, NO_BANK) })
+      const no = nextNo((all ?? []) as Numbered[], s.contract?.seller_id ?? s.recipient_id)
       setC(s.contract ?? {
-        no: String(maxNo + 1), inv_no: String(maxNo + 1), date: new Date().toISOString().slice(0, 10), city: 'Алматы',
+        no, inv_no: no, date: new Date().toISOString().slice(0, 10), city: 'Алматы',
         // packing list lines if any, else one line for the whole invoice amount
         items: s.packing_list?.length
           ? s.packing_list.map(i => ({ name: i.name.toUpperCase(), qty: i.qty || 1, price: 0 }))
@@ -123,7 +132,7 @@ export default function ContractPage() {
         <PageAction icon={Printer} onClick={async () => { await save(); window.print() }}>Печать / PDF</PageAction>
       </PageHeader>
 
-      <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="space-y-4">
           <Card title="Договор">
             <div className="grid grid-cols-2 gap-2">
@@ -169,7 +178,8 @@ export default function ContractPage() {
             list={sellers} picked={c.seller_id ?? ship.recipient_id} onPick={r => {
               setSeller({ ...EMPTY, legal_name: r.name, ...strip(r) })
               setBank({ ...NO_BANK, ...pick(r, NO_BANK) })
-              setC({ ...c, seller_id: r.id })
+              // a contract not saved yet takes the next number in the new supplier's own series
+              setC({ ...c, seller_id: r.id, ...(ship.contract ? {} : { no: nextNo(numbered, r.id), inv_no: nextNo(numbered, r.id) }) })
             }} />
           <Card title="Банк поставщика (для счёта)">
             {([['bin', 'БИН'], ['iik', 'ИИК (RUB)'], ['kbe', 'Кбе'], ['bank', 'Банк'], ['bik', 'БИК']] as const).map(([k, l]) =>

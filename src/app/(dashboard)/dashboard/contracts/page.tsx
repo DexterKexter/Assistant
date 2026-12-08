@@ -16,6 +16,9 @@ type Row = {
   client: { name: string } | null; recipient: { name: string } | null
 }
 type Tab = 'all' | 'has' | 'none'
+// ponytail: cities carry no country; anything outside this list (Kazakhstan, Belarus) counts as Russia. A country column on the city reference if it drifts.
+const NOT_RF = '(' + ['Алматы', 'Астана', 'Актау', 'Шымкент', 'Актобе', 'Кызылорда', 'Караганды', 'Петропавл', 'Оскемен', 'Семей', 'Атырау', 'Тараз',
+  'Павлодар', 'Костанай', 'Уральск', 'Талдыкорган', 'Туркестан', 'Жезказган', 'Кокшетау', 'Экибастуз', 'Минск', 'Пинск'].map(c => `"${c}"`).join(',') + ')'
 
 export default function ContractsPage() {
   const [rows, setRows] = useState<Row[]>([])
@@ -33,6 +36,7 @@ export default function ContractsPage() {
       for (let from = 0; ; from += 1000) {
         const { data } = await db.from('shipments')
           .select('id, container_number, contract_pdf, contract, contract_at, departure_date, client:clients(name), recipient:recipients(name)')
+          .not('destination_city', 'is', null).not('destination_city', 'in', NOT_RF) // supply contracts: containers going to Russia only
           .order('created_at', { ascending: false }).order('id').range(from, from + 999)
         all.push(...((data as unknown as Row[]) ?? []))
         if (!data || data.length < 1000) break
@@ -58,7 +62,7 @@ export default function ContractsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Договоры" subtitle="Договор поставки на каждую перевозку" />
+      <PageHeader title="Договоры" subtitle="Договор поставки на каждую перевозку в Россию" />
       <FilterBar>
         <FilterTabs label="Договоры" value={tab} onChange={setTab} options={[
           { key: 'all', label: 'Все', count: rows.length },
