@@ -33,6 +33,7 @@ const CORRIDOR_DOT: Record<Corridor, string> = { green: 'bg-emerald-500', yellow
 type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
 const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
 const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed'
+const STAGES = CUSTOMS_STAGES.filter(s => s.key === 'customs' || s.key === 'released')
 const ICONS: Record<CustomsStage, typeof Stamp> = { customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
 const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
@@ -149,7 +150,8 @@ export default function CustomsJobsPage() {
     openShipment(data.id)
   }
 
-  const all = jobs ?? []
+  // Customs only: once the truck leaves, the job moves to «Авто» and drops off here.
+  const all = (jobs ?? []).filter(j => STAGES.some(s => s.key === customsStage(j)))
   const q = search.trim().toLowerCase()
   // «Все»: grouped by stage (at customs first), each group under its own header.
   const order = (j: Job) => CUSTOMS_STAGES.findIndex(s => s.key === customsStage(j))
@@ -159,7 +161,7 @@ export default function CustomsJobsPage() {
 
   return (
     <div className="space-y-5 pb-6">
-      <PageHeader title="Таможня" subtitle="Растаможка в Казахстане и авто до клиента">
+      <PageHeader title="Таможня" subtitle="Растаможка в Казахстане">
         {canEdit && <PageAction icon={Plus} onClick={() => { setError(''); setDraft(emptyDraft) }}>Новый заказ</PageAction>}
       </PageHeader>
       {error && !draft && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
@@ -205,13 +207,13 @@ export default function CustomsJobsPage() {
         </section>
       )}
 
-      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4">{/* phone: the tabs below already show these counts */}
-        {CUSTOMS_STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}
+      <div className="hidden gap-3 sm:grid sm:grid-cols-2">{/* phone: the tabs below already show these counts */}
+        {STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
-          <FilterTabs label="Этап" value={stage} onChange={setStage} options={[...CUSTOMS_STAGES.map(s => ({ key: s.key, label: s.label, count: count(s.key) })), { key: 'all' as const, label: 'Все', count: all.length }]} />
+          <FilterTabs label="Этап" value={stage} onChange={setStage} options={[...STAGES.map(s => ({ key: s.key, label: s.label, count: count(s.key) })), { key: 'all' as const, label: 'Все', count: all.length }]} />
           <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, получатель, клиент" />
         </FilterBar>
         {jobs === null ? (
