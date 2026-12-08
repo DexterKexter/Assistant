@@ -14,6 +14,7 @@ import { CONTAINER_NUMBER_PATTERN, editContainerNumber } from '@/lib/container-n
 import { ReferencesModal } from '@/components/references-modal'
 import { ContainerArt, containerTypeColor } from '@/components/container-art'
 import { NewCargoRequest } from '@/components/new-cargo-request'
+import { CargoRequestsList } from '@/components/cargo-requests-list'
 import { SearchableSelect } from '@/components/searchable-select'
 import { nextHints, type RouteKey, type RouteRow } from '@/lib/route-suggest'
 import { getShipmentStatus, type Shipment } from '@/types/database'
@@ -135,6 +136,14 @@ export default function ShipmentsPage() {
   const [dateTo, setDateTo] = useState('')
   const [showRefs, setShowRefs] = useState(false)
   const [showRequest, setShowRequest] = useState(false)
+  // «Заявки» tab: open cargo requests (container not provided yet)
+  const [requestsReload, setRequestsReload] = useState(0)
+  const [openRequests, setOpenRequests] = useState<number>()
+  useEffect(() => {
+    if (!canEdit) return
+    createClient().from('cargo_requests').select('id', { count: 'exact', head: true }).is('carrier_provided_at', null)
+      .then(({ count }) => setOpenRequests(count ?? undefined))
+  }, [canEdit, requestsReload])
 
   // Inline new row
   const [addingNew, setAddingNew] = useState(false)
@@ -380,6 +389,7 @@ export default function ShipmentsPage() {
     { key: 'border', label: 'На границе' },
     { key: 'transit_kz', label: 'Транзит КЗ' },
     { key: 'delivered', label: 'Доставлен' },
+    ...(canEdit ? [{ key: 'requests', label: 'Заявки', count: openRequests }] : []),
   ]
 
   const inpCls = 'h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
@@ -590,6 +600,7 @@ export default function ShipmentsPage() {
 
       {showRequest && <NewCargoRequest onClose={() => setShowRequest(false)} onCreated={failed => {
         setShowRequest(false)
+        setRequestsReload(v => v + 1)
         if (failed) alert('Заявка сохранена, но отправить её перевозчику в Telegram не удалось.')
       }} />}
 
@@ -833,9 +844,9 @@ export default function ShipmentsPage() {
         {loadError} <button onClick={() => fetchPage(0, false)} className="font-semibold underline">Повторить</button>
       </div>}
 
-      {shipmentList}
+      {statusFilter === 'requests' ? <CargoRequestsList search={search} reload={requestsReload} /> : shipmentList}
 
-      {!loading && shipments.length > 0 && (
+      {!loading && shipments.length > 0 && statusFilter !== 'requests' && (
         <div ref={loadMoreRef} className="flex justify-center py-3 text-[12px] text-slate-400">
           {loadError ? (
             <div role="alert" className="flex flex-wrap items-center justify-center gap-3 text-red-600">
