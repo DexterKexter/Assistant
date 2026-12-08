@@ -28,12 +28,16 @@ export async function POST() {
 
   const days = (j: Job) => { const d = stageDate(j, 'customs'); return d ? Math.round((Date.parse(today) - Date.parse(d)) / 864e5) : null }
   const rows = jobs.map(j => ({ j, d: days(j) })).sort((a, b) => (b.d ?? -1) - (a.d ?? -1))
+  // One block per container, each fact on its own emoji line, blocks split by a blank line.
   const text = [
-    `🛃 Не выпущены — ${jobs.length}`,
-    `на ${fmtDate(today)}`,
-    '',
-    ...rows.map(({ j, d }, i) => `${i + 1}. ${j.container_number ?? 'Без номера'} · ${j.destination_station ?? '—'} → ${j.destination_city ?? '—'}\n   ${j.recipient?.name ?? j.client?.name ?? '—'}${d != null ? ` · ${d} дн.` : ''}`),
-  ].join('\n')
+    `🛃 Не выпущены — ${jobs.length}\n📅 ${fmtDate(today)}`,
+    ...rows.map(({ j, d }) => [
+      `📦 ${j.container_number ?? 'Без номера'}`,
+      `🛂 ${j.destination_station ?? '—'} → ${j.destination_city ?? '—'}`,
+      `🏢 ${j.recipient?.name ?? j.client?.name ?? '—'}`,
+      `⏳ ${d != null ? `${d} дн. на таможне` : 'дата не указана'}`,
+    ].join('\n')),
+  ].join('\n\n')
   // Telegram caps a message at 4096 chars.
   const res = await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: text.slice(0, 4000) })
   return Response.json({ sent: res.ok ? 1 : 0 })
