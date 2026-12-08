@@ -1,0 +1,74 @@
+// Supply contract (договор поставки) generated per shipment: buyer = client's company, supplier = recipient.
+export type ContractItem = { name: string; qty: number; price: number }
+export type ContractData = {
+  no: string; date: string; city: string; inv_no: string
+  items: ContractItem[]; currency: 'RUB' | 'KZT' | 'USD'
+  address: string; payment_days: number; delivery_days: string; with_delivery: boolean
+  buyer_id?: string | null; seller_id?: string | null // picked client / recipient; default is the shipment's own
+}
+export const contractTotal = (c: ContractData) => c.items.reduce((s, i) => s + i.qty * i.price, 0)
+
+export type Party = { legal_name: string | null; signer: string | null; signer_short: string | null; requisites: string | null }
+export type Bank = { bin: string | null; iik: string | null; kbe: string | null; bank: string | null; bik: string | null }
+
+const ONES = [['', 'один', 'два'], ['', 'одна', 'две']]
+const UNITS = ['', '', '', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять']
+const TEENS = ['десять', 'одиннадцать', 'двенадцать', 'тринадцать', 'четырнадцать', 'пятнадцать', 'шестнадцать', 'семнадцать', 'восемнадцать', 'девятнадцать']
+const TENS = ['', '', 'двадцать', 'тридцать', 'сорок', 'пятьдесят', 'шестьдесят', 'семьдесят', 'восемьдесят', 'девяносто']
+const HUNDREDS = ['', 'сто', 'двести', 'триста', 'четыреста', 'пятьсот', 'шестьсот', 'семьсот', 'восемьсот', 'девятьсот']
+
+// 1 рубль / 2 рубля / 5 рублей
+export function plural(n: number, forms: [string, string, string]) {
+  const m10 = n % 10, m100 = n % 100
+  return forms[m10 === 1 && m100 !== 11 ? 0 : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? 1 : 2]
+}
+
+function triad(n: number, fem: boolean) {
+  const h = Math.floor(n / 100), t = Math.floor((n % 100) / 10), u = n % 10
+  const out = [HUNDREDS[h]]
+  if (t === 1) out.push(TEENS[u])
+  else { out.push(TENS[t]); out.push(u < 3 ? ONES[fem ? 1 : 0][u] : UNITS[u]) }
+  return out.filter(Boolean).join(' ')
+}
+
+const SCALES: { fem: boolean; forms: [string, string, string] }[] = [
+  { fem: true, forms: ['тысяча', 'тысячи', 'тысяч'] },
+  { fem: false, forms: ['миллион', 'миллиона', 'миллионов'] },
+  { fem: false, forms: ['миллиард', 'миллиарда', 'миллиардов'] },
+]
+
+// 747000 → «Семьсот сорок семь тысяч»
+export function numberToWords(n: number) {
+  n = Math.floor(n)
+  if (n === 0) return 'Ноль'
+  const parts: string[] = []
+  parts.push(triad(n % 1000, false))
+  n = Math.floor(n / 1000)
+  for (let i = 0; n > 0; i++, n = Math.floor(n / 1000)) {
+    const t = n % 1000
+    if (t) parts.unshift(`${triad(t, SCALES[i].fem)} ${plural(t, SCALES[i].forms)}`)
+  }
+  const s = parts.filter(Boolean).join(' ')
+  return s[0].toUpperCase() + s.slice(1)
+}
+
+const MAJOR: Record<ContractData['currency'], [string, string, string]> = {
+  RUB: ['рубль', 'рубля', 'рублей'], KZT: ['тенге', 'тенге', 'тенге'], USD: ['доллар США', 'доллара США', 'долларов США'],
+}
+const MINOR: Record<ContractData['currency'], [string, string, string]> = {
+  RUB: ['копейка', 'копейки', 'копеек'], KZT: ['тиын', 'тиына', 'тиынов'], USD: ['цент', 'цента', 'центов'],
+}
+
+// 747000 RUB → «Семьсот сорок семь тысяч рублей 00 копеек»
+export function amountInWords(amount: number, cur: ContractData['currency']) {
+  const whole = Math.floor(amount), cents = Math.round((amount - whole) * 100)
+  return `${numberToWords(whole)} ${plural(whole, MAJOR[cur])} ${String(cents).padStart(2, '0')} ${plural(cents, MINOR[cur])}`
+}
+
+export const fmtMoney = (n: number) => n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+if (process.env.NODE_ENV === 'test') {
+  console.assert(numberToWords(747000) === 'Семьсот сорок семь тысяч')
+  console.assert(numberToWords(1021) === 'Одна тысяча двадцать один')
+  console.assert(amountInWords(747000, 'RUB') === 'Семьсот сорок семь тысяч рублей 00 копеек')
+}

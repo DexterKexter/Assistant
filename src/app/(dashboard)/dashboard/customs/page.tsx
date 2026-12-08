@@ -18,7 +18,7 @@ import { Chip } from '@/components/chip'
 
 type Job = {
   id: string; container_number: string | null; cargo_description: string | null; client: { name: string } | null
-  destination_station: string | null; destination_city: string | null; price: number | null
+  destination_station: string | null; destination_city: string | null
   customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
 type Opt = { value: string; label: string }
@@ -26,7 +26,7 @@ type Opt = { value: string; label: string }
 // A shipment whose packing list came in: the declarant makes the declaration from it.
 type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
 const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
-const COLS = 'id, container_number, cargo_description, client:clients(name), destination_station, destination_city, price, customs_date, release_date, truck_date, delivery_date, is_completed'
+const COLS = 'id, container_number, cargo_description, client:clients(name), destination_station, destination_city, customs_date, release_date, truck_date, delivery_date, is_completed'
 const ICONS: Record<CustomsStage, typeof Stamp> = { customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
 const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
@@ -189,9 +189,6 @@ export default function CustomsJobsPage() {
                       <p className="text-[12px] font-medium text-slate-700">{CUSTOMS_STAGES.find(s => s.key === st)!.label}</p>
                       <p className="text-[11.5px] text-slate-400">{fmtDate(stageDate(j, st)) || '—'}</p>
                     </div>
-                    <p className={cn('w-[88px] shrink-0 text-right text-[14px] font-semibold tabular-nums', j.price == null ? 'text-slate-300' : 'text-slate-900')}>
-                      {j.price == null ? '—' : `$${j.price.toLocaleString('ru-RU')}`}
-                    </p>
                   </button>
                 </li>
               )

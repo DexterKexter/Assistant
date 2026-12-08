@@ -1,0 +1,40 @@
+import { createServiceClient } from '@/lib/crm'
+import { tg } from '@/lib/telegram'
+import { CUSTOMS_STAGES } from '@/lib/customs-job'
+import { fmtDate } from '@/lib/utils'
+
+// ponytail: group id hardcoded; move to env if the group ever changes.
+const RASTAMOZHKA_CHAT = -1006035003727
+const CORRIDOR: Record<string, string> = { green: '🟢 Зелёный коридор', yellow: '🟡 Жёлтый коридор', red: '🔴 Красный коридор' }
+
+type Row = {
+  id: string; stage: string; changed_at: string
+  shipment: { container_number: string | null; customs_corridor: string | null; client: { name: string } | null; recipient: { name: string } | null } | null
+}
+
+const stageText = (r: Row) => [
+  `📦 ${r.shipment?.container_number ?? '—'} · ${CUSTOMS_STAGES.find(s => s.key === r.stage)?.label ?? r.stage}`,
+  `🏢 ${r.shipment?.recipient?.name ?? '—'}`,
+  `👤 ${r.shipment?.client?.name ?? '—'}`,
+  `📅 ${fmtDate(new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }))}`,
+  CORRIDOR[r.shipment?.customs_corridor ?? ''] ?? '⚪ Коридор не указан',
+].join('\n')
+
+// Called every minute by pg_cron while the queue has unsent rows. Takes no input: it can only drain the queue,
+// and each row is claimed before sending, so extra calls are harmless.
+export async function POST() {
+  const db = createServiceClient()
+  const { data } = await db.from('tg_stage_queue')
+    .select('id, stage, changed_at, shipment:shipments(container_number, customs_corridor, client:clients(name), recipient:recipients(name))')
+    .is('sent_at', null).order('changed_at').limit(20)
+
+  let sent = 0
+  for (const r of (data ?? []) as unknown as Row[]) {
+    const { data: claimed } = await db.from('tg_stage_queue').update({ sent_at: new Date().toISOString() }).eq('id', r.id).is('sent_at', null).select('id')
+    if (!claimed?.length) continue
+    const res = await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: stageText(r) })
+    if (res.ok) sent++
+    else await db.from('tg_stage_queue').update({ error: (await res.text()).slice(0, 500) }).eq('id', r.id)
+  }
+  return Response.json({ sent })
+}

@@ -1,0 +1,336 @@
+'use client'
+
+import { useEffect, useState, type ReactNode } from 'react'
+import { useParams } from 'next/navigation'
+import Link from 'next/link'
+import { ArrowLeft, Printer, Save, Upload, ExternalLink, Plus, X } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { PageHeader, PageAction } from '@/components/page-header'
+import { fmtDate } from '@/lib/utils'
+import { SearchableSelect } from '@/components/searchable-select'
+import { amountInWords, fmtMoney, contractTotal, type ContractData, type ContractItem, type Party, type Bank } from '@/lib/contract'
+
+const PARTY_COLS = 'legal_name, signer, signer_short, requisites'
+const BANK_COLS = 'bin, iik, kbe, bank, bik'
+type Ship = {
+  id: string; container_number: string | null; contract: ContractData | null; contract_pdf: string | null
+  cargo_description: string | null; invoice_amount: number | null; client_id: string | null; recipient_id: string | null
+  packing_list: { name: string; qty: number }[] | null
+  client: (Party & { name: string; address: string | null }) | null
+  recipient: (Party & Bank & { name: string }) | null
+}
+const EMPTY: Party = { legal_name: '', signer: '', signer_short: '', requisites: '' }
+const NO_BANK: Bank = { bin: '', iik: '', kbe: '', bank: '', bik: '' }
+type Buyer = Party & { id: string; name: string; address: string | null }
+type Seller = Party & Bank & { id: string; name: string }
+
+export default function ContractPage() {
+  const { id } = useParams<{ id: string }>()
+  const [ship, setShip] = useState<Ship | null>(null)
+  const [c, setC] = useState<ContractData | null>(null)
+  const [buyer, setBuyer] = useState<Party>(EMPTY)
+  const [seller, setSeller] = useState<Party>(EMPTY)
+  const [bank, setBank] = useState<Bank>(NO_BANK)
+  const [busy, setBusy] = useState('')
+  const [buyers, setBuyers] = useState<Buyer[]>([])
+  const [sellers, setSellers] = useState<Seller[]>([])
+  const [refs, setRefs] = useState<Record<string, string[]>>({})
+  useEffect(() => {
+    createClient().from('reference_items').select('category, name').in('category', ['city', 'station', 'cargo']).order('name')
+      .then(({ data }) => {
+        const by: Record<string, string[]> = {}
+        for (const r of data ?? []) (by[r.category] ??= []).push(r.name)
+        setRefs(by)
+      })
+  }, [])
+  const ref = (cat: string) => refs[cat] ?? []
+  const addRef = (category: string) => async (name: string) => {
+    await createClient().from('reference_items').insert({ category, name })
+    setRefs(r => ({ ...r, [category]: [...(r[category] ?? []), name] }))
+  }
+
+  useEffect(() => {
+    const sb = createClient()
+    Promise.all([
+      sb.from('shipments').select(`id, container_number, contract, contract_pdf, cargo_description, invoice_amount, client_id, recipient_id, packing_list, client:clients(name, address, ${PARTY_COLS}), recipient:recipients(name, ${PARTY_COLS}, ${BANK_COLS})`).eq('id', id).single(),
+      // next number = biggest numeric contract no + 1
+      sb.from('shipments').select('contract').not('contract', 'is', null),
+      sb.from('clients').select(`id, name, address, ${PARTY_COLS}`).order('name'),
+      sb.from('recipients').select(`id, name, ${PARTY_COLS}, ${BANK_COLS}`).order('name'),
+    ]).then(([{ data }, { data: all }, { data: bs }, { data: ss }]) => {
+      const s = data as unknown as Ship
+      if (!s) return
+      const maxNo = Math.max(0, ...(all ?? []).map(r => parseInt((r.contract as ContractData).no) || 0))
+      setShip(s)
+      setBuyers((bs ?? []) as Buyer[]); setSellers((ss ?? []) as Seller[])
+      // A party picked earlier for this contract wins over the shipment's own client / recipient.
+      const b = (bs as Buyer[] | null)?.find(x => x.id === s.contract?.buyer_id) ?? s.client
+      const r = (ss as Seller[] | null)?.find(x => x.id === s.contract?.seller_id) ?? s.recipient
+      setBuyer({ ...EMPTY, legal_name: b?.name ?? '', ...strip(b) })
+      setSeller({ ...EMPTY, legal_name: r?.name ?? '', ...strip(r) })
+      setBank({ ...NO_BANK, ...pick(r, NO_BANK) })
+      setC(s.contract ?? {
+        no: String(maxNo + 1), inv_no: String(maxNo + 1), date: new Date().toISOString().slice(0, 10), city: 'Алматы',
+        // packing list lines if any, else one line for the whole invoice amount
+        items: s.packing_list?.length
+          ? s.packing_list.map(i => ({ name: i.name.toUpperCase(), qty: i.qty || 1, price: 0 }))
+          : [{ name: (s.cargo_description || 'Автозапчасти в ассортименте').toUpperCase(), qty: 1, price: s.invoice_amount ?? 0 }],
+        currency: 'RUB', // buyers are Russian companies, they pay in roubles
+        address: s.client?.address ?? '', payment_days: 7, delivery_days: '20-30', with_delivery: true,
+      })
+    })
+  }, [id])
+
+  if (!ship || !c) return <p className="py-10 text-center text-[13px] text-slate-400">Загрузка…</p>
+  const set = <K extends keyof ContractData>(k: K, v: ContractData[K]) => setC({ ...c, [k]: v })
+
+  async function save() {
+    if (!ship || !c) return
+    setBusy('save')
+    const sb = createClient()
+    await Promise.all([
+      sb.from('shipments').update({ contract: c, contract_at: c.date }).eq('id', ship.id),
+      (c.buyer_id ?? ship.client_id) && sb.from('clients').update(buyer).eq('id', (c.buyer_id ?? ship.client_id)!),
+      (c.seller_id ?? ship.recipient_id) && sb.from('recipients').update({ ...seller, ...bank }).eq('id', (c.seller_id ?? ship.recipient_id)!),
+    ])
+    setBusy('')
+  }
+
+  async function attach(file: File) {
+    if (!ship) return
+    setBusy('upload')
+    const sb = createClient()
+    const path = `${ship.id}/files/${Date.now()}_contract_pdf_dogovor_${c!.no}.pdf`
+    await sb.storage.from('shipment-docs').upload(path, file)
+    const { data: { publicUrl } } = sb.storage.from('shipment-docs').getPublicUrl(path)
+    await sb.from('shipments').update({ contract_pdf: publicUrl }).eq('id', ship.id)
+    setShip({ ...ship, contract_pdf: publicUrl })
+    setBusy('')
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* print only the document */}
+      <style>{`@media print { @page { size: A4; margin: 15mm } body * { visibility: hidden } #contract-doc, #contract-doc * { visibility: visible } #contract-doc { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; padding: 0 } }`}</style>
+      <PageHeader title={<span className="flex items-center gap-2"><Link href="/dashboard/contracts" aria-label="Назад" className="text-slate-400 hover:text-slate-700"><ArrowLeft className="h-5 w-5" /></Link>Договор № {c.no}</span>}
+        subtitle={`${ship.container_number ?? ''} · ${ship.client?.name ?? '—'}`}>
+        {ship.contract_pdf && <a href={ship.contract_pdf} target="_blank" rel="noopener noreferrer" className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"><ExternalLink className="h-4 w-4" /><span className="hidden sm:inline">PDF</span></a>}
+        <label title="Прикрепить подписанный PDF" className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50">
+          <Upload className="h-4 w-4" /><span className="hidden sm:inline">{busy === 'upload' ? 'Загрузка…' : 'Прикрепить PDF'}</span>
+          <input type="file" accept="application/pdf" className="hidden" onChange={e => e.target.files?.[0] && attach(e.target.files[0])} />
+        </label>
+        <PageAction icon={Save} variant="secondary" onClick={save} disabled={!!busy}>{busy === 'save' ? 'Сохранение…' : 'Сохранить'}</PageAction>
+        <PageAction icon={Printer} onClick={async () => { await save(); window.print() }}>Печать / PDF</PageAction>
+      </PageHeader>
+
+      <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
+        <div className="space-y-4">
+          <Card title="Договор">
+            <div className="grid grid-cols-2 gap-2">
+              <F label="Номер"><input value={c.no} onChange={e => set('no', e.target.value)} className={inp} /></F>
+              <F label="Дата"><input type="date" value={c.date} onChange={e => set('date', e.target.value)} className={inp} /></F>
+            </div>
+            <F label="Город"><Pick list={ref('city')} value={c.city} onChange={v => set('city', v)} onCreate={addRef('city')} /></F>
+          </Card>
+          <Card title="Спецификация">
+            <div className="grid grid-cols-[1fr_56px_84px_16px] gap-1 text-[11px] text-slate-500"><span>Товар</span><span>Кол-во</span><span>Цена</span></div>
+            {c.items.map((it, i) => {
+              const upd = (p: Partial<ContractItem>) => set('items', c.items.map((x, j) => j === i ? { ...x, ...p } : x))
+              return (
+                <div key={i} className="grid grid-cols-[1fr_56px_84px_16px] items-center gap-1">
+                  <Pick list={ref('cargo').map(n => n.toUpperCase())} value={it.name} onChange={v => upd({ name: v.toUpperCase() })} onCreate={addRef('cargo')} />
+                  <input type="number" value={it.qty} onChange={e => upd({ qty: +e.target.value })} className={inp + ' px-1'} />
+                  <input type="number" value={it.price} onChange={e => upd({ price: +e.target.value })} className={inp + ' px-1'} />
+                  <button type="button" aria-label="Убрать строку" onClick={() => set('items', c.items.filter((_, j) => j !== i))} className="text-slate-400 hover:text-red-500"><X className="h-4 w-4" /></button>
+                </div>
+              )
+            })}
+            <div className="flex items-center justify-between">
+              <button type="button" onClick={() => set('items', [...c.items, { name: '', qty: 1, price: 0 }])} className="flex items-center gap-1 text-[12px] font-medium text-indigo-600"><Plus className="h-3.5 w-3.5" />Строка</button>
+              <span className="text-[12px] text-slate-600">Итого {fmtMoney(contractTotal(c))}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <F label="Валюта"><select value={c.currency} onChange={e => set('currency', e.target.value as ContractData['currency'])} className={inp}><option>RUB</option><option>KZT</option><option>USD</option></select></F>
+              <F label="Счёт №"><input value={c.inv_no} onChange={e => set('inv_no', e.target.value)} className={inp} /></F>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <F label="Оплата, дней"><Pick list={['3', '5', '7', '10', '14', '30']} value={String(c.payment_days)} onChange={v => set('payment_days', +v || 0)} /></F>
+              <F label="Поставка, дней"><Pick list={['10-15', '15-20', '20-30', '30-45', '45-60']} value={c.delivery_days} onChange={v => set('delivery_days', v)} /></F>
+            </div>
+            <F label="Пункт назначения"><Pick list={[...ref('city'), ...ref('station')]} value={c.address} onChange={v => set('address', v)} /></F>
+            <label className="flex items-center gap-2 text-[12px] text-slate-700"><input type="checkbox" checked={c.with_delivery} onChange={e => set('with_delivery', e.target.checked)} />Цена с учётом доставки</label>
+          </Card>
+          <PartyForm title="Покупатель (клиент)" p={buyer} onChange={setBuyer} signerHint="в лице генерального директора Болдырева В.А."
+            list={buyers} picked={c.buyer_id ?? ship.client_id} onPick={b => {
+              setBuyer({ ...EMPTY, legal_name: b.name, ...strip(b) })
+              setC({ ...c, buyer_id: b.id, address: b.address || c.address })
+            }} />
+          <PartyForm title="Поставщик (получатель)" p={seller} onChange={setSeller} signerHint="в лице директора Шалабаевой А.А., действующего на основании Устава"
+            list={sellers} picked={c.seller_id ?? ship.recipient_id} onPick={r => {
+              setSeller({ ...EMPTY, legal_name: r.name, ...strip(r) })
+              setBank({ ...NO_BANK, ...pick(r, NO_BANK) })
+              setC({ ...c, seller_id: r.id })
+            }} />
+          <Card title="Банк поставщика (для счёта)">
+            {([['bin', 'БИН'], ['iik', 'ИИК (RUB)'], ['kbe', 'Кбе'], ['bank', 'Банк'], ['bik', 'БИК']] as const).map(([k, l]) =>
+              <F key={k} label={l}><input value={bank[k] ?? ''} onChange={e => setBank({ ...bank, [k]: e.target.value })} className={inp} /></F>)}
+          </Card>
+        </div>
+        <Doc c={c} buyer={buyer} seller={seller} bank={bank} />
+      </div>
+    </div>
+  )
+}
+
+// non-null fields of `src` that exist in `shape`
+const pick = <T extends object>(src: object | null, shape: T) => Object.fromEntries(Object.entries(src ?? {}).filter(([k, v]) => v != null && k in shape)) as Partial<T>
+const strip = (p: Party | null) => pick(p, EMPTY)
+const inp = 'h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[13px] outline-none focus:border-indigo-300'
+const Card = ({ title, children }: { title: string; children: ReactNode }) =>
+  <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4"><h3 className="text-[13px] font-semibold text-slate-900">{title}</h3>{children}</div>
+// Dropdown from a list; anything typed that is not in it is still accepted (onCreate also saves it to Справочники).
+const Pick = ({ list, value, onChange, onCreate }: { list: string[]; value: string; onChange: (v: string) => void; onCreate?: (v: string) => unknown }) =>
+  <SearchableSelect options={[...new Set([value, ...list].filter(Boolean))].map(v => ({ value: v, label: v }))} value={value} onChange={onChange} onCreate={onCreate ?? (() => {})} />
+const F = ({ label, children }: { label: string; children: ReactNode }) =>
+  <label className="block space-y-1"><span className="text-[11px] text-slate-500">{label}</span>{children}</label>
+
+function PartyForm<T extends Party & { id: string; name: string }>({ title, p, onChange, signerHint, list, picked, onPick }: {
+  title: string; p: Party; onChange: (p: Party) => void; signerHint: string; list: T[]; picked: string | null; onPick: (x: T) => void
+}) {
+  const set = (k: keyof Party) => (e: { target: { value: string } }) => onChange({ ...p, [k]: e.target.value })
+  return (
+    <Card title={title}>
+      <F label="Из базы"><SearchableSelect placeholder="Выберите..." options={list.map(x => ({ value: x.id, label: x.name }))} value={picked ?? ''}
+        onChange={id => { const x = list.find(y => y.id === id); if (x) onPick(x) }} /></F>
+      <F label="Название"><input value={p.legal_name ?? ''} onChange={set('legal_name')} placeholder="ООО «Гарант Моторс»" className={inp} /></F>
+      <F label="В лице"><input value={p.signer ?? ''} onChange={set('signer')} placeholder={signerHint} className={inp} /></F>
+      <F label="Подпись (ФИО)"><input value={p.signer_short ?? ''} onChange={set('signer_short')} placeholder="Иванов И.И." className={inp} /></F>
+      <F label="Реквизиты"><textarea value={p.requisites ?? ''} onChange={set('requisites')} rows={6} placeholder={'ИНН / БИН\nАдрес\nР/С, банк, БИК'} className={inp + ' h-auto py-1.5'} /></F>
+    </Card>
+  )
+}
+
+// Text follows the company's standard supply contract (договор поставки), sections 1–13 + specification.
+function Doc({ c, buyer, seller, bank }: { c: ContractData; buyer: Party; seller: Party; bank: Bank }) {
+  const amount = contractTotal(c)
+  const total = `${fmtMoney(amount)} (${amountInWords(amount, c.currency)})`
+  const lead = (s: string | null) => s ? ` ${s},` : ','
+  const items = c.items.map((it, i) => <tr key={i}><td>{i + 1}.</td><td>{it.name}</td><td className="text-center">{it.qty}</td><td className="text-right">{fmtMoney(it.price)}</td><td className="text-right">{fmtMoney(it.qty * it.price)}</td></tr>)
+  const longDate = new Date(c.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
+  const cell = 'border border-black p-1.5'
+  const H = ({ children }: { children: ReactNode }) => <h4 className="mb-1 mt-4 text-center font-bold">{children}</h4>
+  return (
+    <div id="contract-doc" className="rounded-xl bg-white p-10 font-serif text-[12px] leading-snug text-black shadow-sm ring-1 ring-slate-200 [&_p:not(.text-right)]:text-justify">
+      <h2 className="text-center text-[15px] font-bold">Договор поставки № {c.no}</h2>
+      <div className="mt-3 flex justify-between font-bold"><span>г. {c.city}</span><span>{fmtDate(c.date)}г</span></div>
+      <p className="mt-3 indent-8"><b>{buyer.legal_name}</b>{lead(buyer.signer)} именуемый в дальнейшем «Покупатель», с одной стороны, и <b>{seller.legal_name}</b>, именуемое в дальнейшем «Поставщик»{lead(seller.signer)} с другой стороны, именуемые в дальнейшем Стороны, заключили настоящий Договор о нижеследующем:</p>
+
+      <H>1. ПРЕДМЕТ ДОГОВОРА.</H>
+      <p>1.1. Поставщик обязуется поставить, а Покупатель принять и оплатить товар, в соответствии с условиями настоящего договора и заказами/спецификациями на поставку Товаров предоставляемыми Покупателем и подтверждаемыми Поставщиком в каждом конкретном случае. Все заказы/спецификации регламентируются настоящим Договором и являются его неотъемлемыми частями.</p>
+      <H>2. КОЛИЧЕСТВО, НАИМЕНОВАНИЕ И СТОИМОСТЬ ТОВАРА.</H>
+      <p>2.1. Количество, наименование и стоимость поставляемого товара указывается в счете на оплату, выставляемому на основе заказа или спецификации, подписываемой Покупателем и Поставщиком. Любые спецификации или изменения в спецификации имеют силу только в том случае, если они совершены в письменном виде и подписаны представителями обеих сторон Договора.</p>
+      <p>2.2. Счет выставляется в долларах США, в тенге или в российских рублях. Счет является неотъемлемой частью данного Договора, носит информационный характер и является одним из оснований для оплаты товара.</p>
+      <H>3. СРОКИ И УСЛОВИЯ ПОСТАВКИ ТОВАРА.</H>
+      <p>3.1. Поставка товара осуществляется на основе заказа Покупателя, согласованного с Поставщиком или спецификации поставки.</p>
+      <p>3.2. Передача товара осуществляется на складе у Покупателя по адресу выгрузки, кладовщику либо иным работником Покупателя, которые уполномочены Покупателем, расписываться в накладной Поставщика, на получение товара.</p>
+      <p>3.3. Поставка товара Покупателю осуществляется по накладной Поставщика. Датой поставки считается дата, подписанная накладной Поставщика при получении товара на складе у Покупателя.</p>
+      <p>3.4. Сроки и условия поставки фиксируется в спецификациях к настоящему Договору.</p>
+      <p>3.5. В день отгрузки Товара Поставщик обязан отправить Покупателю оригиналы следующих документов: счет-фактуру – 1 экземпляр; CMR – 1 экземпляр; оригинал спецификации (с графой кода ТНВЭД) – 2 экземпляра; товарная накладная – 2 экземпляра; договор – 2 экземпляра.</p>
+      <H>4. ПРИЕМКА ПРОДУКЦИИ ПО КАЧЕСТВУ, КОЛИЧЕСТВУ И КОМПЛЕКТНОСТИ.</H>
+      <p>4.1. Качество товара должно соответствовать международным стандартам для аналогичных изделий.</p>
+      <p>4.2. Соответствие качества товара должно быть подтверждено сертификатом качества на отгруженную по заявке Покупателя партию товара.</p>
+      <p>4.3. Поставщик гарантирует качество поставляемого Товара. Гарантийный срок устанавливается в техническом паспорте на каждое изделие и исчисляется с момента поставки Товара.</p>
+      <p>4.4. В случае установления нарушения качества или комплектности Товара либо недостатка его количества, Покупатель приостанавливает приемку и составляет акт, в котором указываются все выявленные недостатки Товара. Одновременно с составлением акта Покупатель обязан вызвать (посредством факсимильной или телеграфной связи) представителя Поставщика для продолжения приемки Товара и составления двухстороннего акта приемки.</p>
+      <p className="indent-8">4.4.1. В случае если по истечении трех рабочих дней от даты извещения Поставщика о необходимости прибытия его представителя на приемку Товара, Поставщик не направит своего представителя, Покупатель вправе продолжить приемку Товара в одностороннем порядке.</p>
+      <p className="indent-8">4.4.2. В случае, если по прибытии представителя Поставщика на приемку Товара, будет установлено соответствие Товара качественным показателям, установленным техническим паспортом на этот Товар, либо будет установлено, что недостача Товара возникла по вине перевозчика, Покупатель обязан возместить Поставщику расходы, связанные с прибытием его представителя на приемку Товара.</p>
+      <p className="indent-8">4.4.3. В случае, если Поставщик оспаривает факт поставки Товара, ненадлежащего качества, стороны привлекают для выявления недостатков Товара независимого эксперта. Оплата услуг эксперта осуществляется за счет Покупателя, а в случае, если экспертиза подтверждает, что ненадлежащее качество Товара возникло по вине Поставщика, то расходы по оплате услуг эксперта должны быть возмещены Поставщиком.</p>
+      <p className="indent-8">4.4.4. Если в течение 5 календарных дней Поставщику не поступило уведомление Покупателя о выявленных недостатках Товара, то условия договора, касающиеся качества, количества и комплектности Товара, считаются надлежаще выполненными Поставщиком, а Товар — принят Покупателем без замечаний.</p>
+      <p>4.5. Требования, связанные с недостатками Товара, Покупатель вправе заявить в течение гарантийного срока на этот Товар.</p>
+      <H>5. ВЗАИМНЫЕ РАСЧЕТЫ СТОРОН.</H>
+      <p>5.1. Общая сумма Договора составляет {total}.</p>
+      <p>5.2. Расчеты производятся российских рублях или в казахских тенге по курсу согласованному в письменном виде обеими странами.</p>
+      <p>5.3. Цену спецификации Покупатель обязан оплачивать согласно условиям и срокам оплаты, указанными в спецификациях или согласно выставленным счетам.</p>
+      <p>5.4. Моментом выполнения Покупателем обязательств по оплате товаров считается момент поступления денежных средств на расчетный счет Поставщика.</p>
+      <H>6. ПЕРЕХОД ПРАВА СОБСТВЕННОСТИ И РИСК СЛУЧАЙНОЙ ГИБЕЛИ ТОВАРА</H>
+      <p>6.1. Право собственности на поставляемый товар переходит Покупателю с момента подписания накладной Поставщика при получении товара на складе Покупателя в соответствии с условиями настоящего Договора.</p>
+      <p>6.2. Риск случайной гибели или порчи поставляемого товара переходит на Покупателя с момента подписания накладной Поставщика при получении товара на складе Покупателя в соответствии с п.3.2 настоящего Договора.</p>
+      <H>7. ОТВЕТСТВЕННОСТЬ СТОРОН</H>
+      <p>7.1. В случае просрочки в поставке товара, либо просрочки в оплате поставленного товара, виновная сторона выплачивает другой стороне пени в размере 0,01% от стоимости недопоставленного товара за каждый день просрочки, но не более 10% стоимости несвоевременно поставленного либо несвоевременно оплаченного товара.</p>
+      <p>7.2. Если требование об оплате по пункту 7.1. не было предъявлено, то сумма пени составит 0 рублей за каждый день просрочки.</p>
+      <p>7.3. В случае уплаты пени Поставщик и Покупатель не освобождаются от надлежащего выполнения своих обязательств по Договору.</p>
+      <H>8. КОНФИДЕНЦИАЛЬНОСТЬ</H>
+      <p>8.1. Конфиденциальной считается информация, содержащаяся в сопроводительных документах на груз и являющаяся коммерческой тайной.</p>
+      <p>8.2. Каждая из сторон предпримет все необходимые и разумные меры с тем, чтобы предохранить полученную ей конфиденциальную информацию от разглашения.</p>
+      <p>8.3. Передача указанной информации третьим лицам, опубликованные или иное разглашение такой информации, в том числе и в течении трех лет после прекращение действия настоящего Договора, могут осуществляться только с согласия стороны, к которой относится эта информация, независимо от причин прекращения Договора.</p>
+      <p>8.4. Бремя доказательства нарушений положений настоящей статьи возлагается на сторону, заявляющую о таком нарушении.</p>
+      <H>9. ФОРС-МАЖОР</H>
+      <p>9.1. Стороны освобождаются от ответственности за частичное или полное неисполнение обязательств по настоящему Договору, если это неисполнение явилось следствием обстоятельств непреодолимой силы, возникающих после заключения настоящего Договора, которые стороны не могли ни предвидеть, ни предотвратить. К таким обстоятельствам чрезвычайного характера относятся: землетрясения, наводнения или иные явления природы, а также война, военные действия, пожар вследствие подобных явлений или действия государственных органов и любые другие обстоятельства, находящиеся вне разумного контроля сторон.</p>
+      <p>9.2. При наступлении вышеуказанных обстоятельств сторона должны в трехдневный срок известить о них в письменной форме другую сторону. По прекращении действий чрезвычайных обстоятельств сторона обязана в трехдневный срок известить об этом другую сторону.</p>
+      <p>9.3. При наступлении указанных обстоятельств Стороны имеют право отложить выполнение настоящего Договора, пересмотреть его условия или расторгнуть Договор.</p>
+      <H>10. АРБИТРАЖ</H>
+      <p>10.1. Стороны примут все меры к разрешению споров и разногласий, могущих возникнуть из настоящего Договора или в связи с ним, путем переговоров.</p>
+      <p>10.2. В случае, если стороны не могли прийти к соглашению, то споры и разногласия без процедуры предъявления претензий подлежат разрешению в Арбитражном суде по месту нахождения Покупателя соответствии с действующим законодательством РК.</p>
+      <H>11. СРОК ДЕЙСТВИЯ ДОГОВОРА И ПОРЯДОК ЕГО РАСТОРЖЕНИЯ</H>
+      <p>11.1. Договор вступает в силу с даты подписания обеими сторонами и действует до полного выполнения условий данного договора. Настоящий Договор может быть расторгнут досрочно по взаимному согласию сторон, а также по вступившему силу решению суда или арбитражного суда.</p>
+      <H>12. ПРОЧИЕ УСЛОВИЯ</H>
+      <p>12.1. По всем вопросам, не предусмотренным настоящим договором, стороны руководствуются действующим законодательством РК.</p>
+      <p>12.2. Все приложения, изменения и дополнения к настоящему Договору являются его неотъемлемыми частями.</p>
+      <p>12.3. Все приложения, изменения и дополнения к настоящему Договору действительны только в том случае, если они совершенны в письменной форме и подписаны полномочными представителями обеих договаривающихся сторон с приложением печатей сторон Договора. Письменная форма сделки считается соблюденной, в том числе если настоящий договор заключен путем обмена подписанными скан-копиями договора с использованием адресов электронной почты, указанных в разделе 13 настоящего договора.</p>
+      <p>12.4. Настоящий Договор, в том числе приложения к нему, заменяют все предшествующие переговоры и договоренности между сторонами письменные и устные.</p>
+      <p>12.5. Ни одна из сторон не вправе передавать свои права и обязанности по настоящему Договора третьей стороне без письменного согласия другой стороны.</p>
+      <p>12.6. Для обоснования применения Поставщиком нулевой ставки НДС, Покупатель в 70-ти (семидесяти) - дневный срок с момента получения подтверждения Покупателем от налогового органа Республики Казахстан о принятии налоговой отчетности по НДС, обязан выслать Поставщику уведомление о подтверждении факта уплаты косвенных налогов.</p>
+      <H>13. РЕКВИЗИТЫ И ПОДПИСИ СТОРОН</H>
+      <div className="grid grid-cols-2 gap-8">
+        {([['Покупатель', buyer], ['Поставщик', seller]] as const).map(([role, p]) => (
+          <div key={role}>
+            <p className="font-bold">{role}:<br />{p.legal_name}</p>
+            <p className="mt-2 whitespace-pre-line text-left">{p.requisites}</p>
+            <p className="mt-6 font-bold">{p.legal_name}</p>
+            <p className="mt-4">_____________ / {p.signer_short}</p>
+            <p className="mt-2 font-bold">М.П.</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="break-before-page pt-10">
+        <p className="text-right">Спецификация № 1<br />К Договору № {c.no} от {fmtDate(c.date)} г</p>
+        <table className="mt-4 w-full border-collapse text-[11px] [&_td]:border [&_td]:border-black [&_td]:p-1.5 [&_th]:border [&_th]:border-black [&_th]:p-1.5">
+          <thead><tr><th className="w-10">№ п/п</th><th>Товар</th><th className="w-20">Количество</th><th className="w-24">Цена</th><th className="w-24">Сумма</th></tr></thead>
+          <tbody>{items}</tbody>
+        </table>
+        <p className="mt-2 text-right font-bold">Итого: {fmtMoney(amount)}</p>
+        <p className="mt-2"><u>Всего наименований {c.items.length}, на сумму {fmtMoney(amount)} {c.currency}</u><br />{amountInWords(amount, c.currency)}.</p>
+        <p className="mt-4">1. Оплата – {fmtMoney(amount)} {c.currency} производится в течение {c.payment_days} дней с момента предоставления Поставщиком документов, подтверждающих прохождение таможенного оформления товара после его ввоза на территорию Республики Казахстан.</p>
+        <p>2. Срок поставки {c.delivery_days} дней с момента заключения договора.</p>
+        <p>3. Цена на согласованный в настоящей спецификации товар изменению не подлежит.</p>
+        <p>4. Настоящая спецификация составлена в двух экземплярах, имеющих равную юридическую силу, по одному для каждой из сторон и является неотъемлемой частью договора.</p>
+        {c.with_delivery && <p>5. Цена указана с учётом доставки Покупателю.</p>}
+        <p>{c.with_delivery ? 6 : 5}. Пункт назначения: {c.address}</p>
+        <div className="mt-10 flex justify-between"><span>_____________ Покупатель</span><span>Поставщик _____________</span></div>
+      </div>
+
+      {/* Счет на оплату — last page of every contract */}
+      <div className="break-before-page pt-10 font-sans text-[11px]">
+        <p className="text-center text-[10px]">Внимание! Оплата данного счета означает согласие с условиями поставки товара. Уведомление об оплате обязательно, в противном случае не гарантируется наличие товара на складе. Товар отпускается по факту прихода денег на р/с Поставщика, самовывозом, при наличии доверенности и документов удостоверяющих личность.</p>
+        <p className="mt-4 font-bold">Образец платежного поручения</p>
+        <table className="w-full border-collapse">
+          <tbody>
+            <tr><td className={cell}><b>Бенефициар:</b><br />{seller.legal_name}<br />БИН: {bank.bin}</td><td className={cell + ' text-center'}><b>ИИК</b><br />{bank.iik}</td><td className={cell + ' text-center'}><b>Кбе</b><br />{bank.kbe}</td></tr>
+            <tr><td className={cell}>Банк бенефициара:<br />{bank.bank}</td><td className={cell + ' text-center'}><b>БИК</b><br />{bank.bik}</td><td className={cell + ' text-center'}><b>Код назначения платежа</b><br />710</td></tr>
+          </tbody>
+        </table>
+        <h3 className="mt-6 border-b-2 border-black pb-1 text-[16px] font-bold">Счет на оплату № {c.inv_no} от {longDate}</h3>
+        <p className="mt-3"><span className="inline-block w-24">Поставщик:</span><b>БИН / ИИН {bank.bin}, {seller.legal_name}</b></p>
+        <p className="mt-2"><span className="inline-block w-24">Покупатель:</span><b>{buyer.legal_name}, {c.address}</b></p>
+        <p className="mt-2"><span className="inline-block w-24">Договор:</span><b>Договор № {c.no} от {fmtDate(c.date)}г</b></p>
+        <table className="mt-3 w-full border-collapse [&_td]:border [&_td]:border-black [&_td]:p-1 [&_th]:border [&_th]:border-black [&_th]:p-1">
+          <thead><tr><th className="w-8">№</th><th>Наименование</th><th className="w-16">Кол-во</th><th className="w-24">Цена</th><th className="w-24">Сумма</th></tr></thead>
+          <tbody>{items}</tbody>
+        </table>
+        <p className="mt-2 text-right font-bold">Итого: {fmtMoney(amount)}<br />В том числе НДС: -</p>
+        <p className="mt-2">Всего наименований {c.items.length}, на сумму {fmtMoney(amount)} {c.currency}<br /><b>Всего к оплате: {fmtMoney(amount)}</b></p>
+        <p className="mt-6 border-t-2 border-black pt-3"><b>Исполнитель</b> _______________________________ /{seller.signer_short?.toUpperCase()}/</p>
+      </div>
+    </div>
+  )
+}
