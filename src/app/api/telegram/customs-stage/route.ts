@@ -5,6 +5,7 @@ import { fmtDate } from '@/lib/utils'
 
 // ponytail: group id hardcoded; move to env if the group ever changes.
 const RASTAMOZHKA_CHAT = -1006035003727
+const STAGE_EMOJI: Record<string, string> = { customs: '🛃', released: '✅', truck: '🚚', delivered: '🏁' }
 const CORRIDOR: Record<string, string> = { green: '🟢 Зелёный коридор', yellow: '🟡 Жёлтый коридор', red: '🔴 Красный коридор' }
 
 type Row = {
@@ -13,7 +14,8 @@ type Row = {
 }
 
 const stageText = (r: Row) => [
-  `📦 ${r.shipment?.container_number ?? '—'} · ${CUSTOMS_STAGES.find(s => s.key === r.stage)?.label ?? r.stage}`,
+  `${STAGE_EMOJI[r.stage] ?? '•'} ${CUSTOMS_STAGES.find(s => s.key === r.stage)?.label ?? r.stage}`,
+  `📦 ${r.shipment?.container_number ?? '—'}`,
   `🛂 ${r.shipment?.destination_station ?? '—'}`,
   `🏢 ${r.shipment?.recipient?.name ?? '—'}`,
   `👤 ${r.shipment?.client?.name ?? '—'}`,
