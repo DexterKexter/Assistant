@@ -6,7 +6,7 @@ export async function updateSession(request: NextRequest) {
   // Loading sheet link for the sender: no login, the token in the URL is the access (checked in the page and the route).
   if (/^\/(api\/)?load\/[0-9a-f]{32}(\/parse)?$/.test(request.nextUrl.pathname)) return NextResponse.next({ request })
   // No session on these: the webhook verifies Meta's signature itself, the notify job only drains its own queue.
-  if (['/api/whatsapp/webhook', '/api/telegram/webhook', '/api/crm/notify', '/api/telegram/customs-stage'].includes(request.nextUrl.pathname)) return NextResponse.next({ request })
+  if (['/api/whatsapp/webhook', '/api/telegram/webhook', '/api/crm/notify', '/api/telegram/customs-stage', '/api/telegram/customs-daily'].includes(request.nextUrl.pathname)) return NextResponse.next({ request })
 
   let supabaseResponse = NextResponse.next({ request })
 
