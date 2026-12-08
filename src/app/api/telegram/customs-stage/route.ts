@@ -18,7 +18,8 @@ const stageText = (r: Row) => [
   `🏢 ${r.shipment?.recipient?.name ?? '—'}`,
   `👤 ${r.shipment?.client?.name ?? '—'}`,
   `📅 ${fmtDate(new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }))}`,
-  CORRIDOR[r.shipment?.customs_corridor ?? ''] ?? '⚪ Коридор не указан',
+  // Corridor matters only while at customs; after release it's noise.
+  ...(r.stage === 'customs' ? [CORRIDOR[r.shipment?.customs_corridor ?? ''] ?? '⚪ Коридор не указан'] : []),
   `✍️ ${r.author?.full_name || r.author?.email || '—'}`,
 ].join('\n')
 
