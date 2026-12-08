@@ -208,10 +208,11 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
 
   // Date of the cargo request this shipment was made from (if any): first step of the timeline.
   const [requestDate, setRequestDate] = useState<string | null>(null)
+  const [requestNo, setRequestNo] = useState<number | null>(null)
   useEffect(() => {
     if (isCreateMode) return
-    supabase.from('cargo_requests').select('created_at').eq('shipment_id', id).order('created_at').limit(1).maybeSingle()
-      .then(({ data }) => setRequestDate(data ? new Date(data.created_at).toLocaleDateString('sv-SE') : null))
+    supabase.from('cargo_requests').select('created_at, request_number').eq('shipment_id', id).order('created_at').limit(1).maybeSingle()
+      .then(({ data }) => { setRequestDate(data ? new Date(data.created_at).toLocaleDateString('sv-SE') : null); setRequestNo(data?.request_number ?? null) })
   }, [id, isCreateMode])
 
   // Customs not typed in: the «Растаможка» grid price for this card and net weight (computed in the database).
@@ -562,6 +563,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             // White on the glass header, where a gray chip would fade.
             <Chip tone={status.tone} className="bg-white">{status.label}</Chip>
           )}
+          {!isCreateMode && requestNo != null && <Chip className="bg-white" title="Перевозка создана из заявки">Заявка №{requestNo.toString().padStart(4, '0')}</Chip>}
         </div>
         {/* Header actions: buttons on desktop; on phones they go into one «⋯» menu with full labels. */}
         {canEdit && !editing && !isCreateMode && (
