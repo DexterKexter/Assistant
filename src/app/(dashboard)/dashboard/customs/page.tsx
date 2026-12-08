@@ -27,6 +27,7 @@ type Corridor = 'green' | 'yellow' | 'red'
 const CORRIDORS: Record<Corridor, { label: string; tone: ChipTone }> = {
   green: { label: 'Зелёный', tone: 'green' }, yellow: { label: 'Жёлтый', tone: 'amber' }, red: { label: 'Красный', tone: 'red' },
 }
+const CORRIDOR_DOT: Record<Corridor, string> = { green: 'bg-emerald-500', yellow: 'bg-amber-500', red: 'bg-red-500' }
 
 // A shipment whose packing list came in: the declarant makes the declaration from it.
 type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
@@ -212,13 +213,13 @@ export default function CustomsJobsPage() {
                       <p className="text-[11.5px] text-slate-400">{fmtDate(stageDate(j, st)) || '—'}</p>
                     </div>
                   </button>
-                  <div className="w-[104px] shrink-0 text-right">
+                  <div className="w-[120px] shrink-0 text-right">
                     {canDeclare ? (
-                      // ponytail: native select under the chip, so the chip stays the one look
-                      <label className="relative inline-flex cursor-pointer" title="Коридор">
-                        <Chip tone={j.customs_corridor ? CORRIDORS[j.customs_corridor].tone : undefined} className={j.customs_corridor ? undefined : 'text-slate-400'}>
-                          {j.customs_corridor ? CORRIDORS[j.customs_corridor].label : 'Коридор'}
-                        </Chip>
+                      // A control, not a label: bordered button with a chevron; the native select on top does the picking.
+                      <label title="Выбрать коридор" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500/30">
+                        <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', j.customs_corridor ? CORRIDOR_DOT[j.customs_corridor] : 'border border-dashed border-slate-400')} />
+                        <span className={j.customs_corridor ? undefined : 'text-slate-500'}>{j.customs_corridor ? CORRIDORS[j.customs_corridor].label : 'Коридор'}</span>
+                        <ChevronDown aria-hidden="true" className="size-3.5 text-slate-400" />
                         <select aria-label="Коридор" value={j.customs_corridor ?? ''} onChange={e => setCorridor(j.id, (e.target.value || null) as Corridor | null)}
                           className="absolute inset-0 cursor-pointer opacity-0">
                           <option value="">Не назначен</option>
