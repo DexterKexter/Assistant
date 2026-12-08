@@ -9,11 +9,12 @@ const CORRIDOR: Record<string, string> = { green: '🟢 Зелёный кори�
 
 type Row = {
   id: string; stage: string; changed_at: string
-  shipment: { container_number: string | null; customs_corridor: string | null; client: { name: string } | null; recipient: { name: string } | null } | null
+  shipment: { container_number: string | null; destination_station: string | null; customs_corridor: string | null; client: { name: string } | null; recipient: { name: string } | null } | null
 }
 
 const stageText = (r: Row) => [
   `📦 ${r.shipment?.container_number ?? '—'} · ${CUSTOMS_STAGES.find(s => s.key === r.stage)?.label ?? r.stage}`,
+  `🛂 ${r.shipment?.destination_station ?? '—'}`,
   `🏢 ${r.shipment?.recipient?.name ?? '—'}`,
   `👤 ${r.shipment?.client?.name ?? '—'}`,
   `📅 ${fmtDate(new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }))}`,
@@ -25,7 +26,7 @@ const stageText = (r: Row) => [
 export async function POST() {
   const db = createServiceClient()
   const { data } = await db.from('tg_stage_queue')
-    .select('id, stage, changed_at, shipment:shipments(container_number, customs_corridor, client:clients(name), recipient:recipients(name))')
+    .select('id, stage, changed_at, shipment:shipments(container_number, destination_station, customs_corridor, client:clients(name), recipient:recipients(name))')
     .is('sent_at', null).order('changed_at').limit(20)
 
   let sent = 0
