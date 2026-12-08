@@ -206,7 +206,7 @@ type Cb = { id: string; data: string; from: { id: number; first_name?: string; l
 
 // Drop the buttons and stamp the outcome so a card can't be pressed twice.
 const stamp = (cb: Cb, footer: string) =>
-  tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `${(cb.message.text ?? '').replace(/\n\nConfirm\?$/, '')}\n\n${footer}` })
+  tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `${(cb.message.text ?? '').replace(/\n\n(Confirm|Подтвердить)\?$/, '')}\n\n${footer}` })
 
 const REQUEST_COLS = 'id, request_number, shipment_id, carrier_provided_at, container_number, client_id, container_size, container_type, origin, destination, carrier_id, sender_id, sender_name, loading_date, created_by, port, transit, station, delivery_cost, price, sender:senders(name)'
 
@@ -299,7 +299,8 @@ const BL = z.object({
 })
 type BlRow = z.infer<typeof BL>['rows'][number] & { shipmentId: string | null; owner: 'ours' | 'other' | null }
 
-export async function billOfLading(chatId: number, messageId: number, fromId: number, file: TgFile) {
+// staff = a manager / admin in the private chat: any carrier's shipment, texts in Russian.
+export async function billOfLading(chatId: number, messageId: number, fromId: number, file: TgFile, staff = false) {
   const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
   await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
   let got: z.infer<typeof BL>
@@ -307,12 +308,12 @@ export async function billOfLading(chatId: number, messageId: number, fromId: nu
     got = await read(file, BL, 'These are bills of lading for shipping containers, possibly several (one per page). List every bill of lading with its fields. Do not guess: null if not on the document.')
   } catch (e) {
     console.error('bl read', e)
-    return say('⚠️ Could not read the bill of lading. Please send it again (PDF or photo) with /BL.')
+    return say(staff ? '⚠️ Не получилось прочитать коносамент. Пришлите ещё раз (PDF или фото) с /BL.' : '⚠️ Could not read the bill of lading. Please send it again (PDF or photo) with /BL.')
   }
-  if (!got.rows.length) return say('⚠️ No bill of lading found in this file.')
+  if (!got.rows.length) return say(staff ? '⚠️ В файле нет коносамента.' : '⚠️ No bill of lading found in this file.')
   const db = createServiceClient()
   const rows = got.rows.map(r => ({ ...r, container: normContainer(r.container) ?? r.container?.toUpperCase().replace(/\s/g, '') ?? null }))
-  const { data: carrier } = await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
+  const { data: carrier } = staff ? { data: null } : await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
   const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed')
     .in('container_number', rows.map(r => r.container).filter(Boolean) as string[]).order('created_at', { ascending: false })
   // Same as tracking: this carrier's open shipment first; another carrier's shipment is never touched.
@@ -320,35 +321,36 @@ export async function billOfLading(chatId: number, messageId: number, fromId: nu
     .sort((a, b) => Number(b.carrier_id === carrier?.id) - Number(a.carrier_id === carrier?.id) || Number(!b.delivery_date && !b.is_completed) - Number(!a.delivery_date && !a.is_completed))[0] : undefined
   const out: BlRow[] = rows.map(r => {
     const s = pick(r.container)
-    const ours = !!s && !!carrier && s.carrier_id === carrier.id
+    const ours = !!s && (staff || (!!carrier && s.carrier_id === carrier.id))
     return { ...r, shipmentId: ours ? s.id : null, owner: s ? (ours ? 'ours' : 'other') : null }
   })
   const ok = out.filter(r => r.shipmentId)
   const date = (d: string | null) => d && /^\d{4}-\d\d-\d\d$/.test(d) ? d.split('-').reverse().join('.') : '—'
   // Just the containers: the details go to the shipment, the group only needs to see what was recognised.
   const text = [
-    `📄 Bill of lading — ${out.length} containers`,
+    staff ? `📄 Коносамент — ${out.length} конт.` : `📄 Bill of lading — ${out.length} containers`,
     '',
-    ...out.map((r, i) => `${i + 1}. 📦 ${r.container ?? '—'} · ⚖️ ${r.cargoKg ? kg(Math.round(r.cargoKg)) : '—'} · 📅 ${date(r.date)}${r.owner === 'ours' ? '' : r.owner === 'other' ? ' — another carrier, not saved' : ' — not in our system, not saved'}${r.container && !containerValid(r.container) ? ' ⚠️ check the number' : ''}`),
+    ...out.map((r, i) => `${i + 1}. 📦 ${r.container ?? '—'} · ⚖️ ${r.cargoKg ? kg(Math.round(r.cargoKg)) : '—'} · 📅 ${date(r.date)}${r.owner === 'ours' ? '' : r.owner === 'other' ? ' — another carrier, not saved' : staff ? ' — нет в базе, не сохранится' : ' — not in our system, not saved'}${r.container && !containerValid(r.container) ? (staff ? ' ⚠️ проверьте номер' : ' ⚠️ check the number') : ''}`),
   ].join('\n')
   if (!ok.length) return say(text)
   const { data: draft } = await db.from('telegram_carrier_drafts').insert({ from_id: fromId, data: { kind: 'bl', rows: out, file } }).select('id').single()
-  if (!draft) return say('⚠️ Could not save the draft. Please try again.')
-  return say(`${text}\n\nConfirm?`, { reply_markup: { inline_keyboard: [[
-    { text: '✅ Yes, confirm', callback_data: `bl:ok:${draft.id}` },
-    { text: '✖ Cancel', callback_data: `bl:no:${draft.id}` },
+  if (!draft) return say(staff ? '⚠️ Не получилось сохранить черновик. Попробуйте ещё раз.' : '⚠️ Could not save the draft. Please try again.')
+  return say(`${text}\n\n${staff ? 'Подтвердить?' : 'Confirm?'}`, { reply_markup: { inline_keyboard: [[
+    { text: staff ? '✅ Да, сохранить' : '✅ Yes, confirm', callback_data: `bl:ok:${draft.id}` },
+    { text: staff ? '✖ Отмена' : '✖ Cancel', callback_data: `bl:no:${draft.id}` },
   ]] } })
 }
 
 export async function blButton(cb: Cb) {
   const [, action, draftId] = cb.data.split(':')
+  const dm = cb.message.chat.id > 0 // a manager in the private chat
   const notice = (text: string) => tg('answerCallbackQuery', { callback_query_id: cb.id, text })
   const db = createServiceClient()
   const { data: draft } = await db.from('telegram_carrier_drafts').select('from_id, data').eq('id', draftId).maybeSingle()
-  if (!draft) return notice('Already handled')
-  if (Number(draft.from_id) !== cb.from.id) return notice('Only the person who sent the document can confirm')
+  if (!draft) return notice(dm ? 'Уже обработано' : 'Already handled')
+  if (Number(draft.from_id) !== cb.from.id) return notice(dm ? 'Подтвердить может только отправивший документ' : 'Only the person who sent the document can confirm')
   await db.from('telegram_carrier_drafts').delete().eq('id', draftId)
-  if (action !== 'ok') return Promise.all([stamp(cb, '✖ Cancelled'), notice('Cancelled')])
+  if (action !== 'ok') return Promise.all([stamp(cb, (dm ? '✖ Отменено' : '✖ Cancelled')), notice(dm ? 'Отменено' : 'Cancelled')])
 
   const d = draft.data as { rows: BlRow[]; file: TgFile }
   const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
@@ -388,10 +390,10 @@ export async function blButton(cb: Cb) {
     }
   } catch (e) {
     console.error('bl save', e)
-    return Promise.all([stamp(cb, '⚠️ Not saved — please send the document again'), notice('Error, not saved')])
+    return Promise.all([stamp(cb, (dm ? '⚠️ Не сохранено — пришлите документ ещё раз' : '⚠️ Not saved — please send the document again')), notice(dm ? 'Ошибка, не сохранено' : 'Error, not saved')])
   }
   await blNotify(db, saved).catch(e => console.error('bl notify', e))
-  return Promise.all([stamp(cb, `✅ Confirmed by ${by} — saved ${saved.length}`), notice('Saved, thank you!')])
+  return Promise.all([stamp(cb, (dm ? `✅ Подтвердил ${by} — сохранено ${saved.length}` : `✅ Confirmed by ${by} — saved ${saved.length}`)), notice(dm ? 'Сохранено, спасибо!' : 'Saved, thank you!')])
 }
 
 // Sea leg Amirabad → Aktau and the port: about 5 days from loading on the vessel to Kazakhstan.

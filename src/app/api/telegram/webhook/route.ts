@@ -180,6 +180,33 @@ export async function POST(req: Request) {
     }, { onConflict: 'chat_id,message_id', ignoreDuplicates: true })
   }
 
+  // Bill of lading in the private chat: admins / managers, any carrier's shipment. Same triggers as in a group:
+  // "/BL" as the caption, as a reply to the file, or alone — then the files of the next 15 minutes are BLs.
+  if (m.chat.type === 'private') {
+    const own = m.text ?? m.caption ?? ''
+    const file = docFile(m) ?? (BL_CMD.test(own) ? docFile(m.reply_to_message) : undefined)
+    if (BL_CMD.test(own) || file) {
+      const { data: p } = await db.from('profiles').select('role').eq('telegram_id', m.from.id).maybeSingle()
+      if (p && ['admin', 'manager'].includes(p.role)) {
+        const at = { chat_id: m.chat.id, message_id: m.message_id, from_id: m.from.id, from_name: author, sent_at: new Date(m.date * 1000).toISOString() }
+        if (!file) {
+          // Private chats aren't archived: keep just the command, so the files that follow are recognised.
+          await db.from('telegram_messages').upsert({ ...at, text: own }, { onConflict: 'chat_id,message_id', ignoreDuplicates: true })
+          await tgSend(m.chat.id, '📎 Пришлите коносаменты — PDF или фото (в течение 15 минут).')
+          return Response.json({ ok: true })
+        }
+        const recentBl = BL_CMD.test(own) || BL_CMD.test(m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') ||
+          !!(await db.from('telegram_messages').select('message_id').eq('chat_id', m.chat.id).eq('from_id', m.from.id)
+            .ilike('text', '/bl%').lt('message_id', m.message_id)
+            .gte('sent_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).limit(1).maybeSingle()).data
+        if (recentBl) {
+          after(() => billOfLading(m.chat.id, m.message_id, m.from!.id, file, true))
+          return Response.json({ ok: true })
+        }
+      }
+    }
+  }
+
   // Photo/PDF reading on request: in a group it needs the call word, in the private chat any caption will do.
   if (TICKET_READERS.includes(m.from.id)) {
     const own = m.text ?? m.caption ?? ''
