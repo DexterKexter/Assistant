@@ -113,7 +113,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     if (!shipment || editing || isCreateMode) return
     await loadLookups()
     const current = (shipment as unknown as Record<string, unknown>)[field]
-    setInlineValue(current == null ? '' : String(current))
+    // Net is stored in tonnes but typed in kg.
+    setInlineValue(current == null ? '' : String(field === 'weight_tons' ? Math.round(Number(current) * 1000) : current))
     setInlineField(field)
   }
 
@@ -136,6 +137,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
     else if (dateFields.includes(field)) parsed = value === '' ? null : value
     else if (fkFields.includes(field)) parsed = value === '' ? null : value
     else if (value === '') parsed = null
+    if (field === 'weight_tons' && parsed != null) parsed = (parsed as number) / 1000
 
     const update: Record<string, unknown> = { [field]: parsed }
     if (field === 'delivery_date' && parsed) update.is_completed = true
@@ -289,7 +291,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       invoice_amount: shipment.invoice_amount ?? '',
       client_payment: shipment.client_payment ?? '',
       customs_cost: shipment.customs_cost ?? '',
-      weight_tons: shipment.weight_tons ?? '',
+      weight_tons: shipment.weight_tons != null ? Math.round(Number(shipment.weight_tons) * 1000) : '',
       seal_number: shipment.seal_number || '',
       weighbridge_ticket: shipment.weighbridge_ticket || '',
       gross_kg: shipment.gross_kg ?? '',
@@ -347,6 +349,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       let newVal: unknown = val
       if (numFields.includes(key)) {
         newVal = val === '' || val === null ? null : Number(val)
+        if (key === 'weight_tons' && newVal != null) newVal = (newVal as number) / 1000
       }
       if (dateFields.includes(key)) {
         newVal = val === '' ? null : val
@@ -795,7 +798,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               { field: 'client_payment', label: 'Оплата клиента' },
               { field: 'customs_cost', label: 'Таможня' },
               { field: 'truck_cost', label: 'Авто доставка' },
-              { field: 'weight_tons', label: 'Вес (тонн)' },
+              { field: 'weight_tons', label: 'Вес нетто, кг' },
               { field: 'additional_cost', label: 'Доп. расходы' },
             ].map(f => (
               <div key={f.field}>
@@ -817,8 +820,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               { field: 'gross_kg', label: 'Брутто', Icon: Weight, value: shipment.gross_kg ? `${Number(shipment.gross_kg).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
               // Tare = empty container, from the door photo the carrier sends when the container is provided.
               { field: 'tare_kg', label: 'Тара', Icon: Container, value: shipment.tare_kg ? `${Number(shipment.tare_kg).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
-              // Net = cargo only (weight_tons, filled by the bot from the waybill); shown in kg like gross, edited in tonnes.
-              { field: 'weight_tons', label: (editing || inlineField === 'weight_tons') ? 'Нетто, т' : 'Нетто', Icon: Package, value: shipment.weight_tons ? `${Math.round(Number(shipment.weight_tons) * 1000).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
+              // Net = cargo only (weight_tons, filled by the bot from the waybill); shown and edited in kg, stored in tonnes.
+              { field: 'weight_tons', label: (editing || inlineField === 'weight_tons') ? 'Нетто, кг' : 'Нетто', Icon: Package, value: shipment.weight_tons ? `${Math.round(Number(shipment.weight_tons) * 1000).toLocaleString('ru-RU')} кг` : null, type: 'number' as const },
             ]).map(({ field, label, Icon, value, type }) => (editing || inlineField === field) ? (
               // Editing: the usual field input inside the same tile.
               <div key={field} className="rounded-2xl bg-white p-2.5 ring-1 ring-slate-900/[0.04]"><EditField icon={<Icon className="w-3.5 h-3.5" />} label={label} field={field} type={type} /></div>
