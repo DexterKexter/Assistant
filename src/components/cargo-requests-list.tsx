@@ -8,7 +8,9 @@ import { CARRIER_STAGES, carrierStage, type CargoRequest, CARGO_REQUEST_SELECT }
 import { CargoRequestDialog } from '@/components/cargo-request-dialog'
 import { Button } from '@/components/ui/button'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
-import { Chip } from '@/components/chip'
+import { Chip, containerTypeTone } from '@/components/chip'
+import { useShipmentModal } from '@/lib/shipment-modal'
+import { fmtDate } from '@/lib/utils'
 
 const date = (value: string) => new Date(value).toLocaleDateString('ru-RU')
 
@@ -24,6 +26,9 @@ export function CargoRequestsList({ search: outerSearch, reload = 0 }: { search?
   const search = outerSearch ?? ownSearch
   const [status, setStatus] = useState('all')
   const [selected, setSelected] = useState<CargoRequest | null>(null)
+  const { openShipment } = useShipmentModal()
+  // Container provided → the request became a shipment: open its card, not the request.
+  const open = (r: CargoRequest) => r.shipment_id ? openShipment(r.shipment_id) : setSelected(r)
   useEffect(() => {
     if (!canManage) return
     const controller = new AbortController()
@@ -53,23 +58,26 @@ export function CargoRequestsList({ search: outerSearch, reload = 0 }: { search?
 
   return (
     <div className="space-y-4">
-      <FilterBar>
+      {outerSearch === undefined && <FilterBar>
         <FilterTabs label="Статус заявки" value={status} onChange={setStatus}
           options={[{ key: 'all', label: 'Все', count: requests.length }, ...(['accepted', 'provided'] as const).map(key => [key, CARRIER_STAGES[key]] as const).map(([key, v]) => ({ key, label: v.label, count: requests.filter(r => carrierStage(r) === key).length }))]} />
-        {outerSearch === undefined && <SearchInput value={search} onChange={setSearch} placeholder="Клиент, контейнер, номер" />}
-      </FilterBar>
+        <SearchInput value={search} onChange={setSearch} placeholder="Клиент, контейнер, номер" />
+      </FilterBar>}
 
       {requests.some(r => r.is_demo) && <p className="text-[12px] text-slate-400"><Chip tone="indigo" className="mr-1.5">Демо</Chip>— вымышленные примеры. Клиентская форма пока работает в режиме просмотра.</p>}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
-        <div className="hidden md:grid-cols-[1.3fr_1.4fr_1.3fr_170px_90px] gap-4 border-b border-slate-200/70 bg-slate-50 px-3 py-3 text-[11px] font-medium text-slate-500 md:grid"><span>Контейнер</span><span>Клиент</span><span>Маршрут</span><span>Статус</span><span className="text-right">Создана</span></div>
+        <div className="hidden md:grid-cols-[22fr_13fr_11fr_14fr_14fr_14fr_12fr] border-b border-slate-200/70 bg-slate-50 text-[11px] font-medium text-slate-500 md:grid [&>span]:px-3 [&>span]:py-3"><span>Контейнер</span><span>Клиент</span><span>Перевозчик</span><span>Отправление</span><span>Граница</span><span>Доставка</span><span>Статус</span></div>
         {loading ? <div className="space-y-2 p-4" role="status" aria-label="Загружаем заявки">{[...Array(3)].map((_, i) => <div key={i} className="skeleton h-12 w-full rounded-lg" />)}</div> : error ? <div className="p-8 text-center"><p role="alert" className="text-sm text-red-600">{error}</p><Button variant="outline" className="mt-3" onClick={() => setVersion(v=>v+1)}>Повторить</Button></div> : filtered.length === 0 ? <div className="px-6 py-14 text-center"><ClipboardList className="mx-auto mb-3 size-10 text-slate-200" strokeWidth={1.5} /><p className="text-[14px] font-medium text-slate-500">{requests.length ? 'Заявки не найдены' : 'Здесь будут заявки клиентов'}</p><p className="mt-1 text-[12px] text-slate-400">{requests.length ? 'Измените запрос или выбранный статус.' : 'Создайте первую заявку или откройте пример формы.'}</p></div> : <ul>
-          {filtered.map((request, i) => <li key={request.id} className={`border-b border-slate-100 last:border-0 ${i % 2 ? 'bg-slate-50' : 'bg-white'}`}><button type="button" onClick={() => setSelected(request)} className="grid w-full grid-cols-2 items-center gap-x-4 gap-y-1 px-3 py-3 text-left transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-500 md:grid-cols-[1.3fr_1.4fr_1.3fr_170px_90px]">
-            <div className="flex min-w-0 items-center gap-1.5"><Container aria-hidden="true" className="size-3.5 shrink-0 text-indigo-400" /><span className={`truncate font-mono text-[13px] font-semibold tabular-nums ${request.container_number ? 'text-slate-900' : 'text-slate-300'}`}>{request.container_number || '—'}</span><Chip>{request.container_size}ft</Chip></div>
-            <div className="min-w-0"><p className="truncate text-[13px] font-medium leading-5 text-slate-800">{request.client_name.replace(/^Демо · /,'')}</p><p className="flex items-center gap-1.5 text-[11px] text-slate-400">№{request.request_number.toString().padStart(4,'0')}{request.creator?.full_name && <span className="truncate">· {request.creator.full_name}</span>}{request.is_demo && <Chip tone="indigo">Демо</Chip>}</p></div>
-            <div className="min-w-0"><p className="truncate text-[13px] text-slate-700">{request.origin || '—'} → {request.destination || '—'}</p><p className="text-[11px] text-slate-400">{request.cargo_request_items.length ? `Позиций: ${request.cargo_request_items.length}` : 'Товары не добавлены'}</p></div>
-            <div><Chip tone={CARRIER_STAGES[carrierStage(request)].tone}>{CARRIER_STAGES[carrierStage(request)].label}</Chip></div>
-            <p className="text-right text-[12px] tabular-nums text-slate-400">{date(request.created_at)}</p>
+          {filtered.map((request, i) => <li key={request.id} className={`border-b border-slate-100 last:border-0 ${i % 2 ? 'bg-slate-50' : 'bg-white'}`}><button type="button" onClick={() => open(request)} className="grid w-full grid-cols-2 items-center gap-y-1 py-3 text-left transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-500 md:grid-cols-[22fr_13fr_11fr_14fr_14fr_14fr_12fr] [&>div]:min-w-0 [&>div]:px-3">
+            <div><div className="flex min-w-0 items-center gap-1.5"><Container aria-hidden="true" className="size-3.5 shrink-0 text-indigo-400" /><span className={`truncate font-mono text-[13px] font-semibold leading-5 tabular-nums ${request.container_number ? 'text-slate-900' : 'text-slate-300'}`}>{request.container_number || '—'}</span><Chip>{request.container_size}ft</Chip>{request.container_type && <Chip tone={containerTypeTone(request.container_type)} className="shrink">{request.container_type}</Chip>}</div>
+              <p className="truncate pl-5 text-[11px] leading-4 text-slate-400">Заявка №{request.request_number.toString().padStart(4,'0')}{request.creator?.full_name && ` · ${request.creator.full_name}`}{request.is_demo && ' · Демо'}</p></div>
+            <div><p className="truncate text-[13px] font-medium leading-5 text-slate-800">{request.client_name.replace(/^Демо · /,'')}</p></div>
+            <div><p className="truncate text-[12px] leading-5 text-slate-500">{request.carrier?.name || '—'}</p></div>
+            <div><p className="truncate text-[13px] leading-5 text-slate-700">{request.origin || '—'}</p>{request.loading_date && <p className="text-[11px] leading-4 text-slate-400">{fmtDate(request.loading_date)}</p>}</div>
+            <div><p className="truncate text-[13px] leading-5 text-slate-700">{request.station || '—'}</p></div>
+            <div><p className="truncate text-[13px] leading-5 text-slate-700">{request.destination || '—'}</p></div>
+            <div><Chip tone={CARRIER_STAGES[carrierStage(request)].tone}>{CARRIER_STAGES[carrierStage(request)].label}</Chip><p className="mt-0.5 text-[11px] leading-4 tabular-nums text-slate-400">{date(request.created_at)}</p></div>
           </button></li>)}
         </ul>}
       </div>

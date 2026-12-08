@@ -67,7 +67,10 @@ export function CargoRequestDialog({ request: r, onClose, onChanged }: { request
         className="relative mx-3 mb-3 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[28px] border border-white/60 bg-gradient-to-br from-indigo-50/70 via-white/60 to-violet-50/70 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_12px_40px_-4px_rgba(79,70,229,0.25),0_4px_12px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_0_rgba(255,255,255,0.8)] backdrop-blur-[24px] backdrop-saturate-200 animate-in slide-in-from-bottom duration-200 md:mx-0 md:mb-0 md:w-[90vw] md:max-w-[1000px] md:zoom-in-95">
         <div className="flex items-center gap-2 border-b border-white/60 px-5 pb-3 pt-4">
           <button type="button" onClick={onClose} aria-label="Закрыть" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/60 active:bg-white/90"><X className="h-4 w-4 text-slate-500" /></button>
-          <p className="ml-1 font-heading text-[17px] font-bold text-slate-900">Заявка №{number}</p>
+          <div className="ml-1 min-w-0">
+            <p className="truncate font-mono text-[17px] font-bold leading-6 text-slate-900">{r.container_number || 'Контейнер не указан'}</p>
+            <p className="text-[12px] leading-4 text-slate-400">Заявка №{number}</p>
+          </div>
           <Chip tone={status.tone}>{status.label}</Chip>
           {hasRole('admin', 'manager') && <>
             <button type="button" onClick={() => setEditing(true)} aria-label="Редактировать заявку" title="Редактировать заявку" className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/60 active:bg-white/90 hover:bg-white"><Pencil className="h-4 w-4 text-slate-600" /></button>
@@ -93,7 +96,7 @@ export function CargoRequestDialog({ request: r, onClose, onChanged }: { request
             <div className={card}>
               <p className={title}>Участники</p>
               <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                <Field icon={<User className={ic} />} label="Клиент">{[r.client_name, r.phone].filter(Boolean).join(' · ')}</Field>
+                <Field icon={<User className={ic} />} label="Клиент">{r.client_name}</Field>
                 <Field icon={<User className={ic} />} label="Отправитель">{r.sender?.name ?? r.sender_name}</Field>
                 <Field icon={<Truck className={ic} />} label="Перевозчик">{r.carrier?.name ?? r.supplier}</Field>
                 <Field icon={<UserPen className={ic} />} label="Заполнил">{r.creator?.full_name && `${r.creator.full_name} · ${day(r.created_at)}`}</Field>
