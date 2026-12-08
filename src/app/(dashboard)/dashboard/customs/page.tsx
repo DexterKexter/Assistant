@@ -200,20 +200,21 @@ export default function CustomsJobsPage() {
                   <button type="button" onClick={() => openShipment(j.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Icon className="size-4" aria-hidden="true" /></div>
                     <div className="min-w-0 flex-1">
-                      <p className="flex min-w-0 items-baseline gap-2">
+                      {/* phone: two lines — container, then recipient; route only from sm up */}
+                      <p className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
                         <span className="shrink-0 text-[13px] font-semibold tabular-nums text-slate-900">{j.container_number || 'Без номера'}</span>
                         <span className="truncate text-[13px] font-semibold text-slate-900">{j.recipient?.name || j.client?.name || 'Без получателя'}</span>
                       </p>
-                      <p className="flex min-w-0 items-center gap-1 truncate text-[12px] text-slate-400">
+                      <p className="hidden min-w-0 items-center gap-1 truncate text-[12px] text-slate-400 sm:flex">
                         {j.destination_station || '—'}<ArrowRight className="size-3 shrink-0" aria-hidden="true" />{j.destination_city || '—'}{j.cargo_description && ` · ${j.cargo_description}`}
                       </p>
                     </div>
-                    <div className="shrink-0 text-right">
+                    <div className="hidden shrink-0 text-right sm:block">
                       <p className="text-[12px] font-medium text-slate-700">{CUSTOMS_STAGES.find(s => s.key === st)!.label}</p>
                       <p className="text-[11.5px] text-slate-400">{fmtDate(stageDate(j, st)) || '—'}</p>
                     </div>
                   </button>
-                  <div className="w-[120px] shrink-0 text-right">
+                  <div className="shrink-0 text-right sm:w-[120px]">
                     {canDeclare ? (
                       // A control, not a label: bordered button with a chevron; the native select on top does the picking.
                       <label title="Выбрать коридор" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500/30">
