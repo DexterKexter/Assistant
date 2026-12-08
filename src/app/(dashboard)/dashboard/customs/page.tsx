@@ -202,8 +202,8 @@ export default function CustomsJobsPage() {
                     <div className="min-w-0 flex-1">
                       {/* phone: two lines — container, then recipient; route only from sm up */}
                       <p className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2">
-                        <span className="shrink-0 text-[13px] font-semibold tabular-nums text-slate-900">{j.container_number || 'Без номера'}</span>
-                        <span className="truncate text-[13px] font-semibold text-slate-900">{j.recipient?.name || j.client?.name || 'Без получателя'}</span>
+                        <span className="shrink-0 font-mono text-[13px] font-semibold text-slate-900">{j.container_number || 'Без номера'}</span>
+                        <span className="truncate text-[12.5px] text-slate-400">{j.recipient?.name || j.client?.name || 'Без получателя'}</span>
                       </p>
                       <p className="hidden min-w-0 items-center gap-1 truncate text-[12px] text-slate-400 sm:flex">
                         {j.destination_station || '—'}<ArrowRight className="size-3 shrink-0" aria-hidden="true" />{j.destination_city || '—'}{j.cargo_description && ` · ${j.cargo_description}`}
