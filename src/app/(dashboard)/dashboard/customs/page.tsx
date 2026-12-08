@@ -177,7 +177,7 @@ export default function CustomsJobsPage() {
         </section>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4">{/* phone: the tabs below already show these counts */}
         {CUSTOMS_STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}
       </div>
 
