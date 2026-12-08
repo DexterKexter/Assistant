@@ -8,7 +8,7 @@ const RASTAMOZHKA_CHAT = -1006035003727
 const CORRIDOR: Record<string, string> = { green: '🟢 Зелёный коридор', yellow: '🟡 Жёлтый коридор', red: '🔴 Красный коридор' }
 
 type Row = {
-  id: string; stage: string; changed_at: string
+  id: string; stage: string; changed_at: string; author: { full_name: string | null; email: string | null } | null
   shipment: { container_number: string | null; destination_station: string | null; customs_corridor: string | null; client: { name: string } | null; recipient: { name: string } | null } | null
 }
 
@@ -19,6 +19,7 @@ const stageText = (r: Row) => [
   `👤 ${r.shipment?.client?.name ?? '—'}`,
   `📅 ${fmtDate(new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }))}`,
   CORRIDOR[r.shipment?.customs_corridor ?? ''] ?? '⚪ Коридор не указан',
+  `✍️ ${r.author?.full_name || r.author?.email || '—'}`,
 ].join('\n')
 
 // Called every minute by pg_cron while the queue has unsent rows. Takes no input: it can only drain the queue,
@@ -26,7 +27,7 @@ const stageText = (r: Row) => [
 export async function POST() {
   const db = createServiceClient()
   const { data } = await db.from('tg_stage_queue')
-    .select('id, stage, changed_at, shipment:shipments(container_number, destination_station, customs_corridor, client:clients(name), recipient:recipients(name))')
+    .select('id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, destination_station, customs_corridor, client:clients(name), recipient:recipients(name))')
     .is('sent_at', null).order('changed_at').limit(20)
 
   let sent = 0
