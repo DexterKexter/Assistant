@@ -14,7 +14,8 @@ import { CONTAINER_NUMBER_PATTERN, editContainerNumber } from '@/lib/container-n
 import { ReferencesModal } from '@/components/references-modal'
 import { ContainerArt, containerTypeColor } from '@/components/container-art'
 import { NewCargoRequest } from '@/components/new-cargo-request'
-import { CargoRequestsList } from '@/components/cargo-requests-list'
+import { CargoRequestDialog } from '@/components/cargo-request-dialog'
+import { CARGO_REQUEST_SELECT, CARRIER_STAGES, carrierStage, type CargoRequest } from '@/lib/cargo-requests'
 import { SearchableSelect } from '@/components/searchable-select'
 import { nextHints, type RouteKey, type RouteRow } from '@/lib/route-suggest'
 import { getShipmentStatus, type Shipment } from '@/types/database'
@@ -136,13 +137,14 @@ export default function ShipmentsPage() {
   const [dateTo, setDateTo] = useState('')
   const [showRefs, setShowRefs] = useState(false)
   const [showRequest, setShowRequest] = useState(false)
-  // «Заявки» tab: open cargo requests (container not provided yet)
+  // Open cargo requests (no shipment yet) go on top of «Все», marked «Заявка». Once the container is provided they are shipments.
   const [requestsReload, setRequestsReload] = useState(0)
-  const [openRequests, setOpenRequests] = useState<number>()
+  const [requests, setRequests] = useState<CargoRequest[]>([])
+  const [selectedRequest, setSelectedRequest] = useState<CargoRequest | null>(null)
   useEffect(() => {
     if (!canEdit) return
-    createClient().from('cargo_requests').select('id', { count: 'exact', head: true }).is('carrier_provided_at', null)
-      .then(({ count }) => setOpenRequests(count ?? undefined))
+    createClient().from('cargo_requests').select(CARGO_REQUEST_SELECT).is('shipment_id', null).eq('is_demo', false).order('created_at', { ascending: false })
+      .then(({ data }) => setRequests((data as CargoRequest[]) ?? []))
   }, [canEdit, requestsReload])
 
   // Inline new row
@@ -383,13 +385,18 @@ export default function ShipmentsPage() {
   const activeFiltersCount = [carrierFilter, clientFilter, dateFrom, dateTo].filter(Boolean).length
   const clearFilters = () => { setCarrierFilter(''); setClientFilter(''); setDateFrom(''); setDateTo('') }
 
+  const shownRequests = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase('ru')
+    return statusFilter === 'all' && mineOnly === 'all' && !carrierFilter && !clientFilter && !dateFrom && !dateTo
+      ? requests.filter(r => `${r.request_number} ${r.client_name} ${r.container_number ?? ''}`.toLocaleLowerCase('ru').includes(q)) : []
+  }, [requests, search, statusFilter, mineOnly, carrierFilter, clientFilter, dateFrom, dateTo])
+
   const statusFilters = [
     { key: 'all', label: 'Все' },
     { key: 'in_transit', label: 'Экспорт' },
     { key: 'border', label: 'На границе' },
     { key: 'transit_kz', label: 'Транзит КЗ' },
     { key: 'delivered', label: 'Доставлен' },
-    ...(canEdit ? [{ key: 'requests', label: 'Заявки', count: openRequests }] : []),
   ]
 
   const inpCls = 'h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
@@ -427,7 +434,23 @@ export default function ShipmentsPage() {
                 const k = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : '—'
                 monthCounts[k] = (monthCounts[k] || 0) + 1
               }
-              return shipments.map((s, index) => {
+              return [...shownRequests.map((r, i) => (
+                <Fragment key={r.id}>
+                  {i === 0 && <tr className="border-y border-slate-100 bg-slate-50/50"><td colSpan={7} className="px-5 py-2"><div className="flex items-baseline gap-2 text-[11px]"><span className="font-medium text-slate-600">Заявки</span><span className="text-slate-400 tabular-nums">· {shownRequests.length}</span></div></td></tr>}
+                  <tr className="border-b border-slate-100 cursor-pointer bg-white hover:bg-slate-100 transition-colors" onClick={() => setSelectedRequest(r)}>
+                    <td className="px-3 py-3"><div className="flex min-w-0 items-center gap-2">
+                      <span className={`inline-flex min-w-0 items-center gap-1.5 font-mono text-[13px] font-semibold leading-5 tabular-nums ${r.container_number ? 'text-slate-900' : 'text-slate-300'}`}><ClipboardList aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-amber-500" /><span className="truncate">{r.container_number || '—'}</span></span>
+                      <div className="flex min-w-0 items-center gap-1"><Chip tone="amber">Заявка</Chip><Chip>{r.container_size}ft</Chip></div>
+                    </div></td>
+                    <td className="px-3 py-3"><p className="truncate text-[13px] font-medium leading-5 text-slate-800">{r.client_name}</p></td>
+                    <td className="px-3 py-3"><p className="truncate text-[12px] leading-5 text-slate-500">{r.carrier?.name || '—'}</p></td>
+                    <td className="px-3 py-3"><p className="truncate text-[13px] leading-5 text-slate-700">{r.origin || '—'}</p></td>
+                    <td className="px-3 py-3"><p className="truncate text-[13px] leading-5 text-slate-700">{r.station || '—'}</p></td>
+                    <td className="px-3 py-3"><p className="truncate text-[13px] leading-5 text-slate-700">{r.destination || '—'}</p></td>
+                    <td className="px-3 py-3"><Chip tone={CARRIER_STAGES[carrierStage(r)].tone}>{CARRIER_STAGES[carrierStage(r)].label}</Chip></td>
+                  </tr>
+                </Fragment>
+              )), ...shipments.map((s, index) => {
                 const isRussia = (s.client as unknown as { is_russia?: boolean })?.is_russia || false
                 const status = getShipmentStatus(s, isRussia)
                 const StatusIcon = status.key === 'delivered' ? Check : ['in_transit', 'export', 'via', 'transit_kz'].includes(status.key) ? Truck : status.key === 'border' ? MapPin : Container
@@ -501,7 +524,7 @@ export default function ShipmentsPage() {
                     </tr>
                   </Fragment>
                 )
-              })
+              })]
             })()}
           </tbody>
         </table>
@@ -519,7 +542,21 @@ export default function ShipmentsPage() {
           </div>
         ) : (() => {
           let lastMonth = ''
-          return shipments.map((s) => {
+          return [...shownRequests.map((r, i) => (
+            <div key={r.id}>
+              {i === 0 && <p className="text-[12px] font-semibold text-slate-400 uppercase tracking-wide px-1 pt-3 pb-1.5">Заявки</p>}
+              <button type="button" onClick={() => setSelectedRequest(r)} className="block w-full rounded-2xl bg-slate-100 p-3 text-left transition-colors active:bg-slate-200/70">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-amber-500 shadow-sm"><ClipboardList className="h-[18px] w-[18px]" aria-hidden="true" /></div>
+                  <div className="min-w-0 flex-1">
+                    <p className={`truncate font-mono text-[16px] font-bold leading-5 tracking-wide ${r.container_number ? 'text-slate-900' : 'text-slate-400'}`}>{r.container_number || 'Без номера'}</p>
+                    <p className="truncate text-[12px] text-slate-500">{r.client_name} · {r.origin || '—'} → {r.destination || '—'}</p>
+                  </div>
+                  <Chip tone="amber">Заявка</Chip>
+                </div>
+              </button>
+            </div>
+          )), ...shipments.map((s) => {
             const isRussia = (s.client as unknown as { is_russia?: boolean })?.is_russia || false
             const status = getShipmentStatus(s, isRussia)
             const curMonth = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : ''
@@ -574,11 +611,11 @@ export default function ShipmentsPage() {
                 </button>
               </div>
             )
-          })
+          })]
         })()}
       </div>}
     </>
-  ), [addingNew, canEdit, isMobile, loadError, loading, openShipment, search, shipments, updateDate])
+  ), [addingNew, canEdit, isMobile, loadError, loading, openShipment, search, shipments, shownRequests, updateDate])
 
   return (
     <div className="space-y-4">
@@ -844,9 +881,10 @@ export default function ShipmentsPage() {
         {loadError} <button onClick={() => fetchPage(0, false)} className="font-semibold underline">Повторить</button>
       </div>}
 
-      {statusFilter === 'requests' ? <CargoRequestsList search={search} reload={requestsReload} /> : shipmentList}
+      {shipmentList}
+      <CargoRequestDialog request={selectedRequest} onClose={() => setSelectedRequest(null)} onChange={r => { setSelectedRequest(r); setRequestsReload(v => v + 1) }} onChanged={() => setRequestsReload(v => v + 1)} />
 
-      {!loading && shipments.length > 0 && statusFilter !== 'requests' && (
+      {!loading && shipments.length > 0 && (
         <div ref={loadMoreRef} className="flex justify-center py-3 text-[12px] text-slate-400">
           {loadError ? (
             <div role="alert" className="flex flex-wrap items-center justify-center gap-3 text-red-600">
