@@ -6,6 +6,14 @@ export type ContractData = {
   address: string; payment_days: number; delivery_days: string; with_delivery: boolean
   buyer_id?: string | null; seller_id?: string | null // picked client / recipient; default is the shipment's own
 }
+// Number of an uploaded contract, from its file name: «КИВИ ГРУПП ООО Договор № 60_compressed.pdf»,
+// or with the Cyrillic flattened to underscores on upload: «…____139_compressed.pdf».
+export function pdfNo(url: string | null | undefined): string | null {
+  if (!url) return null
+  let f = url.split('?')[0].split('/').pop() ?? ''
+  try { f = decodeURIComponent(f) } catch {}
+  return f.match(/№\s*(\d+)/)?.[1] ?? f.match(/_(\d{1,4})(?:_compressed|\.pdf|\.docx)/i)?.[1] ?? null
+}
 export const contractTotal = (c: ContractData) => c.items.reduce((s, i) => s + i.qty * i.price, 0)
 
 export type Party = { legal_name: string | null; signer: string | null; signer_short: string | null; requisites: string | null }

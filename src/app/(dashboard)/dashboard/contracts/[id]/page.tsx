@@ -3,12 +3,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, Save, Upload, ExternalLink, Plus, X } from 'lucide-react'
+import { ArrowLeft, Printer, Save, Upload, ExternalLink, Plus, X, Sparkles } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
-import { fmtDate } from '@/lib/utils'
+import { cn, fmtDate } from '@/lib/utils'
 import { SearchableSelect } from '@/components/searchable-select'
-import { amountInWords, fmtMoney, contractTotal, type ContractData, type ContractItem, type Party, type Bank } from '@/lib/contract'
+import { pdfNo, amountInWords, fmtMoney, contractTotal, type ContractData, type ContractItem, type Party, type Bank } from '@/lib/contract'
 
 const PARTY_COLS = 'legal_name, signer, signer_short, requisites'
 const BANK_COLS = 'bin, iik, kbe, bank, bik'
@@ -21,13 +21,16 @@ type Ship = {
 }
 const EMPTY: Party = { legal_name: '', signer: '', signer_short: '', requisites: '' }
 const NO_BANK: Bank = { bin: '', iik: '', kbe: '', bank: '', bik: '' }
-// Each supplier numbers its contracts on its own. Old contracts are PDFs only, the number sits in the file name
-// (…Договор_поставки_№139_compressed.pdf → «____139_compressed»); generated ones keep it in contract.no.
-type Numbered = { recipient_id: string | null; contract: ContractData | null; contract_pdf: string | null }
+// Each supplier numbers its contracts on its own and now and then starts over from 1 (Alma Invest: up to 65 in 2023,
+// from 1 again in 2025), so the next number follows the supplier's contracts of the last 12 months.
+// Old contracts are PDFs only, the number sits in the file name (pdfNo); generated ones keep it in contract.no.
+type Numbered = { recipient_id: string | null; contract: ContractData | null; contract_pdf: string | null; departure_date: string | null; created_at: string }
+const YEAR_AGO = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10)
 const nextNo = (rows: Numbered[], sellerId: string | null) => String(1 + Math.max(0, ...rows
-  .filter(r => (r.contract?.seller_id ?? r.recipient_id) === sellerId)
-  .map(r => Math.max(parseInt(r.contract?.no ?? '') || 0, +(r.contract_pdf?.match(/_(\d{1,4})_compressed|dogovor_(\d+)\.pdf/)?.slice(1).find(Boolean) ?? 0))))
+  .filter(r => (r.contract?.seller_id ?? r.recipient_id) === sellerId && (r.contract?.date ?? r.departure_date ?? r.created_at) >= YEAR_AGO)
+  .map(r => Math.max(parseInt(r.contract?.no ?? '') || 0, +(pdfNo(r.contract_pdf) ?? 0))))
 )
+const isPdf = (url: string | null | undefined) => !!url && /\.pdf$/i.test(url.split('?')[0])
 type Buyer = Party & { id: string; name: string; address: string | null }
 type Seller = Party & Bank & { id: string; name: string }
 
@@ -40,6 +43,9 @@ export default function ContractPage() {
   const [bank, setBank] = useState<Bank>(NO_BANK)
   const [busy, setBusy] = useState('')
   const [buyers, setBuyers] = useState<Buyer[]>([])
+  // An uploaded contract is the main one: it is shown first, the template is one click away.
+  const [view, setView] = useState<'pdf' | 'doc'>('doc')
+  const [note, setNote] = useState('')
   const [numbered, setNumbered] = useState<Numbered[]>([])
   const [sellers, setSellers] = useState<Seller[]>([])
   const [refs, setRefs] = useState<Record<string, string[]>>({})
@@ -62,13 +68,14 @@ export default function ContractPage() {
     Promise.all([
       sb.from('shipments').select(`id, container_number, contract, contract_pdf, cargo_description, invoice_amount, client_id, recipient_id, packing_list, client:clients(name, address, ${PARTY_COLS}), recipient:recipients(name, ${PARTY_COLS}, ${BANK_COLS})`).eq('id', id).single(),
       // ponytail: every contract in one request (~700 now); page it past 1000
-      sb.from('shipments').select('recipient_id, contract, contract_pdf').or('contract.not.is.null,contract_pdf.not.is.null'),
+      sb.from('shipments').select('recipient_id, contract, contract_pdf, departure_date, created_at').or('contract.not.is.null,contract_pdf.not.is.null'),
       sb.from('clients').select(`id, name, address, ${PARTY_COLS}`).order('name'),
       sb.from('recipients').select(`id, name, ${PARTY_COLS}, ${BANK_COLS}`).order('name'),
     ]).then(([{ data }, { data: all }, { data: bs }, { data: ss }]) => {
       const s = data as unknown as Ship
       if (!s) return
       setNumbered((all ?? []) as Numbered[])
+      if (isPdf(s.contract_pdf) && !s.contract) setView('pdf')
       setShip(s)
       setBuyers((bs ?? []) as Buyer[]); setSellers((ss ?? []) as Seller[])
       // A party picked earlier for this contract wins over the shipment's own client / recipient.
@@ -77,7 +84,8 @@ export default function ContractPage() {
       setBuyer({ ...EMPTY, legal_name: b?.name ?? '', ...strip(b) })
       setSeller({ ...EMPTY, legal_name: r?.name ?? '', ...strip(r) })
       setBank({ ...NO_BANK, ...pick(r, NO_BANK) })
-      const no = nextNo((all ?? []) as Numbered[], s.contract?.seller_id ?? s.recipient_id)
+      // an uploaded contract keeps its own number; a new one takes the next in the supplier's series
+      const no = pdfNo(s.contract_pdf) ?? nextNo((all ?? []) as Numbered[], s.contract?.seller_id ?? s.recipient_id)
       setC(s.contract ?? {
         no, inv_no: no, date: new Date().toISOString().slice(0, 10), city: 'Алматы',
         // packing list lines if any, else one line for the whole invoice amount
@@ -105,6 +113,24 @@ export default function ContractPage() {
     setBusy('')
   }
 
+  // Read the uploaded PDF and put what it says into the form; saving stays a separate step.
+  async function fillFromPdf() {
+    if (!ship || !c) return
+    setBusy('parse'); setNote('')
+    const r = await fetch(`/api/shipments/${ship.id}/contract-parse`, { method: 'POST' })
+    const d = await r.json().catch(() => ({ error: 'Не удалось прочитать договор' }))
+    setBusy('')
+    if (!r.ok || d.error) { setNote(d.error ?? 'Не удалось прочитать договор'); return }
+    const filled = <T extends object>(o: T | null | undefined) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v != null && v !== '')) as Partial<T>
+    const { buyer: b, seller: sl, bank: bk, items, ...rest } = d
+    setC({ ...c, ...filled(rest as Partial<ContractData>), ...(items?.length ? { items } : {}) })
+    setBuyer({ ...buyer, ...filled<Party>(b) })
+    setSeller({ ...seller, ...filled<Party>(sl) })
+    setBank({ ...bank, ...filled<Bank>(bk) })
+    setView('doc')
+    setNote('Данные перенесены из PDF — проверьте и нажмите «Сохранить»')
+  }
+
   async function attach(file: File) {
     if (!ship) return
     setBusy('upload')
@@ -124,14 +150,16 @@ export default function ContractPage() {
       <PageHeader title={<span className="flex items-center gap-2"><Link href="/dashboard/contracts" aria-label="Назад" className="text-slate-400 hover:text-slate-700"><ArrowLeft className="h-5 w-5" /></Link>Договор № {c.no}</span>}
         subtitle={`${ship.container_number ?? ''} · ${ship.client?.name ?? '—'}`}>
         {ship.contract_pdf && <a href={ship.contract_pdf} target="_blank" rel="noopener noreferrer" className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"><ExternalLink className="h-4 w-4" /><span className="hidden sm:inline">PDF</span></a>}
+        {isPdf(ship.contract_pdf) && <PageAction icon={Sparkles} variant="secondary" onClick={fillFromPdf} disabled={!!busy}>{busy === 'parse' ? 'Читаю PDF…' : 'Заполнить из PDF'}</PageAction>}
         <label title="Прикрепить подписанный PDF" className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50">
           <Upload className="h-4 w-4" /><span className="hidden sm:inline">{busy === 'upload' ? 'Загрузка…' : 'Прикрепить PDF'}</span>
           <input type="file" accept="application/pdf" className="hidden" onChange={e => e.target.files?.[0] && attach(e.target.files[0])} />
         </label>
         <PageAction icon={Save} variant="secondary" onClick={save} disabled={!!busy}>{busy === 'save' ? 'Сохранение…' : 'Сохранить'}</PageAction>
-        <PageAction icon={Printer} onClick={async () => { await save(); window.print() }}>Печать / PDF</PageAction>
+        <PageAction icon={Printer} onClick={async () => { await save(); setView('doc'); setTimeout(() => window.print(), 50) }}>Печать / PDF</PageAction>
       </PageHeader>
 
+      {note && <p role="status" className="text-[13px] text-slate-600">{note}</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="space-y-4">
           <Card title="Договор">
@@ -179,14 +207,26 @@ export default function ContractPage() {
               setSeller({ ...EMPTY, legal_name: r.name, ...strip(r) })
               setBank({ ...NO_BANK, ...pick(r, NO_BANK) })
               // a contract not saved yet takes the next number in the new supplier's own series
-              setC({ ...c, seller_id: r.id, ...(ship.contract ? {} : { no: nextNo(numbered, r.id), inv_no: nextNo(numbered, r.id) }) })
+              setC({ ...c, seller_id: r.id, ...(ship.contract || pdfNo(ship.contract_pdf) ? {} : { no: nextNo(numbered, r.id), inv_no: nextNo(numbered, r.id) }) })
             }} />
           <Card title="Банк поставщика (для счёта)">
             {([['bin', 'БИН'], ['iik', 'ИИК (RUB)'], ['kbe', 'Кбе'], ['bank', 'Банк'], ['bik', 'БИК']] as const).map(([k, l]) =>
               <F key={k} label={l}><input value={bank[k] ?? ''} onChange={e => setBank({ ...bank, [k]: e.target.value })} className={inp} /></F>)}
           </Card>
         </div>
-        <Doc c={c} buyer={buyer} seller={seller} bank={bank} />
+        <div className="min-w-0 space-y-3">
+          {isPdf(ship.contract_pdf) && (
+            <div className="flex gap-5 border-b border-slate-200/70">
+              {([['pdf', 'Загруженный договор'], ['doc', 'Шаблон']] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setView(k)}
+                  className={cn('-mb-px border-b-2 pb-2.5 text-[13px]', view === k ? 'border-slate-900 font-semibold text-slate-900' : 'border-transparent font-medium text-slate-400 hover:text-slate-700')}>{l}</button>
+              ))}
+            </div>
+          )}
+          {view === 'pdf' && ship.contract_pdf
+            ? <iframe src={ship.contract_pdf} title="Загруженный договор" className="h-[80vh] w-full rounded-xl border border-slate-200 bg-white" />
+            : <Doc c={c} buyer={buyer} seller={seller} bank={bank} />}
+        </div>
       </div>
     </div>
   )

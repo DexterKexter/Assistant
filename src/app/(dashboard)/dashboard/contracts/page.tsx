@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { Chip } from '@/components/chip'
 import { fmtDate } from '@/lib/utils'
-import type { ContractData } from '@/lib/contract'
+import { pdfNo, type ContractData } from '@/lib/contract'
 
 type Row = {
   id: string; container_number: string | null; contract_pdf: string | null; contract: ContractData | null
@@ -49,7 +49,7 @@ export default function ContractsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return rows.filter(r => (tab === 'all' || (tab === 'has') === has(r)) &&
-      (!q || [r.container_number, r.client?.name, r.recipient?.name, r.contract?.no].some(v => v?.toLowerCase().includes(q))))
+      (!q || [r.container_number, r.client?.name, r.recipient?.name, r.contract?.no ?? pdfNo(r.contract_pdf)].some(v => v?.toLowerCase().includes(q))))
   }, [rows, tab, search])
   useEffect(() => setShown(50), [tab, search])
   useEffect(() => {
@@ -82,7 +82,8 @@ export default function ContractsPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-[13px] font-semibold text-slate-900">{r.container_number || '—'}</span>
-                    {r.contract?.no && <span className="text-[12px] text-slate-500">№ {r.contract.no} от {fmtDate(r.contract.date)}</span>}
+                    {r.contract?.no ? <span className="text-[12px] text-slate-500">№ {r.contract.no} от {fmtDate(r.contract.date)}</span>
+                      : pdfNo(r.contract_pdf) && <span className="text-[12px] text-slate-500">№ {pdfNo(r.contract_pdf)}</span>}
                   </div>
                   <p className="truncate text-[12px] text-slate-500">{r.client?.name || '—'} · {r.recipient?.name || '—'}</p>
                 </div>
