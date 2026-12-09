@@ -401,7 +401,7 @@ const BL_ETA_DAYS = 5
 const ru = (d: string) => d.split('-').reverse().join('.')
 export const blEta = (date: string) => new Date(Date.parse(date) + BL_ETA_DAYS * 86400000).toISOString().slice(0, 10)
 
-// One message per /BL to every declarant and every «Авто» person with Telegram: what sailed, when it reaches KZ.
+// One message per /BL to every declarant and every «Авто» person with Telegram, and to their groups: what sailed, when it reaches KZ.
 export function blMessages(rows: { container_number: string | null; container_size: number | null; destination_station: string | null; destination_city: string | null; weight_tons: number | null; client: string | null; bl: { vessel: string | null; consignee: string | null; type: string | null; cargo_kg?: number | null; date: string | null; at: string } }[]) {
   const first = rows[0].bl
   const loaded = first.date ?? first.at
@@ -431,7 +431,18 @@ async function blNotify(db: SupabaseClient, ids: string[]) {
   const { data: people } = await db.from('profiles').select('role, telegram_id').in('role', ['declarant', 'auto']).not('telegram_id', 'is', null)
   // ponytail: one message; past ~25 containers it would hit Telegram's 4096 chars — split then.
   for (const p of people ?? []) await tg('sendMessage', { chat_id: p.telegram_id, text: p.role === 'auto' ? text.auto : text.declarants }).catch(() => {})
+  await toGroups(text.declarants, text.auto)
 }
+
+// ponytail: group ids hardcoded like the customs routes; move to env if a group changes.
+const RASTAMOZHKA_CHAT = -1006035003727 // «Растаможка»
+const AUTO_CHAT = -1006093405548 // «Авто перевозка»
+// The «Растаможка» group never sees client names.
+const noClient = (t: string) => t.split('\n').filter(l => !l.startsWith('👤 ')).join('\n')
+const toGroups = (customs: string, auto: string) => Promise.all([
+  tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: noClient(customs) }).catch(e => console.error('tg customs group', e)),
+  tg('sendMessage', { chat_id: AUTO_CHAT, text: auto }).catch(e => console.error('tg auto group', e)),
+])
 
 // The weighbridge photo is confirmed = loading is over: the shipment's / client's manager gets a Telegram message
 // to ask the client for the packing list. No manager with Telegram → every admin.
@@ -696,9 +707,10 @@ export const nearKzText = (rows: Near[]) => [
   '', '✅ Нужно: машина к выходу с таможни · реквизиты клиента · оплата', '📋 Задачи — у менеджеров клиентов на сайте',
 ].join('\n')
 
-// One message for the whole tracking to every admin / manager with Telegram.
+// One message for the whole tracking to every admin / manager with Telegram, and to the «Растаможка» and «Авто перевозка» groups.
 async function nearKz(db: SupabaseClient, rows: Near[]) {
   const { data: staff } = await db.from('profiles').select('telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
   // ponytail: past ~30 containers it would hit Telegram's 4096 chars — split then.
   for (const p of staff ?? []) await tg('sendMessage', { chat_id: p.telegram_id, text: nearKzText(rows) }).catch(() => {})
+  await toGroups(nearKzText(rows), nearKzText(rows))
 }
