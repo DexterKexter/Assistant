@@ -10,9 +10,12 @@ type Ship = {
   clients: { name: string; manager_id: string | null; is_test: boolean | null } | null
 }
 
-// Daily 10:00 Almaty (pg_cron): weighed containers still without the client's packing list or invoice.
-// Every admin (director included) gets the whole list, each manager only their own. Takes no input; the day is
-// claimed in tg_daily_sent before sending, so extra calls the same day send nothing.
+const RASTAMOZHKA_CHAT = -1006035003727
+
+// Daily 10:00 and 18:00 Almaty (pg_cron): weighed containers still without the client's packing list or invoice.
+// The «Растаможка» group gets the whole list both times. In the morning also in private: every admin (director
+// included) the whole list, each manager only their own. Takes no input; each half of the day is claimed in
+// tg_daily_sent before sending, so extra calls send nothing.
 export async function POST() {
   const db = createServiceClient()
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
@@ -27,7 +30,8 @@ export async function POST() {
   const rows = ships.map(s => ({ s, n: packingNeeds(s, (links ?? []).filter(l => l.shipment_id === s.id)) })).filter(r => !r.n.done)
   if (!rows.length) return Response.json({ sent: 0 })
 
-  const { error } = await db.from('tg_daily_sent').insert({ kind: 'papers', day: today })
+  const evening = Number(new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Almaty', hour: '2-digit' })) >= 14
+  const { error } = await db.from('tg_daily_sent').insert({ kind: evening ? 'papers-evening' : 'papers', day: today })
   if (error) return Response.json({ sent: 0, already: true })
 
   const owner = (s: Ship) => s.manager_id ?? s.clients?.manager_id ?? null
@@ -47,8 +51,10 @@ export async function POST() {
     ].join('\n')),
   ].join('\n').slice(0, 4000)
 
-  const { data: staff } = await db.from('profiles').select('id, role, telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
   let sent = 0
+  if ((await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: text(rows), link_preview_options: { is_disabled: true } }).catch(() => null))?.ok) sent++
+  if (evening) return Response.json({ sent })
+  const { data: staff } = await db.from('profiles').select('id, role, telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
   for (const p of staff ?? []) {
     const list = p.role === 'admin' ? rows : rows.filter(r => owner(r.s) === p.id)
     if (!list.length) continue
