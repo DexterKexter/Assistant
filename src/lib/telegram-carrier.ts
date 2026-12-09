@@ -445,7 +445,7 @@ const toGroups = (customs: string, auto: string) => Promise.all([
 ])
 
 // The weighbridge photo is confirmed = loading is over: the shipment's / client's manager gets a Telegram message
-// to ask the client for the packing list. No manager with Telegram → every admin.
+// to ask the client for the invoice and the packing list (no manager with Telegram → every admin); every declarant gets it too.
 async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: number | null) {
   const { data: s } = await db.from('shipments')
     .select('container_number, container_size, origin, destination_city, manager_id, clients(name, manager_id)').eq('id', shipmentId).single()
@@ -459,9 +459,10 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
     `Клиент: ${client?.name ?? '—'}${s.origin || s.destination_city ? ` · ${[s.origin, s.destination_city].filter(Boolean).join(' → ')}` : ''}`,
     ...(cargoKg ? [`Вес груза: ${cargoKg.toLocaleString('ru-RU')} кг`] : []),
     '',
-    'Нужно: запросить загрузочный лист у клиента',
+    'Нужно: запросить у клиента инвойс и загрузочный лист',
   ].join('\n')
-  for (const p of to.length ? to : (staff ?? []).filter(p => p.role === 'admin')) await tg('sendMessage', { chat_id: p.telegram_id, text }).catch(() => {})
+  const managers = to.length ? to : (staff ?? []).filter(p => p.role === 'admin')
+  for (const p of [...managers, ...(staff ?? []).filter(p => p.role === 'declarant')]) await tg('sendMessage', { chat_id: p.telegram_id, text }).catch(() => {})
 }
 
 // «Бот, разбери этот снимок» from the director / owner: read a weighbridge ticket and report it, nothing is saved.
