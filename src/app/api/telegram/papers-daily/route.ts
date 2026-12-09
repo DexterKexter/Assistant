@@ -13,7 +13,8 @@ const RASTAMOZHKA_CHAT = -1006035003727
 
 // Daily 10:00 and 18:00 Almaty (pg_cron): weighed containers still without the client's packing list or invoice.
 // The «Растаможка» group gets the whole list both times. In the morning also in private: every admin (director
-// included) the whole list, each manager only their own. Takes no input; each half of the day is claimed in
+// included) the whole list, each manager their own without a packing list, each declarant those without an invoice.
+// Takes no input; each half of the day is claimed in
 // tg_daily_sent before sending, so extra calls send nothing.
 export async function POST() {
   const db = createServiceClient()
@@ -52,9 +53,9 @@ export async function POST() {
   let sent = 0
   if ((await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: text(rows), link_preview_options: { is_disabled: true } }).catch(() => null))?.ok) sent++
   if (evening) return Response.json({ sent })
-  const { data: staff } = await db.from('profiles').select('id, role, telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
+  const { data: staff } = await db.from('profiles').select('id, role, telegram_id').in('role', ['admin', 'manager', 'declarant']).not('telegram_id', 'is', null)
   for (const p of staff ?? []) {
-    const list = p.role === 'admin' ? rows : rows.filter(r => owner(r.s) === p.id)
+    const list = p.role === 'admin' ? rows : p.role === 'manager' ? rows.filter(r => owner(r.s) === p.id && r.n.list !== 'have') : rows.filter(r => !r.n.invoice)
     if (!list.length) continue
     const res = await tg('sendMessage', { chat_id: p.telegram_id, text: text(list), link_preview_options: { is_disabled: true } }).catch(() => null)
     if (res?.ok) sent++
