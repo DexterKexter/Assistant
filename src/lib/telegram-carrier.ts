@@ -426,8 +426,11 @@ export function blMessages(rows: { container_number: string | null; container_si
   return {
     declarants: [...head, ...rows.map(r => box(r, `🏢 Получатель: ${r.bl.consignee ?? '—'}`)),
       '', '📝 Нужно подготовить декларацию · карточки на сайте → Таможня'].join('\n'),
-    auto: [...head, ...rows.map(r => box(r, `📍 ${r.destination_station ?? '—'} → ${r.destination_city ?? '—'}`)),
-      '', '🚛 Нужна машина к прибытию · на сайте → Авто'].join('\n'),
+    // Truck people need only: which container, whose, where to, how heavy, when it lands.
+    auto: [`🚢 На судне, в КЗ ≈ ${ru(blEta(loaded)).slice(0, 5)}`, ...rows.map(r => {
+      const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
+      return `📦 ${[`${r.container_number ?? '—'} ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '')}`.trim(), r.client, r.destination_city, w && `${(w / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} т`].filter(Boolean).join(' · ')}`
+    })].join('\n'),
   }
 }
 
@@ -715,11 +718,9 @@ async function preBorder(db: SupabaseClient, shipmentId: string, now: string): P
   return { container: s.container_number, size: s.container_size, client: client?.name ?? null, station: s.destination_station, city: s.destination_city, now }
 }
 
-export const nearKzText = (rows: Near[]) => [
-  `🚛 Подходят к Казахстану — ${rows.length} конт.`,
-  ...rows.flatMap(r => ['', `📦 ${r.container}${r.size ? ` · ${r.size}'` : ''}`, `👤 ${r.client ?? '—'}`,
-    `📍 Сейчас: ${r.now}`, `🇰🇿 ${r.station ?? '—'} → ${r.city ?? '—'}`]),
-  '', '✅ Нужно: машина к выходу с таможни · реквизиты клиента · оплата', '📋 Задачи — у менеджеров клиентов на сайте',
+export const nearKzText = (rows: Near[], client = true) => [
+  '🚛 Подходят к КЗ — нужна машина к выходу с таможни',
+  ...rows.map(r => `📦 ${[`${r.container}${r.size ? ` ${r.size}'` : ''}`, client && r.client, r.city].filter(Boolean).join(' · ')}`),
 ].join('\n')
 
 // One message for the whole tracking to every admin / manager with Telegram, and to the «Растаможка» and «Авто перевозка» groups.
@@ -727,7 +728,7 @@ async function nearKz(db: SupabaseClient, rows: Near[]) {
   const { data: staff } = await db.from('profiles').select('telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
   // ponytail: past ~30 containers it would hit Telegram's 4096 chars — split then.
   for (const p of staff ?? []) await tg('sendMessage', { chat_id: p.telegram_id, text: nearKzText(rows) }).catch(() => {})
-  await toGroups(nearKzText(rows), nearKzText(rows))
+  await toGroups(nearKzText(rows, false), nearKzText(rows))
 }
 
 // «/list» in a carrier group: its last 10 requests, each with how far it got — from «waiting for Accepted» to delivered.
