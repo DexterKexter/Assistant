@@ -62,6 +62,6 @@ export async function POST(req: Request, ctx: RouteContext<'/api/load/[token]'>)
     ]
     await db.from('shipment_comments').insert({ shipment_id: link.shipment_id, author_id: link.created_by, content: lines.join('\n') })
   }
-  await toDeclarants(db, link.shipment_id, r.items, files.length, link.submit_count > 0)
+  await toDeclarants(db, link.shipment_id, r.items, files.length, link.submit_count > 0, invoices.length)
   return Response.json({ ok: true })
 }

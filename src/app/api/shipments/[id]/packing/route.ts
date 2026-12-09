@@ -42,7 +42,9 @@ export async function POST(req: Request, ctx: RouteContext<'/api/shipments/[id]/
   if (mode === 'invoice') {
     if (!url) return Response.json({ error: 'Нет файла' }, { status: 400 })
     const { error } = await db.from('shipments').update({ ...files, invoice_at: today }).eq('id', id)
-    return error ? Response.json({ error: 'Не удалось сохранить' }, { status: 500 }) : Response.json({ url })
+    if (error) return Response.json({ error: 'Не удалось сохранить' }, { status: 500 })
+    await toDeclarants(db, id, [], 0, false, 1)
+    return Response.json({ url })
   }
 
   if (mode === 'list') {
