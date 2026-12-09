@@ -611,38 +611,42 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
 
 // owner: 'ours' = shipment of this group's carrier (status saved), 'other' = another carrier's shipment, absent = not in the system.
 // filled: container → what this tracking set in the shipment («Port Бандар-Аббас 02.12.2026»).
-export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean, filled = new Map<string, string>()) {
+// ru = staff in the private chat: Russian texts.
+const RU_FIELD: Record<string, string> = { Departure: 'Отправка', Port: 'Порт', Transit: 'Транзит', 'KZ border': 'Граница КЗ', Customs: 'Таможня' }
+export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean, filled = new Map<string, string>(), ru = false) {
   const ok = rows.filter(r => owner.get(r.container) === 'ours')
   const list = (title: string, items: TrackRow[]) => (items.length ? ['', `${title} (${items.length}):`, ...items.map(r => `${r.container} — ${r.status}`)] : [])
+  const upd = (l: string) => ru ? `записано в перевозку: ${l.replace(/^(Departure|Port|Transit|KZ border|Customs)/, w => RU_FIELD[w])}` : `shipment updated: ${l}`
   return [
-    saved ? `✅ Tracking updated — ${ok.length} of ${rows.length} containers` : `📍 Tracking — ${rows.length} containers (not saved: this group is not linked to a carrier)`,
-    '', ...(saved ? ok : rows).map(r => `${r.container} — ${r.status}${filled.has(r.container) ? `\n   ↳ shipment updated: ${filled.get(r.container)}` : ''}`),
+    saved ? (ru ? `✅ Трекинг обновлён — ${ok.length} из ${rows.length} конт.` : `✅ Tracking updated — ${ok.length} of ${rows.length} containers`) : `📍 Tracking — ${rows.length} containers (not saved: this group is not linked to a carrier)`,
+    '', ...(saved ? ok : rows).map(r => `${r.container} — ${r.status}${filled.has(r.container) ? `\n   ↳ ${upd(filled.get(r.container)!)}` : ''}`),
     ...(saved ? [
       ...list('⛔ Another carrier’s shipment — not updated', rows.filter(r => owner.get(r.container) === 'other')),
-      ...list('⚠️ Check the number — not updated', rows.filter(r => !owner.has(r.container) && !containerValid(r.container))),
-      ...list('❓ Not in our system — not updated', rows.filter(r => !owner.has(r.container) && containerValid(r.container))),
+      ...list(ru ? '⚠️ Проверьте номер — не обновлено' : '⚠️ Check the number — not updated', rows.filter(r => !owner.has(r.container) && !containerValid(r.container))),
+      ...list(ru ? '❓ Нет в базе — не обновлено' : '❓ Not in our system — not updated', rows.filter(r => !owner.has(r.container) && containerValid(r.container))),
     ] : []),
   ].join('\n')
 }
 
 // force = the message asked for it («tracking», «статусы»…): then the bot also answers when it found nothing.
-export async function tracking(chatId: number, replyTo: number, text: string, file: TgFile | undefined, force: boolean) {
+// staff = a manager / admin in the private chat (carrier with no group): any carrier's shipment, texts in Russian.
+export async function tracking(chatId: number, replyTo: number, text: string, file: TgFile | undefined, force: boolean, staff = false) {
   const say = (t: string) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: replyTo } })
   let rows: TrackRow[]
   try { rows = await readTracking(text, file) } catch (e) {
     console.error('tracking read', e)
-    return force ? say('⚠️ Could not read the tracking. Please send it as a photo, PDF, .xlsx or text.') : undefined
+    return force ? say(staff ? '⚠️ Не удалось прочитать трекинг. Пришлите фото, PDF, .xlsx или текст.' : '⚠️ Could not read the tracking. Please send it as a photo, PDF, .xlsx or text.') : undefined
   }
   // ponytail: without the command word one container is ordinary chat, not a tracking list.
-  if (rows.length < (force ? 1 : 2)) return force ? say('⚠️ No container statuses found in this message.') : undefined
+  if (rows.length < (force ? 1 : 2)) return force ? say(staff ? '⚠️ Статусов контейнеров не нашёл.' : '⚠️ No container statuses found in this message.') : undefined
   const db = createServiceClient()
-  const { data: carrier } = await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
+  const { data: carrier } = staff ? { data: null } : await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
   const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, port, via, pre_border_at')
     .in('container_number', rows.map(r => r.container)).order('created_at', { ascending: false })
   const pick = new Map<string, NonNullable<typeof ships>[number]>()
   // The same number can sit on several shipments: this carrier's own one first, then one still on the way.
   for (const ours of [true, false]) for (const open of [true, false]) for (const s of ships ?? []) {
-    if (!pick.has(s.container_number) && (!ours || s.carrier_id === carrier?.id) && (!open || (!s.delivery_date && !s.is_completed))) pick.set(s.container_number, s)
+    if (!pick.has(s.container_number) && (!ours || staff || s.carrier_id === carrier?.id) && (!open || (!s.delivery_date && !s.is_completed))) pick.set(s.container_number, s)
   }
   const owner = new Map<string, 'ours' | 'other'>()
   const filled = new Map<string, string>()
@@ -651,7 +655,7 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
   for (const r of rows) {
     const s = pick.get(r.container)
     if (!s) continue
-    const ours = !!carrier && s.carrier_id === carrier.id
+    const ours = staff || (!!carrier && s.carrier_id === carrier.id)
     if (ours) {
       const p = trackPatch(r, s, now.slice(0, 10))
       const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now, ...p?.patch }).eq('id', s.id)
@@ -665,7 +669,7 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
     owner.set(r.container, ours ? 'ours' : 'other')
   }
   if (near.length) await nearKz(db, near).catch(e => console.error('near kz', e))
-  return say(trackingText(rows, owner, !!carrier, filled))
+  return say(trackingText(rows, owner, staff || !!carrier, filled, staff))
 }
 
 // The container is one point away from Kazakhstan: the client's manager gets tasks (truck after customs, client's

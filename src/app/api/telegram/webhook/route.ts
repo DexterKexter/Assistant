@@ -39,6 +39,8 @@ const TICKET_READERS = [DIRECTOR, 2083571615]
 // about the photo goes to the assistant together with the image.
 const PARSE_ASK = /разбер|разбор|распозна|прочитай|\b(parse|read|scan|extract)\b/i
 const TRACK_CMD = /tracking|трек|слежен|status|статус/i
+// Private chat: only at the start, so «какой статус у …» still goes to the assistant.
+const DM_TRACK = /^\/?(track|tracking|трекинг|трек|слежение)(?![\p{L}\p{N}_])/iu
 const docFile = (x?: { photo?: TgFile[]; document?: TgFile }) =>
   x?.photo?.at(-1) ?? (x?.document?.mime_type?.match(/^(image\/|application\/pdf)/) ? x.document : undefined)
 // \b is ASCII-only in JS, hence the Unicode lookahead for «бот».
@@ -185,6 +187,15 @@ export async function POST(req: Request) {
   if (m.chat.type === 'private') {
     const own = m.text ?? m.caption ?? ''
     const file = docFile(m) ?? (BL_CMD.test(own) ? docFile(m.reply_to_message) : undefined)
+    // Tracking from a carrier with no Telegram group: «трекинг» / «/track» as the text, the caption or a reply to the file.
+    const track = DM_TRACK.test(own) ? docFile(m) ?? (isXlsx(m.document) ? m.document : undefined) ?? docFile(m.reply_to_message) ?? (isXlsx(m.reply_to_message?.document) ? m.reply_to_message!.document : undefined) : undefined
+    if (DM_TRACK.test(own) && (track || containersIn(own).length)) {
+      const { data: p } = await db.from('profiles').select('role').eq('telegram_id', m.from.id).maybeSingle()
+      if (p && ['admin', 'manager'].includes(p.role)) {
+        after(() => tracking(m.chat.id, m.message_id, own, track, true, true))
+        return Response.json({ ok: true })
+      }
+    }
     if (BL_CMD.test(own) || file) {
       const { data: p } = await db.from('profiles').select('role').eq('telegram_id', m.from.id).maybeSingle()
       if (p && ['admin', 'manager'].includes(p.role)) {
