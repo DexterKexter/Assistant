@@ -1,6 +1,6 @@
 // Run: OPENROUTER_API_KEY=x npx tsx src/lib/telegram-carrier.test.ts
 import assert from 'node:assert/strict'
-import { trackPatch, cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText, trackStatus, xlsxText } from './telegram-carrier'
+import { trackPatch, requestListText, cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText, trackStatus, xlsxText } from './telegram-carrier'
 
 assert.deepEqual(parseProvided('request 0022 container provided'), { number: 22, container: null, said: true })
 assert.deepEqual(parseProvided('Request #0022 container provided msku 123456 5'), { number: 22, container: 'MSKU1234565', said: true })
@@ -52,3 +52,10 @@ assert.equal(trackPatch({ milestone: 'at_kz_border', date: '2026-12-09' }, {}, '
 assert.deepEqual(trackPatch({ milestone: 'at_kz_border', date: '', stop: 'Баку' }, {}, '2026-12-04')?.patch, { arrival_date: '2026-12-04' }) // no date in the row = the day it was sent; no place field for the border
 assert.equal(trackPatch({ milestone: 'none', date: '2026-12-01' }, {}, '2026-12-04'), null)
 assert.deepEqual(trackPatch({ milestone: 'kz_customs', date: '2026-12-03' }, {}, '2026-12-04')?.patch, { customs_date: '2026-12-03' })
+
+const req = { request_number: 31, container_size: 40, loading_date: '2026-12-12', container_number: null, carrier_accepted_at: null, carrier_provided_at: null, shipments: null }
+const ship = { container_number: 'MSKU1234567', weight_tons: 24.5, bl_at: null, departure_date: null, arrival_date: null, delivery_date: null, is_completed: false }
+assert.equal(requestListText([req, { ...req, request_number: 30, carrier_accepted_at: 'x', carrier_provided_at: 'x', shipments: ship }]),
+  '📋 Last 2 requests\n\n#0031 · 40HQ · 📅 12.12\n⏳ Waiting for “Accepted”\n\n#0030 · 40HQ · 📅 12.12 · MSKU1234567\n⚖️ Loaded · 24,500 kg')
+assert.equal(requestListText([]), '📋 No requests in this group yet.')
+console.log('ok list')

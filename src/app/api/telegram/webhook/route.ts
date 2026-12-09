@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { BL_CMD, billOfLading, blButton, containersIn, download, isProvided, isXlsx, parseTicket, provided, providedButton, tracking, waybillButton } from '@/lib/telegram-carrier'
+import { BL_CMD, billOfLading, blButton, containersIn, download, isProvided, isXlsx, parseTicket, provided, providedButton, requestList, tracking, waybillButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
@@ -243,6 +243,10 @@ export async function POST(req: Request) {
   // or a photo replying to that command. Photo reading takes a while, so after the 200.
   if (m.chat.type !== 'private' && !STAFF_GROUPS.includes(m.chat.id)) {
     const own = m.text ?? m.caption ?? ''
+    if (/^\/list(@sti_log_bot)?$/i.test(own.trim())) {
+      after(() => requestList(m.chat.id, m.message_id))
+      return Response.json({ ok: true })
+    }
     // A photo, or a PDF/image sent as a file (port waybills often come as PDF).
     const file = m.photo?.at(-1) ?? (m.document?.mime_type?.match(/^(image\/|application\/pdf)/) ? m.document : undefined)
     // Bill of lading: "/BL" as the caption, as a reply to the file, or sent by the same person in the last 15 minutes
