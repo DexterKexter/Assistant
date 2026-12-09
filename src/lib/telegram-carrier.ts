@@ -723,9 +723,20 @@ async function preBorder(db: SupabaseClient, shipmentId: string, now: string): P
   return { container: s.container_number, size: s.container_size, client: client?.name ?? null, station: s.destination_station, city: s.destination_city, now }
 }
 
+// Days from the last point before KZ to the KZ border: sea from the Caspian ports, 2 from the Chinese border.
+// ponytail: other crossings (Serakhs, Russia) unknown — no estimate until someone gives the days.
+export const daysToKz = (now: string) =>
+  /amirabad|амирабад|baku|баку|turkmenbashi|туркменбаш|alat|алят/i.test(now) ? BL_ETA_DAYS
+    : /khorgos|хоргос|alashankou|алашанькоу/i.test(now) ? 2 : null
+const inDays = (n: number, place: string) => `≈ через ${n} дн. в ${place} (${ru(new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)).slice(0, 5)})`
+
 export const nearKzText = (rows: Near[], client = true) => [
   '🚛 В пути, подходят к КЗ',
-  ...rows.map(r => `📦 ${[`${r.container}${r.size ? ` ${r.size}'` : ''}`, client && r.client && `👤 ${r.client}`, r.city && `📍 ${r.city}`].filter(Boolean).join(' · ')}`),
+  ...rows.map(r => {
+    const d = daysToKz(r.now)
+    return `📦 ${[`${r.container}${r.size ? ` ${r.size}'` : ''}`, client && r.client && `👤 ${r.client}`, r.city && `📍 ${r.city}`,
+      d && `🇰🇿 ${inDays(d, r.station ?? 'КЗ')}`].filter(Boolean).join(' · ')}`
+  }),
 ].join('\n')
 
 // One message for the whole tracking to every admin / manager with Telegram, and to the «Растаможка» and «Авто перевозка» groups.
