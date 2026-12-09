@@ -429,7 +429,7 @@ export function blMessages(rows: { container_number: string | null; container_si
     // Truck people need only: which container, whose, where to, how heavy, when it lands.
     auto: [`🚢 На судне, в КЗ ≈ ${ru(blEta(loaded)).slice(0, 5)}`, ...rows.map(r => {
       const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
-      return `📦 ${[`${r.container_number ?? '—'} ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '')}`.trim(), r.client, r.destination_city, w && `${(w / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} т`].filter(Boolean).join(' · ')}`
+      return `📦 ${[`${r.container_number ?? '—'} ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '')}`.trim(), r.client && `👤 ${r.client}`, r.destination_city && `📍 ${r.destination_city}`, w && `⚖️ ${(w / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} т`].filter(Boolean).join(' · ')}`
     })].join('\n'),
   }
 }
@@ -720,7 +720,7 @@ async function preBorder(db: SupabaseClient, shipmentId: string, now: string): P
 
 export const nearKzText = (rows: Near[], client = true) => [
   '🚛 В пути, подходят к КЗ',
-  ...rows.map(r => `📦 ${[`${r.container}${r.size ? ` ${r.size}'` : ''}`, client && r.client, r.city].filter(Boolean).join(' · ')}`),
+  ...rows.map(r => `📦 ${[`${r.container}${r.size ? ` ${r.size}'` : ''}`, client && r.client && `👤 ${r.client}`, r.city && `📍 ${r.city}`].filter(Boolean).join(' · ')}`),
 ].join('\n')
 
 // One message for the whole tracking to every admin / manager with Telegram, and to the «Растаможка» and «Авто перевозка» groups.
