@@ -11,21 +11,21 @@ import { fmtDate } from '@/lib/utils'
 import { paidUsd } from '@/lib/supplier-debt'
 import { CUSTOMS_CATEGORY, customsAmount, customsDebt, noAmountReason } from '@/lib/customs-debt'
 
-type Row = { id: string; container_number: string | null; release_date: string; weight_tons: number | null; customs_cost: number | null; estimate?: number | null; client: { name: string } | null }
+type Row = { id: string; container_number: string | null; release_date: string; weight_tons: number | null; estimate?: number | null; client: { name: string } | null }
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
 
-// Released containers, page by page (the database returns at most 1000 rows per request), with the grid price where none was typed in.
+// Released containers, page by page (the database returns at most 1000 rows per request), with the grid price for those that have a weight.
 async function loadReleased(): Promise<Row[]> {
   const db = createClient()
   const out: Row[] = []
   for (let from = 0; ; from += 1000) {
-    const { data } = await db.from('shipments').select('id, container_number, release_date, weight_tons, customs_cost, client:clients(name)')
+    const { data } = await db.from('shipments').select('id, container_number, release_date, weight_tons, client:clients(name)')
       .not('release_date', 'is', null).order('release_date', { ascending: false }).order('id').range(from, from + 999)
     out.push(...((data as unknown as Row[]) ?? []))
     if (!data || data.length < 1000) break
   }
-  const missing = out.filter(s => s.customs_cost == null && Number(s.weight_tons) > 0).map(s => s.id)
+  const missing = out.filter(s => Number(s.weight_tons) > 0).map(s => s.id)
   if (!missing.length) return out
   const { data: est } = await db.rpc('customs_estimates', { ids: missing })
   const byId = new Map((est as { id: string; amount: number }[] | null ?? []).map(e => [e.id, Number(e.amount)]))
@@ -78,7 +78,7 @@ export function CustomsDebt() {
                       <p className="truncate text-[12px] text-slate-400">{[s.client?.name, `выпущен ${fmtDate(s.release_date)}`, Number(s.weight_tons) > 0 && `${Number(s.weight_tons).toLocaleString('ru-RU')} т`].filter(Boolean).join(' · ')}</p>
                     </div>
                     {amount == null ? <Chip tone="amber">{noAmountReason(s)}</Chip>
-                      : <p className="shrink-0 text-[14px] font-semibold tabular-nums text-slate-900" title={s.customs_cost == null ? 'по сетке' : 'указано в карточке'}>{usd(amount)}</p>}
+                      : <p className="shrink-0 text-[14px] font-semibold tabular-nums text-slate-900">{usd(amount)}</p>}
                   </Link>
                 </li>
               )

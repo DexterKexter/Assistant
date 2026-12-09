@@ -14,6 +14,8 @@ import { CustomsDebt } from './debt'
 type Row = { id: string; direction: string; container_size: number | null; container_owner: string | null; weight_t: number | null; amount: number }
 
 const DIRECTIONS = ['РК', 'РФ', 'РК → РФ'].map(v => ({ value: v, label: v }))
+// The grid knows two kinds; a shipment's container type is folded into them by customs_owner() in the database.
+const OWNERS = ['Собственный', 'Арендованный'].map(v => ({ value: v, label: v }))
 const SIZES = ['20', '40', '45'].map(v => ({ value: v, label: `${v} фт` }))
 const inp = 'h-9 w-full rounded-lg border border-transparent bg-transparent px-2.5 text-[13px] tabular-nums text-slate-800 outline-none placeholder:text-slate-300 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:ring-1 focus:ring-indigo-400'
 const newInp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] tabular-nums text-slate-800 outline-none placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400'
@@ -27,18 +29,16 @@ const order = (a: Row, b: Row) => DIRECTIONS.findIndex(d => d.value === a.direct
 const COLS = 'id, direction, container_size, container_owner, weight_t, amount'
 const emptyDraft = { direction: 'РК', container_size: '40', container_owner: '', weight_t: '', amount: '' }
 
-// Финансы → Растаможка: one flat price table — destination, container size, ownership (Справочники), weight, price (USD).
+// Финансы → Растаможка: one flat price table — destination, container size, ownership (ours or rented), weight, price (USD).
 // Every cell is edited in place; the last row adds a new one. RLS lets only customs_access people in.
 export default function CustomsPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null)
   const [grid, setGrid] = useState<Row[]>([])
-  const [owners, setOwners] = useState<{ value: string; label: string }[]>([])
   const [draft, setDraft] = useState(emptyDraft)
   const [error, setError] = useState('')
   const db = createClient()
 
   useEffect(() => {
-    db.from('reference_items').select('name').eq('category', 'container_type').order('name').then(({ data }) => setOwners((data ?? []).map(r => ({ value: r.name, label: r.name }))))
     db.rpc('can_see_customs').then(({ data }) => {
       setAllowed(!!data)
       if (data) db.from('customs_grid').select(COLS).then(({ data }) => setGrid((data ?? []).map(toRow)))
@@ -50,11 +50,6 @@ export default function CustomsPage() {
     setGrid(g => g.map(r => (r.id === id ? { ...r, ...patch } : r)))
     // A typed price replaces the old «4300 + 500 + 600» breakdown.
     fail('Не сохранилось', (await db.from('customs_grid').update({ ...patch, ...('amount' in patch && { parts: null }) }).eq('id', id)).error)
-  }
-  // Ownership missing from Справочники is added there right away.
-  const addOwner = async (name: string) => {
-    if (!fail('Не добавилось в справочник', (await db.from('reference_items').insert({ category: 'container_type', name })).error))
-      setOwners(o => [...o, { value: name, label: name }].sort((a, b) => a.label.localeCompare(b.label, 'ru')))
   }
   const add = async (e: FormEvent) => {
     e.preventDefault()
@@ -97,7 +92,7 @@ export default function CustomsPage() {
                   <li key={`${r.id}-${r.weight_t}-${r.amount}`} className={`${cols} group px-4 py-1.5`}>
                     <SearchableSelect options={DIRECTIONS} value={r.direction} onChange={v => v && save(r.id, { direction: v })} />
                     <SearchableSelect options={SIZES} value={r.container_size == null ? '' : String(r.container_size)} placeholder="—" onChange={v => save(r.id, { container_size: v ? Number(v) : null })} />
-                    <SearchableSelect options={owners} value={r.container_owner ?? ''} placeholder="—" onCreate={addOwner} onChange={v => save(r.id, { container_owner: v || null })} />
+                    <SearchableSelect options={OWNERS} value={r.container_owner ?? ''} placeholder="—" onChange={v => save(r.id, { container_owner: v || null })} />
                     <input inputMode="decimal" className={inp} defaultValue={r.weight_t ?? ''} placeholder="—" aria-label="Вес до, т"
                       onBlur={e => { const v = n(e.target.value); if (v !== r.weight_t) save(r.id, { weight_t: v }) }} />
                     <input inputMode="decimal" className={`${inp} text-right font-semibold`} defaultValue={r.amount} aria-label="Цена, $"
@@ -111,7 +106,7 @@ export default function CustomsPage() {
                   <form onSubmit={add} className={`${cols} bg-slate-50/60 px-4 py-2`}>
                     <SearchableSelect options={DIRECTIONS} value={draft.direction} onChange={v => v && setDraft({ ...draft, direction: v })} />
                     <SearchableSelect options={SIZES} value={draft.container_size} placeholder="Контейнер" onChange={v => setDraft({ ...draft, container_size: v })} />
-                    <SearchableSelect options={owners} value={draft.container_owner} placeholder="Собственность" onCreate={addOwner} onChange={v => setDraft({ ...draft, container_owner: v })} />
+                    <SearchableSelect options={OWNERS} value={draft.container_owner} placeholder="Собственность" onChange={v => setDraft({ ...draft, container_owner: v })} />
                     <input inputMode="decimal" placeholder="Вес до" className={newInp} value={draft.weight_t} onChange={e => setDraft({ ...draft, weight_t: e.target.value })} aria-label="Вес до, т" />
                     <input inputMode="decimal" placeholder="Цена" className={`${newInp} text-right`} value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} aria-label="Цена, $" />
                     <button type="submit" aria-label="Добавить строку" className="flex size-9 items-center justify-center rounded-lg bg-slate-900 text-white hover:bg-slate-800"><Plus className="size-4" /></button>
