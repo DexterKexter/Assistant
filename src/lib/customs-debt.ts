@@ -1,0 +1,18 @@
+// What we owe for customs clearance. A container counts once it is released (release_date). Its amount is the
+// «Растаможка» typed in the card, else the grid price for its weight (customs_estimates in the database).
+// No amount (no weight, or no grid row for it) = left out of the debt and listed apart until it is filled in.
+// Paid = expense operations with this category; one running total, not tied to a container.
+export const CUSTOMS_CATEGORY = 'Растаможка'
+
+export type ReleasedShipment = { customs_cost: number | null; weight_tons: number | null; estimate?: number | null }
+
+export const customsAmount = (s: ReleasedShipment): number | null => s.customs_cost ?? s.estimate ?? null
+
+// Why a released container has no amount.
+export const noAmountReason = (s: ReleasedShipment) => (Number(s.weight_tons) > 0 ? 'нет в сетке' : 'нет веса')
+
+export function customsDebt(released: ReleasedShipment[], paid: number): { accrued: number; debt: number; noAmount: number } {
+  const amounts = released.map(customsAmount)
+  const accrued = amounts.reduce((t: number, a) => t + (a ?? 0), 0)
+  return { accrued, debt: Math.max(0, accrued - paid), noAmount: amounts.filter(a => a == null).length }
+}

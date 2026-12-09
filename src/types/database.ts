@@ -185,7 +185,7 @@ export const DOC_TYPE_LABELS: Record<DocumentType, string> = {
 }
 
 export const TRANSACTION_CATEGORIES = [
-  'Доставка', 'Таможня', 'Хранение', 'Страхование',
+  'Доставка', 'Растаможка', 'Хранение', 'Страхование',
   'Погрузка/разгрузка', 'Оплата от клиента', 'Прочее',
 ]
 

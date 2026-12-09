@@ -9,6 +9,7 @@ import { FinanceTabs } from '@/components/finance-tabs'
 import { PageHeader } from '@/components/page-header'
 import { SearchableSelect } from '@/components/searchable-select'
 import { confirmDialog } from '@/components/confirm-dialog'
+import { CustomsDebt } from './debt'
 
 type Row = { id: string; direction: string; container_size: number | null; container_owner: string | null; weight_t: number | null; amount: number }
 
@@ -78,7 +79,8 @@ export default function CustomsPage() {
   return (
     <div className="space-y-5 pb-6">
       <FinanceTabs />
-      <PageHeader title="Растаможка" subtitle="Цена по направлению, контейнеру и весу" />
+      <PageHeader title="Растаможка" subtitle="Долг по выпущенным контейнерам и сетка цен" />
+      {allowed && <CustomsDebt />}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-600">{error}</p>}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
