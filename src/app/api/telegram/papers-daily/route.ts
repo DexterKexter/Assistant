@@ -37,20 +37,20 @@ export async function POST() {
   // The client's upload page for each container (reused while it lives 2+ days), to forward as is.
   const urls = new Map<string, string | null>()
   for (const { s } of rows) urls.set(s.id, await loadingLink(s.id, owner(s) ?? undefined).catch(() => null))
-  // Short on purpose: container, client, what is missing. The link only in private — the manager forwards it to the client.
-  const text = (list: typeof rows, link = true) => [
+  // Short on purpose: container, client, what is missing, the client's upload link to forward.
+  const text = (list: typeof rows) => [
     `📋 Нет документов — ${list.length}`,
     ...list.map(({ s, n }) => [
       '',
       `📦 ${s.container_number ?? 'без номера'} · ${s.clients?.name ?? '—'}`,
       `${n.list === 'have' ? '✅' : '❌'} Загрузочный лист`,
       `${n.invoice ? '✅' : '❌'} Инвойс`,
-      ...(link && urls.get(s.id) ? [`🔗 ${urls.get(s.id)}`] : []),
+      ...(urls.get(s.id) ? [`🔗 Для клиента: ${urls.get(s.id)}`] : []),
     ].join('\n')),
   ].join('\n').slice(0, 4000)
 
   let sent = 0
-  if ((await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: text(rows, false), link_preview_options: { is_disabled: true } }).catch(() => null))?.ok) sent++
+  if ((await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: text(rows), link_preview_options: { is_disabled: true } }).catch(() => null))?.ok) sent++
   if (evening) return Response.json({ sent })
   const { data: staff } = await db.from('profiles').select('id, role, telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
   for (const p of staff ?? []) {
