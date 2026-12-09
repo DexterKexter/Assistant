@@ -232,8 +232,8 @@ export default function CustomsJobsPage() {
                 <li className="flex items-center pr-4 hover:bg-slate-50/70">
                   <button type="button" onClick={() => openShipment(j.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
                     <div className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg', st === 'released' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500')}><Icon className="size-4" aria-hidden="true" /></div>
-                    {/* container + recipient; point and cargo get their own columns from md up */}
-                    <div className="min-w-0 flex-1">
+                    {/* container + recipient; point gets its own column from md, cargo from xl (narrower and the container number gets squeezed to nothing) */}
+                    <div className="min-w-[110px] flex-1">
                       <p className="truncate font-mono text-[13px] font-semibold text-slate-900">{j.container_number || 'Без номера'}</p>
                       <p className="truncate text-[12.5px] text-slate-400">{j.recipient?.name || j.client?.name || 'Без получателя'}</p>
                     </div>
@@ -241,7 +241,7 @@ export default function CustomsJobsPage() {
                       <p className="truncate text-[12.5px] font-medium text-slate-700">{j.destination_station || '—'}</p>
                       <p className="flex items-center gap-1 truncate text-[12px] text-slate-400"><ArrowRight className="size-3 shrink-0" aria-hidden="true" />{j.destination_city || '—'}</p>
                     </div>
-                    <p className="hidden w-36 shrink-0 truncate text-[12.5px] text-slate-700 md:block">{j.cargo_description || '—'}</p>
+                    <p className="hidden w-36 shrink-0 truncate text-[12.5px] text-slate-700 xl:block">{j.cargo_description || '—'}</p>
                     <div className="hidden w-28 shrink-0 text-right sm:block">
                       <p className="text-[12px] font-medium text-slate-700">{CUSTOMS_STAGES.find(s => s.key === st)!.label}</p>
                       <p className="text-[11.5px] text-slate-400">{fmtDate(stageDate(j, st)) || '—'}</p>
