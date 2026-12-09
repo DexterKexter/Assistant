@@ -102,9 +102,10 @@ type Request = {
 // The request's shipment, created on first need. An open shipment with the same container is reused instead of duplicated.
 async function ensureShipment(db: SupabaseClient, r: Request, container: string) {
   if (r.shipment_id) return r.shipment_id
-  const { data: open } = await db.from('shipments').select('id').eq('container_number', container)
-    .is('delivery_date', null).eq('is_completed', false).limit(1).maybeSingle()
-  let id = open?.id as string | undefined
+  const { data: opens } = await db.from('shipments').select('id, cargo_requests(id)').eq('container_number', container)
+    .is('delivery_date', null).eq('is_completed', false)
+  // Never borrow another request's shipment (that is how #0040 got glued onto #0036's).
+  let id = (opens ?? []).find(o => !(o.cargo_requests as unknown[] | null)?.length)?.id as string | undefined
   if (!id) {
     const { data, error } = await db.from('shipments').insert({
       client_id: r.client_id, container_number: container, container_size: r.container_size, container_type: r.container_type,
@@ -129,6 +130,8 @@ export async function provided(chatId: number, messageId: number, fromId: number
     .eq('request_number', cmd.number).eq('carrier_chat_id', chatId).maybeSingle()
   if (!request) return say(`Request #${pad(cmd.number)} not found in this group.`)
   // Container already provided: a file now is the port waybill.
+  if (request.carrier_provided_at && request.container_number && !file)
+    return say(`Request #${pad(cmd.number)} already has container ${request.container_number}. It can't be changed from the chat — ask the manager.`)
   if (request.carrier_provided_at && file) return waybill(chatId, messageId, fromId, cmd.number, request.container_number, request.container_size, request.shipment_id, file)
 
   let container = cmd.container
@@ -184,13 +187,15 @@ async function waybill(chatId: number, messageId: number, fromId: number, number
   const tare = (sh?.tare_kg as number | null) ?? null
   const cargo = net ? cargoWeight(net, size, tare) : null
   if (!container) return say(`Couldn't read the container number. Please resend with caption: #${pad(number)} MSKU1234567`)
+  // The container number of a provided request is fixed: a different one on the document means a wrong request number.
+  if (provided && container !== provided)
+    return say(`⚠️ Container on the document is ${container}, but request #${pad(number)} has ${provided}. Check the request number and send again. Nothing saved.`)
   const { data: draft } = await createServiceClient().from('telegram_carrier_drafts')
     .insert({ from_id: fromId, data: { number, container, grossKg: net, netWeightKg: cargo, seal: t.seal, ticket: t.ticket, file } }).select('id').single()
   if (!draft) return say('⚠️ Could not save the draft. Please try again.')
   return say([
     `📄 Request #${pad(number)} — loaded, at port`,
     `🔢 Container: ${container}`,
-    ...(provided && provided !== container ? [`⚠️ Differs from the provided container ${provided}`] : []),
     ...(containerValid(container) ? [] : ['⚠️ Check digit does not match — please verify the number.']),
     net && cargo !== null ? `⚖️ Gross (with container): ${kg(net)}\n📦 Cargo: ${kg(cargo)} (minus empty container ${tare ? '' : '~'}${kg(net - cargo)})` : '⚖️ Weight: — (not found)',
     ...(t.seal ? [`🔒 Seal: ${t.seal}`] : []),
@@ -220,8 +225,10 @@ export async function providedButton(cb: Cb) {
   const db = createServiceClient()
   const { data } = await db.from('cargo_requests')
     .update({ container_number: container, carrier_provided_at: new Date().toISOString(), carrier_provided_by: by })
-    .eq('request_number', Number(number)).eq('carrier_chat_id', cb.message.chat.id).select(REQUEST_COLS).maybeSingle()
-  if (!data) return notice('Request not found')
+    .eq('request_number', Number(number)).eq('carrier_chat_id', cb.message.chat.id)
+    .or(`container_number.is.null,container_number.eq.${container}`) // a set number is never overwritten
+    .select(REQUEST_COLS).maybeSingle()
+  if (!data) return Promise.all([stamp(cb, '⚠️ Not saved — this request already has another container'), notice('Not saved')])
   try {
     const id = await ensureShipment(db, data as unknown as Request, container)
     if (tareOk(Number(tare))) await db.from('shipments').update({ tare_kg: Number(tare) }).eq('id', id)
@@ -254,11 +261,11 @@ export async function waybillButton(cb: Cb) {
     const up = await db.storage.from('shipment-docs').upload(path, bytes, { contentType: mime })
     if (up.error) throw up.error
     const url = db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
-    const { data: s } = await db.from('shipments').select('photos, excel_files, notes, departure_date').eq('id', shipmentId).single()
+    const { data: s } = await db.from('shipments').select('container_number, photos, excel_files, notes, departure_date').eq('id', shipmentId).single()
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date())
     const line = [`Накладная из порта (${by}, ${today.split('-').reverse().join('.')})`, d.ticket && `№${d.ticket}`, d.grossKg && `брутто с контейнером ${kg(d.grossKg)}`, d.netWeightKg && `груз ≈ ${kg(d.netWeightKg)}`, d.seal && `пломба ${d.seal}`].filter(Boolean).join(', ')
     const { error } = await db.from('shipments').update({
-      container_number: d.container,
+      container_number: s?.container_number || d.container, // an existing number is never overwritten
       // The weighing = loading is over and the container left: «Экспорт» is today unless already set. Only the bot does this, not a hand-typed weight.
       ...(s?.departure_date ? {} : { departure_date: today }),
       ...(d.seal ? { seal_number: d.seal } : {}),
@@ -269,7 +276,7 @@ export async function waybillButton(cb: Cb) {
       notes: [s?.notes, line].filter(Boolean).join('\n'),
     }).eq('id', shipmentId)
     if (error) throw error
-    await db.from('cargo_requests').update({ container_number: d.container }).eq('id', r.id)
+    if (!r.container_number) await db.from('cargo_requests').update({ container_number: d.container }).eq('id', r.id)
     await loadingDone(db, shipmentId, d.netWeightKg).catch(e => console.error('loading done', e))
   } catch (e) {
     console.error('waybill save', e)
