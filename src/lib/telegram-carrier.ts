@@ -719,7 +719,7 @@ async function preBorder(db: SupabaseClient, shipmentId: string, now: string): P
 }
 
 export const nearKzText = (rows: Near[], client = true) => [
-  '🚛 Подходят к КЗ — нужна машина к выходу с таможни',
+  '🚛 В пути, подходят к КЗ',
   ...rows.map(r => `📦 ${[`${r.container}${r.size ? ` ${r.size}'` : ''}`, client && r.client, r.city].filter(Boolean).join(' · ')}`),
 ].join('\n')
 
