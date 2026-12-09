@@ -1,5 +1,6 @@
 // What we owe for customs clearance. A container counts once it is released (release_date). Its amount is the grid
 // price for its weight (customs_estimates in the database) — only the grid; «Растаможка» typed in the card is ignored.
+// The price is fixed at release (customs_charges): later grid edits do not change it; editing the card's weight, size, type or city does.
 // No amount (no weight, or no grid row for it) = left out of the debt and listed apart until it is filled in.
 // Paid = expense operations with this category; one running total, not tied to a container.
 export const CUSTOMS_CATEGORY = 'Растаможка'
