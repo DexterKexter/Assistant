@@ -2,7 +2,6 @@ import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
 import { packingNeeds } from '@/lib/packing-status'
 import { loadingLink } from '@/lib/crm-notify'
-import { fmtDate } from '@/lib/utils'
 
 type Ship = {
   id: string; container_number: string | null; container_size: number | null; departure_date: string | null; manager_id: string | null
@@ -38,21 +37,19 @@ export async function POST() {
   // The client's upload page for each container (reused while it lives 2+ days), to forward as is.
   const urls = new Map<string, string | null>()
   for (const { s } of rows) urls.set(s.id, await loadingLink(s.id, owner(s) ?? undefined).catch(() => null))
-  const text = (list: typeof rows) => [
-    `📋 Нет бумаг от клиента — ${list.length} конт.`,
+  // Short on purpose: container, client, what is missing. The link only in private — the manager forwards it to the client.
+  const text = (list: typeof rows, link = true) => [
+    `📋 Нет документов — ${list.length}`,
     ...list.map(({ s, n }) => [
       '',
-      `📦 ${s.container_number ?? 'без номера'}${s.container_size ? ` (${s.container_size}')` : ''}`,
-      `👤 ${s.clients?.name ?? '—'}`,
-      `⚖️ Взвешен ${fmtDate(s.departure_date)}`,
-      `📋 Загрузочный лист: ${n.list === 'have' ? '✅ есть' : n.list === 'asked' ? '⏳ ссылка у клиента, не заполнил' : '❌ нет'}`,
-      `🧾 Инвойс: ${n.invoice ? '✅ есть' : '❌ нет'}`,
-      ...(urls.get(s.id) ? [`🔗 Прикрепить документы (переслать клиенту): ${urls.get(s.id)}`] : []),
+      `📦 ${s.container_number ?? 'без номера'} · ${s.clients?.name ?? '—'}`,
+      `❌ ${[n.list !== 'have' && 'загрузочный лист', !n.invoice && 'инвойс'].filter(Boolean).join(', ')}`,
+      ...(link && urls.get(s.id) ? [`🔗 ${urls.get(s.id)}`] : []),
     ].join('\n')),
   ].join('\n').slice(0, 4000)
 
   let sent = 0
-  if ((await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: text(rows), link_preview_options: { is_disabled: true } }).catch(() => null))?.ok) sent++
+  if ((await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: text(rows, false), link_preview_options: { is_disabled: true } }).catch(() => null))?.ok) sent++
   if (evening) return Response.json({ sent })
   const { data: staff } = await db.from('profiles').select('id, role, telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
   for (const p of staff ?? []) {
