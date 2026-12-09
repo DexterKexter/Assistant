@@ -37,6 +37,7 @@ export default function ContractsPage() {
         const { data } = await db.from('shipments')
           .select('id, container_number, contract_pdf, contract, contract_at, departure_date, client:clients(name), recipient:recipients(name)')
           .not('destination_city', 'is', null).not('destination_city', 'in', NOT_RF) // supply contracts: containers going to Russia only
+          .or('departure_date.is.null,departure_date.gte.2026-01-01') // older containers are history, not shown
           .order('created_at', { ascending: false }).order('id').range(from, from + 999)
         all.push(...((data as unknown as Row[]) ?? []))
         if (!data || data.length < 1000) break
