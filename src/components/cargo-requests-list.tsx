@@ -54,7 +54,7 @@ export function CargoRequestsList({ search: outerSearch, reload = 0 }: { search?
   if (!canManage) return <p className="p-6 text-sm text-slate-600">Заявки доступны менеджерам и администратору.</p>
 
   const query = search.trim().toLocaleLowerCase('ru')
-  const filtered = requests.filter(r => (status === 'all' || carrierStage(r) === status) && `${r.request_number} ${r.client_name} ${r.container_number ?? ''}`.toLocaleLowerCase('ru').includes(query))
+  const filtered = requests.filter(r => (status === 'all' || carrierStage(r) === status) && `${String(r.request_number).padStart(4, '0')} ${r.client_name} ${r.container_number ?? ''}`.toLocaleLowerCase('ru').includes(query))
 
   return (
     <div className="space-y-4">

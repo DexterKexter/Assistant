@@ -180,16 +180,19 @@ export default function ShipmentsPage() {
     try {
       let query = supabase
         .from('shipments')
-        .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, departure_date, arrival_date, delivery_date, is_completed, tracking_status, tracking_at, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients()', { count: 'exact' })
+        .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, departure_date, arrival_date, delivery_date, is_completed, tracking_status, tracking_at, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients(), search_request:cargo_requests()', { count: 'exact' })
 
       if (search.trim()) {
         const pattern = `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`
+        const reqNo = /^[#№]?\d{1,6}$/.test(search.trim()) ? Number(search.trim().replace(/\D/g, '')) : 0
         // Separate embeds preserve participant names when another field matches.
         query = query
           .ilike('search_client.name', pattern)
           .ilike('search_carrier.name', pattern)
           .ilike('search_recipient.name', pattern)
-          .or(`container_number.ilike.${JSON.stringify(pattern)},sender_name.ilike.${JSON.stringify(pattern)},search_client.not.is.null,search_carrier.not.is.null,search_recipient.not.is.null`)
+          .or(`container_number.ilike.${JSON.stringify(pattern)},sender_name.ilike.${JSON.stringify(pattern)},search_client.not.is.null,search_carrier.not.is.null,search_recipient.not.is.null${reqNo ? ',search_request.not.is.null' : ''}`)
+        // «0040» / «#40» finds the shipment made from request №40.
+        if (reqNo) query = query.eq('search_request.request_number', reqNo)
       }
 
       query = query.eq('kind', 'shipment') // customs-only jobs live on «Таможня»
@@ -388,7 +391,7 @@ export default function ShipmentsPage() {
   const shownRequests = useMemo(() => {
     const q = search.trim().toLocaleLowerCase('ru')
     return statusFilter === 'all' && mineOnly === 'all' && !carrierFilter && !clientFilter && !dateFrom && !dateTo
-      ? requests.filter(r => `${r.request_number} ${r.client_name} ${r.container_number ?? ''}`.toLocaleLowerCase('ru').includes(q)) : []
+      ? requests.filter(r => `${String(r.request_number).padStart(4, '0')} ${r.client_name} ${r.container_number ?? ''}`.toLocaleLowerCase('ru').includes(q)) : []
   }, [requests, search, statusFilter, mineOnly, carrierFilter, clientFilter, dateFrom, dateTo])
 
   const statusFilters = [
