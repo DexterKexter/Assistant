@@ -23,7 +23,7 @@ const NOT_RF = '(' + ['Алматы', 'Астана', 'Актау', 'Шымке�
 export default function ContractsPage() {
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<Tab>('all')
+  const [tab, setTab] = useState<Tab>('none') // what's left to do opens first
   const [search, setSearch] = useState('')
   // Lazy rendering: 50 rows at first, 50 more each time the bottom comes near.
   const [shown, setShown] = useState(50)
@@ -66,9 +66,9 @@ export default function ContractsPage() {
       <PageHeader title="Договоры" subtitle="Договор поставки на каждую перевозку в Россию" />
       <FilterBar>
         <FilterTabs label="Договоры" value={tab} onChange={setTab} options={[
-          { key: 'all', label: 'Все', count: rows.length },
-          { key: 'has', label: 'Есть договор', count: rows.filter(has).length },
           { key: 'none', label: 'Нет договора', count: rows.filter(r => !has(r)).length },
+          { key: 'has', label: 'Есть договор', count: rows.filter(has).length },
+          { key: 'all', label: 'Все', count: rows.length },
         ]} />
         <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент, №" />
       </FilterBar>
