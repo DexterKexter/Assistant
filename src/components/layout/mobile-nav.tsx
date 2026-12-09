@@ -8,7 +8,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   LayoutGrid, Ship, Users, CheckSquare, MessageSquare,
   Menu as MenuIcon, X, Truck, Wallet, FileText,
-  Shield, Settings, LogOut, User, Save, ClipboardList, Kanban, Tag, Send, Stamp, Workflow } from 'lucide-react'
+  Shield, Settings, LogOut, User, Save, ClipboardList, FileSignature, Kanban, Tag, Send, Stamp, Workflow } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { cn } from '@/lib/utils'
@@ -33,6 +33,7 @@ const menuSections = [
       { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
       { href: '/dashboard/auto', label: 'Авто', icon: Truck },
       { href: '/dashboard/packing', label: 'Списки', icon: ClipboardList },
+      { href: '/dashboard/contracts', label: 'Договоры', icon: FileSignature },
       { href: '/dashboard/clients', label: 'Клиенты', icon: Users },
       { href: '/dashboard/carriers', label: 'Перевозчики', icon: Truck },
       { href: '/dashboard/prices', label: 'Цены', icon: Tag },
