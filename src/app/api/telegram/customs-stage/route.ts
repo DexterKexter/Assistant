@@ -6,31 +6,50 @@ import { fmtDate } from '@/lib/utils'
 // ponytail: group id hardcoded; move to env if the group ever changes.
 const RASTAMOZHKA_CHAT = -1006035003727
 const STAGE_EMOJI: Record<string, string> = { customs: '🛃', released: '✅', truck: '🚚', delivered: '🏁' }
-const CORRIDOR: Record<string, string> = { green: '🟢 Зелёный коридор', yellow: '🟡 Жёлтый коридор', red: '🔴 Красный коридор' }
+const CORRIDOR: Record<string, string> = { green: '🟢 зелёный', yellow: '🟡 жёлтый', red: '🔴 красный' }
 
 type Row = {
   id: string; stage: string; changed_at: string; author: { full_name: string | null; email: string | null } | null
-  shipment: { container_number: string | null; destination_station: string | null; customs_corridor: string | null; gross_kg: number | null; recipient: { name: string } | null } | null
+  shipment: {
+    container_number: string | null; container_size: number | null; destination_station: string | null; destination_city: string | null
+    customs_corridor: string | null; gross_kg: number | null; arrival_date: string | null; customs_date: string | null; release_date: string | null
+    recipient: { name: string } | null
+  } | null
 }
 
-const stageText = (r: Row) => [
-  `${STAGE_EMOJI[r.stage] ?? '•'} ${CUSTOMS_STAGES.find(s => s.key === r.stage)?.label ?? r.stage}`,
-  `📦 ${r.shipment?.container_number ?? '—'}`,
-  `🛂 ${r.shipment?.destination_station ?? '—'}`,
-  `🏢 ${r.shipment?.recipient?.name ?? '—'}`,
-  `📅 ${fmtDate(new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }))}`,
-  // Corridor matters only while at customs; after release it's noise.
-  ...(r.stage === 'released' ? [`⚖️ Брутто: ${r.shipment?.gross_kg ? `${Number(r.shipment.gross_kg).toLocaleString('ru-RU')} кг` : '—'}`] : []),
-  ...(r.stage === 'customs' ? [CORRIDOR[r.shipment?.customs_corridor ?? ''] ?? '⚪ Коридор не указан'] : []),
-  `✍️ ${r.author?.full_name || r.author?.email || '—'}`,
-].join('\n')
+// One plain sentence with the real dates from the card, not the moment someone pressed the button:
+// «Сегодня, 09.12.2026, контейнер … заехал на таможню» or «Контейнер … приехал на границу 05.12.2026 · отметили сегодня».
+const stageText = (r: Row) => {
+  const s = r.shipment
+  const marked = new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
+  const box = `${s?.container_number ?? 'без номера'}${s?.container_size ? ` (${s.container_size}')` : ''}`
+  const a = s?.arrival_date, c = s?.customs_date
+  // [what happened, its date]; the border date is added in front when the container reached customs on a later day.
+  const [what, date] = r.stage === 'released' ? ['выпущен с таможни', s?.release_date ?? marked]
+    : r.stage === 'customs' ? (c ? ['заехал на таможню', c] : a ? ['приехал на границу', a] : ['на таможне', marked])
+    : [CUSTOMS_STAGES.find(x => x.key === r.stage)?.label.toLowerCase() ?? r.stage, marked]
+  const border = r.stage === 'customs' && a && c && a < c ? `приехал на границу ${fmtDate(a)}, ` : ''
+  const head = date === marked
+    ? `Сегодня, ${fmtDate(date)}, контейнер ${box} ${border}${what}`
+    : `Контейнер ${box} ${border}${what} ${fmtDate(date)} · отметили сегодня`
+  const by = r.author?.full_name || r.author?.email
+  return [
+    `${STAGE_EMOJI[r.stage] ?? '•'} ${head}`,
+    `Пункт: ${s?.destination_station ?? '—'}${s?.destination_city ? ` → ${s.destination_city}` : ''}`,
+    `Получатель: ${s?.recipient?.name ?? '—'}`,
+    // Corridor matters only while at customs; after release the weight does.
+    ...(r.stage === 'customs' ? [`Коридор: ${CORRIDOR[s?.customs_corridor ?? ''] ?? 'не указан'}`] : []),
+    ...(r.stage === 'released' && s?.gross_kg ? [`Брутто: ${Number(s.gross_kg).toLocaleString('ru-RU')} кг`] : []),
+    ...(by ? [`Отметил: ${by}`] : []),
+  ].join('\n')
+}
 
 // Called every minute by pg_cron while the queue has unsent rows. Takes no input: it can only drain the queue,
 // and each row is claimed before sending, so extra calls are harmless.
 export async function POST() {
   const db = createServiceClient()
   const { data } = await db.from('tg_stage_queue')
-    .select('id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, destination_station, customs_corridor, gross_kg, recipient:recipients(name))')
+    .select('id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, container_size, destination_station, destination_city, customs_corridor, gross_kg, arrival_date, customs_date, release_date, recipient:recipients(name))')
     .is('sent_at', null).order('changed_at').limit(20)
 
   let sent = 0
