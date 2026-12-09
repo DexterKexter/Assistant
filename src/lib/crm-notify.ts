@@ -67,11 +67,14 @@ export async function deliverNotification(shipmentId: string, event: NotifyEvent
 type Built = { text: string; template?: { name: TemplateName; params: string[] } }
 
 // To the client's WhatsApp: free text inside the 24h window, the approved template outside it; then into their CRM chat.
-async function sendToClient(clientId: string, client: { name: string; phone: string | null }, built: Built, shipmentId: string | null): Promise<Result> {
+// phone: a number the manager typed; that number's chat is used, otherwise the client's latest chat or phone.
+async function sendToClient(clientId: string, client: { name: string; phone: string | null }, built: Built, shipmentId: string | null, phone?: string): Promise<Result> {
   const supabase = createServiceClient()
-  const { data: chat } = await supabase.from('crm_chats').select('id, external_id')
-    .eq('client_id', clientId).order('last_message_at', { ascending: false }).limit(1).maybeSingle()
-  const to = chat?.external_id || (client.phone || '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')
+  const typed = phone ? waNumber(phone) : ''
+  const { data: chat } = typed
+    ? await supabase.from('crm_chats').select('id, external_id').eq('channel', 'whatsapp').eq('external_id', typed).limit(1).maybeSingle()
+    : await supabase.from('crm_chats').select('id, external_id').eq('client_id', clientId).order('last_message_at', { ascending: false }).limit(1).maybeSingle()
+  const to = typed || chat?.external_id || waNumber(client.phone || '')
   if (!to) return fail('у клиента нет номера WhatsApp')
 
   // Free-form text is only delivered within 24h of the client's last message; otherwise an approved template is required.
@@ -92,6 +95,28 @@ async function sendToClient(clientId: string, client: { name: string; phone: str
     await supabase.from('crm_chats').update({ last_message_text: built.text, last_message_at: message?.created_at ?? new Date().toISOString() }).eq('id', chatId)
   }
   return { ok: true }
+}
+
+const waNumber = (p: string) => p.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')
+
+// The shipment's contract PDF to the client's WhatsApp (template contract_send), by the phone the manager confirmed.
+export async function deliverContract(shipmentId: string, phone: string): Promise<Result> {
+  const supabase = createServiceClient()
+  try {
+    const { data: s } = await supabase.from('shipments').select('container_number, contract_pdf, client_id').eq('id', shipmentId).maybeSingle()
+    if (!s) return fail('перевозка не найдена')
+    if (!s.contract_pdf) return fail('сначала загрузите PDF договора')
+    if (!s.client_id) return fail('у перевозки не указан клиент')
+    if (waNumber(phone).length < 10) return fail('неверный номер телефона')
+    const { data: client } = await supabase.from('clients').select('name, phone').eq('id', s.client_id).maybeSingle()
+    if (!client) return fail('клиент не найден')
+    const values: Record<string, string> = { client_name: client.name, container: s.container_number || '—', link: s.contract_pdf }
+    const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'contract_send')!.text)
+    const params = fields.map(f => values[f])
+    return await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'contract_send', params } }, shipmentId, phone)
+  } catch (e) {
+    return fail((e as Error).message.slice(0, 300))
+  }
 }
 
 // "Request created" for a cargo request (template request_created). Unknown date or route is sent as «уточняется».

@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, Save, Upload, ExternalLink, Plus, X, Sparkles } from 'lucide-react'
+import { ArrowLeft, Printer, Save, Upload, ExternalLink, Plus, X, Sparkles, Send } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { cn, fmtDate } from '@/lib/utils'
@@ -16,7 +16,7 @@ type Ship = {
   id: string; container_number: string | null; contract: ContractData | null; contract_pdf: string | null
   cargo_description: string | null; invoice_amount: number | null; client_id: string | null; recipient_id: string | null
   packing_list: { name: string; qty: number }[] | null
-  client: (Party & { name: string; address: string | null }) | null
+  client: (Party & { name: string; address: string | null; phone: string | null }) | null
   recipient: (Party & Bank & { name: string }) | null
 }
 const EMPTY: Party = { legal_name: '', signer: '', signer_short: '', requisites: '' }
@@ -66,7 +66,7 @@ export default function ContractPage() {
   useEffect(() => {
     const sb = createClient()
     Promise.all([
-      sb.from('shipments').select(`id, container_number, contract, contract_pdf, cargo_description, invoice_amount, client_id, recipient_id, packing_list, client:clients(name, address, ${PARTY_COLS}), recipient:recipients(name, ${PARTY_COLS}, ${BANK_COLS})`).eq('id', id).single(),
+      sb.from('shipments').select(`id, container_number, contract, contract_pdf, cargo_description, invoice_amount, client_id, recipient_id, packing_list, client:clients(name, address, phone, ${PARTY_COLS}), recipient:recipients(name, ${PARTY_COLS}, ${BANK_COLS})`).eq('id', id).single(),
       // ponytail: every contract in one request (~700 now); page it past 1000
       sb.from('shipments').select('recipient_id, contract, contract_pdf, departure_date, created_at').or('contract.not.is.null,contract_pdf.not.is.null'),
       sb.from('clients').select(`id, name, address, ${PARTY_COLS}`).order('name'),
@@ -100,6 +100,17 @@ export default function ContractPage() {
 
   if (!ship || !c) return <p className="py-10 text-center text-[13px] text-slate-400">Загрузка…</p>
   const set = <K extends keyof ContractData>(k: K, v: ContractData[K]) => setC({ ...c, [k]: v })
+
+  // The client's phone is offered and can be corrected; the PDF link goes to that WhatsApp number.
+  async function sendToClient() {
+    const phone = window.prompt('WhatsApp клиента', ship?.client?.phone ?? '')
+    if (!phone?.trim() || !ship) return
+    setBusy('send')
+    const r = await fetch(`/api/shipments/${ship.id}/contract-send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) })
+    const j = await r.json().catch(() => ({ error: `ошибка ${r.status}` }))
+    setBusy('')
+    alert(j.ok ? 'Договор отправлен клиенту в WhatsApp' : `Не отправлено: ${j.error}`)
+  }
 
   async function save() {
     if (!ship || !c) return
@@ -155,6 +166,8 @@ export default function ContractPage() {
           <Upload className="h-4 w-4" /><span className="hidden sm:inline">{busy === 'upload' ? 'Загрузка…' : 'Прикрепить PDF'}</span>
           <input type="file" accept="application/pdf" className="hidden" onChange={e => e.target.files?.[0] && attach(e.target.files[0])} />
         </label>
+        <PageAction icon={Send} variant="secondary" onClick={sendToClient} disabled={!!busy || !ship.contract_pdf}
+          title={ship.contract_pdf ? 'Отправить PDF договора клиенту в WhatsApp' : 'Сначала загрузите PDF договора'}>{busy === 'send' ? 'Отправка…' : 'Клиенту'}</PageAction>
         <PageAction icon={Save} variant="secondary" onClick={save} disabled={!!busy}>{busy === 'save' ? 'Сохранение…' : 'Сохранить'}</PageAction>
         <PageAction icon={Printer} onClick={async () => { await save(); setView('doc'); setTimeout(() => window.print(), 50) }}>Печать / PDF</PageAction>
       </PageHeader>
