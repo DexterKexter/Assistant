@@ -43,7 +43,8 @@ export async function POST() {
     ...list.map(({ s, n }) => [
       '',
       `📦 ${s.container_number ?? 'без номера'} · ${s.clients?.name ?? '—'}`,
-      `❌ ${[n.list !== 'have' && 'загрузочный лист', !n.invoice && 'инвойс'].filter(Boolean).join(', ')}`,
+      `${n.list === 'have' ? '✅' : '❌'} Загрузочный лист`,
+      `${n.invoice ? '✅' : '❌'} Инвойс`,
       ...(link && urls.get(s.id) ? [`🔗 ${urls.get(s.id)}`] : []),
     ].join('\n')),
   ].join('\n').slice(0, 4000)
