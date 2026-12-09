@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
-import { Plus, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Paperclip, ChevronDown } from 'lucide-react'
+import { Plus, Ship, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Paperclip, ChevronDown } from 'lucide-react'
 import { safeName } from '@/lib/loading-sheet'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
@@ -19,7 +19,7 @@ import { Chip, type ChipTone } from '@/components/chip'
 type Job = {
   id: string; container_number: string | null; cargo_description: string | null; client: { name: string } | null; recipient: { name: string } | null
   destination_station: string | null; destination_city: string | null
-  customs_corridor: Corridor | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
+  customs_corridor: Corridor | null; pre_border_at: string | null; bl_at: string | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
 type Opt = { value: string; label: string }
 type Corridor = 'green' | 'yellow' | 'red'
@@ -32,9 +32,9 @@ const CORRIDOR_DOT: Record<Corridor, string> = { green: 'bg-emerald-500', yellow
 // A shipment whose packing list came in: the declarant makes the declaration from it.
 type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
 const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
-const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed'
-const STAGES = CUSTOMS_STAGES.filter(s => s.key === 'customs' || s.key === 'released')
-const ICONS: Record<CustomsStage, typeof Stamp> = { customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
+const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, pre_border_at, bl_at, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed'
+const STAGES = CUSTOMS_STAGES.filter(s => s.key === 'soon' || s.key === 'customs' || s.key === 'released')
+const ICONS: Record<CustomsStage, typeof Stamp> = { soon: Ship, customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
 const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
 const emptyDraft = { client_id: '', container_number: '', cargo: '', post: '', city: '', customs_date: new Date().toLocaleDateString('sv-SE'), price: '', customs_cost: '', truck_cost: '' }
@@ -113,9 +113,9 @@ export default function CustomsJobsPage() {
     setReleasing(null)
   }
 
-  // Customs-only jobs plus our own shipments that reached the border and are not delivered yet.
+  // Customs-only jobs plus our own shipments near or past the border (BL / pre-border tracking / arrival) and not delivered yet.
   useEffect(() => {
-    createClient().from('shipments').select(COLS).or('kind.eq.customs,and(kind.eq.shipment,arrival_date.not.is.null,delivery_date.is.null,is_completed.eq.false)').order('customs_date', { ascending: false, nullsFirst: true }).limit(1000)
+    createClient().from('shipments').select(COLS).or('kind.eq.customs,and(kind.eq.shipment,delivery_date.is.null,is_completed.eq.false,or(arrival_date.not.is.null,pre_border_at.not.is.null,bl_at.not.is.null))').order('customs_date', { ascending: false, nullsFirst: true }).limit(1000)
       .then(({ data }) => setJobs((data as unknown as Job[]) ?? []))
   }, [selectedId, version]) // selectedId: dates may change in the shipment window
 
@@ -207,7 +207,7 @@ export default function CustomsJobsPage() {
         </section>
       )}
 
-      <div className="hidden gap-3 sm:grid sm:grid-cols-2">{/* phone: the tabs below already show these counts */}
+      <div className="hidden gap-3 sm:grid sm:grid-cols-3">{/* phone: the tabs below already show these counts */}
         {STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}
       </div>
 
@@ -263,7 +263,7 @@ export default function CustomsJobsPage() {
                     ) : j.release_date && <span className="text-[12px] text-slate-500">Выпуск {fmtDate(j.release_date)}</span>}
                   </div>
                   <div className="shrink-0 text-right sm:w-[120px]">
-                    {canDeclare ? (
+                    {canDeclare && st !== 'soon' ? (
                       // A control, not a label: bordered button with a chevron; the native select on top does the picking.
                       <label title="Выбрать коридор" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500/30">
                         <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', j.customs_corridor ? CORRIDOR_DOT[j.customs_corridor] : 'border border-dashed border-slate-400')} />
