@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { openrouter, QUICK, VISION_MODEL } from '@/lib/agent-tools'
 import { createServiceClient } from '@/lib/crm'
+import { loadingLink } from '@/lib/crm-notify'
 import { tg } from '@/lib/telegram'
 
 // Carrier group, two steps per request, each confirmed by the same person before anything is saved:
@@ -444,8 +445,8 @@ const toGroups = (customs: string, auto: string) => Promise.all([
   tg('sendMessage', { chat_id: AUTO_CHAT, text: auto }).catch(e => console.error('tg auto group', e)),
 ])
 
-// The weighbridge photo is confirmed = loading is over: the shipment's / client's manager gets a Telegram message
-// to ask the client for the invoice and the packing list (no manager with Telegram → every admin); every declarant gets it too.
+// The weighbridge photo is confirmed = loading is over. The shipment's / client's manager (no manager with Telegram →
+// every admin) gets the client's packing-list link to forward; every declarant is told the papers are being asked for.
 async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: number | null) {
   const { data: s } = await db.from('shipments')
     .select('container_number, container_size, origin, destination_city, manager_id, clients(name, manager_id)').eq('id', shipmentId).single()
@@ -454,15 +455,21 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
   const ids = [s.manager_id, client?.manager_id].filter(Boolean) as string[]
   const { data: staff } = await db.from('profiles').select('id, role, telegram_id').not('telegram_id', 'is', null)
   const to = (staff ?? []).filter(p => ids.includes(p.id))
-  const text = [
-    `✅ Загрузка окончена — ${s.container_number}${s.container_size ? ` (${s.container_size}')` : ''}`,
-    `Клиент: ${client?.name ?? '—'}${s.origin || s.destination_city ? ` · ${[s.origin, s.destination_city].filter(Boolean).join(' → ')}` : ''}`,
+  const managers = to.length ? to : (staff ?? []).filter(p => p.role === 'admin')
+  const head = [
+    `⚖️ Контейнер взвешен — ${s.container_number}${s.container_size ? ` (${s.container_size}')` : ''}`,
+    `Клиент: ${client?.name ?? '—'}`,
+    ...(s.origin || s.destination_city ? [`Маршрут: ${[s.origin, s.destination_city].filter(Boolean).join(' → ')}`] : []),
     ...(cargoKg ? [`Вес груза: ${cargoKg.toLocaleString('ru-RU')} кг`] : []),
     '',
-    'Нужно: запросить у клиента инвойс и загрузочный лист',
-  ].join('\n')
-  const managers = to.length ? to : (staff ?? []).filter(p => p.role === 'admin')
-  for (const p of [...managers, ...(staff ?? []).filter(p => p.role === 'declarant')]) await tg('sendMessage', { chat_id: p.telegram_id, text }).catch(() => {})
+  ]
+  const url = await loadingLink(shipmentId, ids[0]).catch(e => { console.error('loading link', e); return null })
+  const toManager = [...head, url
+    ? `Перешлите клиенту ссылку — загрузочный лист и инвойс:\n${url}`
+    : 'Нужно: запросить у клиента инвойс и загрузочный лист (ссылку не удалось создать — кнопка «Загрузочный лист» на сайте)'].join('\n')
+  const toDeclarant = [...head, 'Менеджер запрашивает у клиента инвойс и загрузочный лист'].join('\n')
+  for (const p of managers) await tg('sendMessage', { chat_id: p.telegram_id, text: toManager, link_preview_options: { is_disabled: true } }).catch(() => {})
+  for (const p of (staff ?? []).filter(p => p.role === 'declarant')) await tg('sendMessage', { chat_id: p.telegram_id, text: toDeclarant }).catch(() => {})
 }
 
 // «Бот, разбери этот снимок» from the director / owner: read a weighbridge ticket and report it, nothing is saved.

@@ -18,14 +18,15 @@ export async function packingListReceivedAt(shipmentId: string): Promise<string 
 }
 
 // A link valid for at least 2 more days is reused; otherwise a new 14-day one (expires_at default).
-async function loadingLink(shipmentId: string) {
+// createdBy: whose name the client's submission comment goes under.
+export async function loadingLink(shipmentId: string, createdBy?: string) {
   const db = createServiceClient()
   const { data: fresh } = await db.from('loading_links').select('token').eq('shipment_id', shipmentId)
     .gt('expires_at', new Date(Date.now() + 2 * 86400e3).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle()
   let token = fresh?.token as string | undefined
   if (!token) {
     token = crypto.randomUUID().replace(/-/g, '')
-    const { error } = await db.from('loading_links').insert({ token, shipment_id: shipmentId })
+    const { error } = await db.from('loading_links').insert({ token, shipment_id: shipmentId, created_by: createdBy ?? null })
     if (error) throw new Error(`ссылка: ${error.message}`)
   }
   return `https://sti-cargo.com/load/${token}`
