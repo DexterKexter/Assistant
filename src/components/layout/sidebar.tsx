@@ -52,7 +52,7 @@ const sections: { label: string | null; items: { href: string; label: string; ic
 
 // Roles not listed here see everything.
 export const ROLE_ALLOWED: Record<string, string[]> = {
-  accountant: ['/dashboard/shipments', '/dashboard/finance', '/dashboard/messages', '/dashboard/documents', '/dashboard/contracts', '/dashboard/tasks'],
+  accountant: ['/dashboard/shipments', '/dashboard/auto', '/dashboard/finance', '/dashboard/messages', '/dashboard/documents', '/dashboard/contracts', '/dashboard/tasks'],
   declarant: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/packing', '/dashboard/documents', '/dashboard/auto'], // брокеры: задачи, таможня, документы, авто
   auto: ['/dashboard/tasks', '/dashboard/customs', '/dashboard/documents', '/dashboard/auto'],
   client: ['/dashboard/messages', '/dashboard/documents', '/dashboard/tasks'],
