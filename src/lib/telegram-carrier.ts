@@ -485,7 +485,16 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
   const toDeclarant = [...head, 'Менеджер запрашивает у клиента инвойс и загрузочный лист'].join('\n')
   for (const p of managers) await tg('sendMessage', { chat_id: p.telegram_id, text: toManager, link_preview_options: { is_disabled: true } }).catch(() => {})
   for (const p of (staff ?? []).filter(p => p.role === 'declarant')) await tg('sendMessage', { chat_id: p.telegram_id, text: toDeclarant }).catch(() => {})
-  const toGroup = [...head, 'Нужны загрузочный лист и инвойс', ...(url ? [`🔗 Для клиента: ${url}`] : [])].join('\n')
+  // The group message has no client name and looks like the daily papers digest.
+  const toGroup = [
+    '⚖️ Контейнер взвешен',
+    '',
+    `📦 ${[s.container_number, s.container_size && `${s.container_size}'`, cargoKg && `${cargoKg.toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')}`,
+    ...(s.origin || s.destination_city ? [`🚢 ${[s.origin, s.destination_city].filter(Boolean).join(' → ')}`] : []),
+    '❌ Загрузочный лист',
+    '❌ Инвойс',
+    ...(url ? [`🔗 Для клиента: ${url}`] : []),
+  ].join('\n')
   await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: toGroup, link_preview_options: { is_disabled: true } }).catch(e => console.error('tg customs group', e))
 }
 
