@@ -5,6 +5,7 @@ export type ContractData = {
   items: ContractItem[]; currency: 'RUB' | 'KZT' | 'USD'
   address: string; payment_days: number; delivery_days: string; with_delivery: boolean
   buyer_id?: string | null; seller_id?: string | null // picked client / recipient; default is the shipment's own
+  buyer?: Party; seller?: Party; bank?: Bank // the parties as typed in this contract; contracts saved before 10.12.2026 have none
 }
 // Contracts are made for containers going to Russia only: PostgREST list of cities that are not Russia.
 // ponytail: cities carry no country; anything outside this list (Kazakhstan, Belarus) counts as Russia. A country column on the city reference if it drifts.
@@ -22,6 +23,19 @@ export const contractTotal = (c: ContractData) => c.items.reduce((s, i) => s + i
 
 export type Party = { legal_name: string | null; signer: string | null; signer_short: string | null; requisites: string | null }
 export type Bank = { bin: string | null; iik: string | null; kbe: string | null; bank: string | null; bik: string | null }
+
+// What a contract cannot be saved or printed without, in words for the accountant. The buyer's «в лице» is optional: sole traders have none.
+export function contractMissing(c: ContractData, buyer: Party, seller: Party, bank: Bank): string[] {
+  const checks: [unknown, string][] = [
+    [c.no.trim(), 'номер договора'], [c.date, 'дата'], [c.city, 'город'],
+    [c.items.length && c.items.every(i => i.name.trim() && i.qty > 0), 'товар и количество'], [contractTotal(c) > 0 && c.items.every(i => i.price >= 0), 'сумма'],
+    [c.inv_no.trim(), 'номер счёта'], [c.payment_days > 0, 'срок оплаты'], [c.delivery_days.trim(), 'срок поставки'], [c.address.trim(), 'пункт назначения'],
+    [buyer.legal_name?.trim(), 'название покупателя'], [buyer.signer_short?.trim(), 'подпись покупателя (ФИО)'], [buyer.requisites?.trim(), 'реквизиты покупателя'],
+    [seller.legal_name?.trim(), 'название поставщика'], [seller.signer?.trim(), 'поставщик «в лице»'], [seller.signer_short?.trim(), 'подпись поставщика (ФИО)'], [seller.requisites?.trim(), 'реквизиты поставщика'],
+    [bank.bin?.trim(), 'БИН поставщика'], [bank.iik?.trim(), 'ИИК'], [bank.kbe?.trim(), 'Кбе'], [bank.bank?.trim(), 'банк'], [bank.bik?.trim(), 'БИК'],
+  ]
+  return checks.filter(([ok]) => !ok).map(([, name]) => name)
+}
 
 const ONES = [['', 'один', 'два'], ['', 'одна', 'две']]
 const UNITS = ['', '', '', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять']

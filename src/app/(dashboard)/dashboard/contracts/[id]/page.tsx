@@ -1,14 +1,14 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, Save, Upload, ExternalLink, Plus, X, Sparkles, Send, Stamp } from 'lucide-react'
+import { ArrowLeft, Printer, Save, ExternalLink, Plus, X, Sparkles, Send } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { cn, fmtDate } from '@/lib/utils'
 import { SearchableSelect } from '@/components/searchable-select'
-import { pdfNo, amountInWords, fmtMoney, contractTotal, type ContractData, type ContractItem, type Party, type Bank } from '@/lib/contract'
+import { contractMissing, pdfNo, amountInWords, fmtMoney, contractTotal, type ContractData, type ContractItem, type Party, type Bank } from '@/lib/contract'
 
 const PARTY_COLS = 'legal_name, signer, signer_short, requisites'
 const BANK_COLS = 'bin, iik, kbe, bank, bik'
@@ -51,7 +51,8 @@ export default function ContractPage() {
   const [numbered, setNumbered] = useState<Numbered[]>([])
   const [sellers, setSellers] = useState<Seller[]>([])
   const [loadedSeal, setSeal] = useState<Seal | null>(null)
-  const [stamped, setStamped] = useState(true) // on by default, the button takes it off
+  const [missing, setMissing] = useState<string[]>([])
+  const pdfInput = useRef<HTMLInputElement>(null)
   // The supplier's stamp and signature: private bucket, staff only, <BIN>/seal.png and <BIN>/sign.png.
   useEffect(() => {
     let off = false
@@ -102,6 +103,9 @@ export default function ContractPage() {
       setBuyer({ ...EMPTY, legal_name: b?.name ?? '', ...strip(b) })
       setSeller({ ...EMPTY, legal_name: r?.name ?? '', ...strip(r) })
       setBank({ ...NO_BANK, ...pick(r, NO_BANK) })
+      if (s.contract?.buyer) setBuyer(s.contract.buyer)
+      if (s.contract?.seller) setSeller(s.contract.seller)
+      if (s.contract?.bank) setBank(s.contract.bank)
       // an uploaded contract keeps its own number; a new one takes the next in the supplier's series
       const no = pdfNo(s.contract_pdf) ?? nextNo((all ?? []) as Numbered[], s.contract?.seller_id ?? s.recipient_id)
       setC(s.contract ?? {
@@ -130,16 +134,36 @@ export default function ContractPage() {
     alert(j.ok ? 'Договор отправлен клиенту в WhatsApp' : `Не отправлено: ${j.error}`)
   }
 
-  async function save() {
-    if (!ship || !c) return
-    setBusy('save')
+  function complete() {
+    const m = contractMissing(c!, buyer, seller, bank)
+    setMissing(m); setNote('')
+    return m.length === 0
+  }
+
+  // The form, and with a file the contract's PDF too. Only a contract with its PDF counts as made (contract_at); printing keeps the form alone.
+  async function save(file?: File) {
+    if (!ship || !c) return false
+    setBusy('save'); setNote('')
     const sb = createClient()
-    await Promise.all([
-      sb.from('shipments').update({ contract: c, contract_at: c.date }).eq('id', ship.id),
+    const contract: ContractData = { ...c, buyer, seller, bank }
+    let pdf = {}
+    let err: { message: string } | null = null
+    if (file) {
+      const path = `${ship.id}/files/${Date.now()}_contract_pdf_dogovor_${c.no.replace(/[^0-9A-Za-z-]/g, '-')}.pdf`
+      err = (await sb.storage.from('shipment-docs').upload(path, file, { contentType: 'application/pdf' })).error
+      pdf = { contract_pdf: sb.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl, contract_at: c.date }
+    }
+    if (!err) err = (await sb.from('shipments').update({ contract, ...pdf }).eq('id', ship.id).select('id').single()).error
+    // The cards of the client and the recipient for the next contracts; the accountant may only read those, this contract keeps its own copy.
+    if (!err) await Promise.all([
       (c.buyer_id ?? ship.client_id) && sb.from('clients').update(buyer).eq('id', (c.buyer_id ?? ship.client_id)!),
       (c.seller_id ?? ship.recipient_id) && sb.from('recipients').update({ ...seller, ...bank }).eq('id', (c.seller_id ?? ship.recipient_id)!),
     ])
     setBusy('')
+    if (err) { setNote(`Не сохранено: ${err.message}`); return false }
+    setShip({ ...ship, contract, ...pdf })
+    if (file) setNote('Сохранено, PDF прикреплён')
+    return true
   }
 
   // Read the uploaded PDF and put what it says into the form; saving stays a separate step.
@@ -160,18 +184,6 @@ export default function ContractPage() {
     setNote('Данные перенесены из PDF — проверьте и нажмите «Сохранить»')
   }
 
-  async function attach(file: File) {
-    if (!ship) return
-    setBusy('upload')
-    const sb = createClient()
-    const path = `${ship.id}/files/${Date.now()}_contract_pdf_dogovor_${c!.no}.pdf`
-    await sb.storage.from('shipment-docs').upload(path, file)
-    const { data: { publicUrl } } = sb.storage.from('shipment-docs').getPublicUrl(path)
-    await sb.from('shipments').update({ contract_pdf: publicUrl }).eq('id', ship.id)
-    setShip({ ...ship, contract_pdf: publicUrl })
-    setBusy('')
-  }
-
   return (
     <div className="space-y-4">
       {/* print only the document */}
@@ -180,17 +192,14 @@ export default function ContractPage() {
         subtitle={`${ship.container_number ?? ''} · ${ship.client?.name ?? '—'}`}>
         {ship.contract_pdf && <a href={ship.contract_pdf} target="_blank" rel="noopener noreferrer" className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"><ExternalLink className="h-4 w-4" /><span className="hidden sm:inline">PDF</span></a>}
         {isPdf(ship.contract_pdf) && <PageAction icon={Sparkles} variant="secondary" onClick={fillFromPdf} disabled={!!busy}>{busy === 'parse' ? 'Читаю PDF…' : 'Заполнить из PDF'}</PageAction>}
-        <label title="Прикрепить подписанный PDF" className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50">
-          <Upload className="h-4 w-4" /><span className="hidden sm:inline">{busy === 'upload' ? 'Загрузка…' : 'Прикрепить PDF'}</span>
-          <input type="file" accept="application/pdf" className="hidden" onChange={e => e.target.files?.[0] && attach(e.target.files[0])} />
-        </label>
         <PageAction icon={Send} variant="secondary" onClick={sendToClient} disabled={!!busy || !ship.contract_pdf}
-          title={ship.contract_pdf ? 'Отправить PDF договора клиенту в WhatsApp' : 'Сначала загрузите PDF договора'}>{busy === 'send' ? 'Отправка…' : 'Клиенту'}</PageAction>
-        <PageAction icon={Save} variant="secondary" onClick={save} disabled={!!busy}>{busy === 'save' ? 'Сохранение…' : 'Сохранить'}</PageAction>
-        {seal && <PageAction icon={Stamp} variant={stamped ? 'primary' : 'secondary'} onClick={() => { setStamped(!stamped); setView('doc') }}>{stamped ? 'Убрать печать' : 'С печатью'}</PageAction>}
-        <PageAction icon={Printer} onClick={async () => { await save(); setView('doc'); setTimeout(() => window.print(), 50) }}>Печать / PDF</PageAction>
+          title={ship.contract_pdf ? 'Отправить PDF договора клиенту в WhatsApp' : 'Сначала сохраните договор с PDF'}>{busy === 'send' ? 'Отправка…' : 'Клиенту'}</PageAction>
+        <input ref={pdfInput} type="file" accept="application/pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) save(f) }} />
+        <PageAction icon={Printer} variant="secondary" disabled={!!busy} onClick={async () => { if (!complete() || !(await save())) return; setView('doc'); setTimeout(() => window.print(), 50) }}>Печать / PDF</PageAction>
+        <PageAction icon={Save} disabled={!!busy} title="Выберите PDF договора — сохранится и прикрепится сразу" onClick={() => { if (complete()) pdfInput.current?.click() }}>{busy === 'save' ? 'Сохранение…' : 'Сохранить'}</PageAction>
       </PageHeader>
 
+      {missing.length > 0 && <p role="alert" className="text-[13px] font-medium text-red-600">Не хватает: {missing.join(', ')}</p>}
       {note && <p role="status" className="text-[13px] text-slate-600">{note}</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="space-y-4">
@@ -257,7 +266,7 @@ export default function ContractPage() {
           )}
           {view === 'pdf' && ship.contract_pdf
             ? <iframe src={ship.contract_pdf} title="Загруженный договор" className="h-[80vh] w-full rounded-xl border border-slate-200 bg-white" />
-            : <Doc c={c} buyer={buyer} seller={seller} bank={bank} seal={stamped ? seal : null} />}
+            : <Doc c={c} buyer={buyer} seller={seller} bank={bank} seal={seal} />}
         </div>
       </div>
     </div>
