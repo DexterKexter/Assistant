@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, Save, ExternalLink, Plus, X, Sparkles, Send } from 'lucide-react'
+import { ArrowLeft, Printer, Save, ExternalLink, Plus, X, Sparkles, Send, FileText, Package, User, Building2, Landmark, type LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { cn, fmtDate } from '@/lib/utils'
@@ -203,29 +203,29 @@ export default function ContractPage() {
       {note && <p role="status" className="text-[13px] text-slate-600">{note}</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="space-y-4">
-          <Card title="Договор">
+          <Card title="Договор" icon={FileText}>
             <div className="grid grid-cols-2 gap-2">
               <F label="Номер"><input value={c.no} onChange={e => set('no', e.target.value)} className={inp} /></F>
               <F label="Дата"><input type="date" value={c.date} onChange={e => set('date', e.target.value)} className={inp} /></F>
             </div>
             <F label="Город"><Pick list={ref('city')} value={c.city} onChange={v => set('city', v)} onCreate={addRef('city')} /></F>
           </Card>
-          <Card title="Спецификация">
-            <div className="grid grid-cols-[1fr_56px_84px_16px] gap-1 text-[11px] text-slate-500"><span>Товар</span><span>Кол-во</span><span>Цена</span></div>
+          <Card title="Спецификация" icon={Package}>
+            <div className="grid grid-cols-[minmax(0,1fr)_56px_88px_24px] gap-1.5 text-[12px] font-medium text-slate-600"><span>Товар</span><span>Кол-во</span><span>Цена</span></div>
             {c.items.map((it, i) => {
               const upd = (p: Partial<ContractItem>) => set('items', c.items.map((x, j) => j === i ? { ...x, ...p } : x))
               return (
-                <div key={i} className="grid grid-cols-[1fr_56px_84px_16px] items-center gap-1">
+                <div key={i} className="grid grid-cols-[minmax(0,1fr)_56px_88px_24px] items-center gap-1.5">
                   <Pick list={ref('cargo').map(n => n.toUpperCase())} value={it.name} onChange={v => upd({ name: v.toUpperCase() })} onCreate={addRef('cargo')} />
-                  <input type="number" value={it.qty} onChange={e => upd({ qty: +e.target.value })} className={inp + ' px-1'} />
-                  <input type="number" value={it.price} onChange={e => upd({ price: +e.target.value })} className={inp + ' px-1'} />
-                  <button type="button" aria-label="Убрать строку" onClick={() => set('items', c.items.filter((_, j) => j !== i))} className="text-slate-400 hover:text-red-500"><X className="h-4 w-4" /></button>
+                  <input type="number" value={it.qty} onChange={e => upd({ qty: +e.target.value })} className={cn(inp, 'px-2')} />
+                  <input type="number" value={it.price} onChange={e => upd({ price: +e.target.value })} className={cn(inp, 'px-2')} />
+                  <button type="button" aria-label="Убрать строку" onClick={() => set('items', c.items.filter((_, j) => j !== i))} className="flex h-9 w-6 items-center justify-center text-slate-400 hover:text-red-500"><X className="h-4 w-4" /></button>
                 </div>
               )
             })}
             <div className="flex items-center justify-between">
-              <button type="button" onClick={() => set('items', [...c.items, { name: '', qty: 1, price: 0 }])} className="flex items-center gap-1 text-[12px] font-medium text-indigo-600"><Plus className="h-3.5 w-3.5" />Строка</button>
-              <span className="text-[12px] text-slate-600">Итого {fmtMoney(contractTotal(c))}</span>
+              <button type="button" onClick={() => set('items', [...c.items, { name: '', qty: 1, price: 0 }])} className="flex items-center gap-1 text-[12px] font-medium text-indigo-600 hover:text-indigo-800"><Plus className="h-3.5 w-3.5" />Строка</button>
+              <span className="text-[12px] text-slate-500">Итого <b className="ml-1 text-[14px] font-semibold tabular-nums text-slate-900">{fmtMoney(contractTotal(c))} {c.currency}</b></span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <F label="Валюта"><select value={c.currency} onChange={e => set('currency', e.target.value as ContractData['currency'])} className={inp}><option>RUB</option><option>KZT</option><option>USD</option></select></F>
@@ -236,23 +236,25 @@ export default function ContractPage() {
               <F label="Поставка, дней"><Pick list={['10-15', '15-20', '20-30', '30-45', '45-60']} value={c.delivery_days} onChange={v => set('delivery_days', v)} /></F>
             </div>
             <F label="Пункт назначения"><Pick list={[...ref('city'), ...ref('station')]} value={c.address} onChange={v => set('address', v)} /></F>
-            <label className="flex items-center gap-2 text-[12px] text-slate-700"><input type="checkbox" checked={c.with_delivery} onChange={e => set('with_delivery', e.target.checked)} />Цена с учётом доставки</label>
+            <label className="flex items-center gap-2 text-[13px] text-slate-700"><input type="checkbox" className="size-4 accent-slate-900" checked={c.with_delivery} onChange={e => set('with_delivery', e.target.checked)} />Цена с учётом доставки</label>
           </Card>
-          <PartyForm title="Покупатель (клиент)" p={buyer} onChange={setBuyer} signerHint="в лице генерального директора Болдырева В.А."
+          <PartyForm icon={User} title="Покупатель (клиент)" p={buyer} onChange={setBuyer} signerHint="в лице генерального директора Болдырева В.А."
             list={buyers} picked={c.buyer_id ?? ship.client_id} onPick={b => {
               setBuyer({ ...EMPTY, legal_name: b.name, ...strip(b) })
               setC({ ...c, buyer_id: b.id, address: b.address || c.address })
             }} />
-          <PartyForm title="Поставщик (получатель)" p={seller} onChange={setSeller} signerHint="в лице директора Шалабаевой А.А., действующего на основании Устава"
+          <PartyForm icon={Building2} title="Поставщик (получатель)" p={seller} onChange={setSeller} signerHint="в лице директора Шалабаевой А.А., действующего на основании Устава"
             list={sellers} picked={c.seller_id ?? ship.recipient_id} onPick={r => {
               setSeller({ ...EMPTY, legal_name: r.name, ...strip(r) })
               setBank({ ...NO_BANK, ...pick(r, NO_BANK) })
               // a contract not saved yet takes the next number in the new supplier's own series
               setC({ ...c, seller_id: r.id, ...(ship.contract || pdfNo(ship.contract_pdf) ? {} : { no: nextNo(numbered, r.id), inv_no: nextNo(numbered, r.id) }) })
             }} />
-          <Card title="Банк поставщика (для счёта)">
+          <Card title="Банк поставщика (для счёта)" icon={Landmark}>
+            <div className="grid grid-cols-2 gap-2">
             {([['bin', 'БИН'], ['iik', 'ИИК (RUB)'], ['kbe', 'Кбе'], ['bank', 'Банк'], ['bik', 'БИК']] as const).map(([k, l]) =>
               <F key={k} label={l}><input value={bank[k] ?? ''} onChange={e => setBank({ ...bank, [k]: e.target.value })} className={inp} /></F>)}
+            </div>
           </Card>
         </div>
         <div className="min-w-0 space-y-3">
@@ -266,7 +268,7 @@ export default function ContractPage() {
           )}
           {view === 'pdf' && ship.contract_pdf
             ? <iframe src={ship.contract_pdf} title="Загруженный договор" className="h-[80vh] w-full rounded-xl border border-slate-200 bg-white" />
-            : <Doc c={c} buyer={buyer} seller={seller} bank={bank} seal={seal} />}
+            : <div className="rounded-2xl bg-slate-100 p-3 print:p-0"><Doc c={c} buyer={buyer} seller={seller} bank={bank} seal={seal} /></div>}
         </div>
       </div>
     </div>
@@ -276,27 +278,33 @@ export default function ContractPage() {
 // non-null fields of `src` that exist in `shape`
 const pick = <T extends object>(src: object | null, shape: T) => Object.fromEntries(Object.entries(src ?? {}).filter(([k, v]) => v != null && k in shape)) as Partial<T>
 const strip = (p: Party | null) => pick(p, EMPTY)
-const inp = 'h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[13px] outline-none focus:border-indigo-300'
-const Card = ({ title, children }: { title: string; children: ReactNode }) =>
-  <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4"><h3 className="text-[13px] font-semibold text-slate-900">{title}</h3>{children}</div>
+const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-800 outline-none transition-colors hover:border-slate-300 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400'
+// Gray panel with white fields, like StatCard.
+const Card = ({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) =>
+  <section className="space-y-3 rounded-2xl bg-slate-100 p-4">
+    <h3 className="flex items-center gap-2.5 font-heading text-[14px] font-semibold text-slate-900">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-sm"><Icon className="size-4" aria-hidden="true" /></span>{title}
+    </h3>
+    {children}
+  </section>
 // Dropdown from a list; anything typed that is not in it is still accepted (onCreate also saves it to Справочники).
 const Pick = ({ list, value, onChange, onCreate }: { list: string[]; value: string; onChange: (v: string) => void; onCreate?: (v: string) => unknown }) =>
   <SearchableSelect options={[...new Set([value, ...list].filter(Boolean))].map(v => ({ value: v, label: v }))} value={value} onChange={onChange} onCreate={onCreate ?? (() => {})} />
 const F = ({ label, children }: { label: string; children: ReactNode }) =>
-  <label className="block space-y-1"><span className="text-[11px] text-slate-500">{label}</span>{children}</label>
+  <label className="block min-w-0 space-y-1"><span className="block text-[12px] font-medium text-slate-600">{label}</span>{children}</label>
 
-function PartyForm<T extends Party & { id: string; name: string }>({ title, p, onChange, signerHint, list, picked, onPick }: {
-  title: string; p: Party; onChange: (p: Party) => void; signerHint: string; list: T[]; picked: string | null; onPick: (x: T) => void
+function PartyForm<T extends Party & { id: string; name: string }>({ title, icon, p, onChange, signerHint, list, picked, onPick }: {
+  title: string; icon: LucideIcon; p: Party; onChange: (p: Party) => void; signerHint: string; list: T[]; picked: string | null; onPick: (x: T) => void
 }) {
   const set = (k: keyof Party) => (e: { target: { value: string } }) => onChange({ ...p, [k]: e.target.value })
   return (
-    <Card title={title}>
+    <Card title={title} icon={icon}>
       <F label="Из базы"><SearchableSelect placeholder="Выберите..." options={list.map(x => ({ value: x.id, label: x.name }))} value={picked ?? ''}
         onChange={id => { const x = list.find(y => y.id === id); if (x) onPick(x) }} /></F>
       <F label="Название"><input value={p.legal_name ?? ''} onChange={set('legal_name')} placeholder="ООО «Гарант Моторс»" className={inp} /></F>
       <F label="В лице"><input value={p.signer ?? ''} onChange={set('signer')} placeholder={signerHint} className={inp} /></F>
       <F label="Подпись (ФИО)"><input value={p.signer_short ?? ''} onChange={set('signer_short')} placeholder="Иванов И.И." className={inp} /></F>
-      <F label="Реквизиты"><textarea value={p.requisites ?? ''} onChange={set('requisites')} rows={6} placeholder={'ИНН / БИН\nАдрес\nР/С, банк, БИК'} className={inp + ' h-auto py-1.5'} /></F>
+      <F label="Реквизиты"><textarea value={p.requisites ?? ''} onChange={set('requisites')} rows={6} placeholder={'ИНН / БИН\nАдрес\nР/С, банк, БИК'} className={cn(inp, 'h-auto py-2 leading-relaxed')} /></F>
     </Card>
   )
 }
