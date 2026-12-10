@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, Paperclip, ExternalLink, Plus, X, Sparkles, Send, FileText, Package, User, Building2, Landmark, FileCheck2, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Save, Download, ExternalLink, Plus, X, Sparkles, Send, FileText, Package, User, Building2, Landmark, FileCheck2, type LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { Chip } from '@/components/chip'
+import { elementToPdf } from '@/lib/doc-pdf'
 import { cn, fmtDate } from '@/lib/utils'
 import { SearchableSelect } from '@/components/searchable-select'
 import { contractMissing, contractStage, STAGE, pdfNo, amountInWords, fmtMoney, contractTotal, type ContractData, type ContractItem, type Party, type Bank } from '@/lib/contract'
@@ -53,7 +54,6 @@ export default function ContractPage() {
   const [sellers, setSellers] = useState<Seller[]>([])
   const [loadedSeal, setSeal] = useState<Seal | null>(null)
   const [missing, setMissing] = useState<string[]>([])
-  const pdfInput = useRef<HTMLInputElement>(null)
   const signedInput = useRef<HTMLInputElement>(null)
   // The supplier's stamp and signature: private bucket, staff only, <BIN>/seal.png and <BIN>/sign.png.
   useEffect(() => {
@@ -125,16 +125,41 @@ export default function ContractPage() {
   if (!ship || !c) return <p className="py-10 text-center text-[13px] text-slate-400">Загрузка…</p>
   const set = <K extends keyof ContractData>(k: K, v: ContractData[K]) => setC({ ...c, [k]: v })
 
-  // The client's phone is offered and can be corrected; the PDF link goes to that WhatsApp number.
-  async function sendToClient() {
-    const phone = window.prompt('WhatsApp клиента', ship?.client?.phone ?? '')
-    if (!phone?.trim() || !ship) return
+  // Our PDF of the form as it is now, drawn from the contract on the page.
+  async function makePdf() {
+    setView('doc'); setBusy('pdf'); setNote('')
+    await new Promise(r => setTimeout(r, 100)) // let the contract appear if the signed copy was shown
+    try {
+      return new File([await elementToPdf(document.getElementById('contract-doc')!)], `Договор № ${c!.no}.pdf`, { type: 'application/pdf' })
+    } catch (e) {
+      console.error('contract pdf', e)
+      setNote('Не удалось сделать PDF в этом браузере. Откройте страницу в Chrome')
+      return null
+    } finally { setBusy('') }
+  }
+
+  async function downloadPdf() {
+    const file = await makePdf()
+    if (!file) return
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(file); a.download = file.name; a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+  }
+
+  // One button: make the PDF, save the contract, send it to the client's WhatsApp. The phone is offered and can be corrected.
+  async function createAndSend() {
+    if (!ship || !complete()) return
+    const phone = window.prompt(`Отправить договор № ${c!.no} клиенту в WhatsApp. Номер:`, ship.client?.phone ?? '')
+    if (!phone?.trim()) return
+    const file = await makePdf()
+    if (!file || !(await save(file))) return
     setBusy('send')
-    const r = await fetch(`/api/shipments/${ship.id}/contract-send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) })
-    const j = await r.json().catch(() => ({ error: `ошибка ${r.status}` }))
+    const res = await fetch(`/api/shipments/${ship.id}/contract-send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) }).catch(() => null)
+    const j = await res?.json().catch(() => null)
     setBusy('')
-    if (j.ok) setShip(s => s && { ...s, contract: s.contract && { ...s.contract, sent_at: new Date().toISOString() } })
-    alert(j.ok ? 'Договор отправлен клиенту в WhatsApp' : `Не отправлено: ${j.error}`)
+    if (!j?.ok) { setNote(`Договор сохранён, но не отправлен: ${j?.error ?? 'нет связи'}`); return }
+    setShip(s => s && { ...s, contract: s.contract && { ...s.contract, sent_at: new Date().toISOString() } })
+    setNote('Договор отправлен клиенту в WhatsApp')
   }
 
   function complete() {
@@ -165,7 +190,7 @@ export default function ContractPage() {
     setBusy('')
     if (err) { setNote(`Не сохранено: ${err.message}`); return false }
     setShip({ ...ship, contract })
-    if (file) setNote('Сохранено. Теперь отправьте договор клиенту на подпись')
+    if (!file) setNote('Сохранено')
     return true
   }
 
@@ -201,19 +226,10 @@ export default function ContractPage() {
     setSeller({ ...seller, ...filled<Party>(sl) })
     setBank({ ...bank, ...filled<Bank>(bk) })
     setView('doc')
-    setNote('Данные перенесены из PDF — проверьте и нажмите «Сделать PDF»')
+    setNote('Данные перенесены из PDF — проверьте и нажмите «Сохранить»')
   }
 
-  async function makePdf() {
-    if (!complete() || !(await save())) return
-    setView('doc')
-    setTimeout(() => window.print(), 50)
-  }
-  const attachPdf = () => { if (complete()) pdfInput.current?.click() }
   const stage = contractStage(ship)
-  const draft = ship.contract?.draft_pdf
-  const step = stage === 'signed' || stage === 'wait' ? stage : draft ? 'send' : ship.contract ? 'attach' : 'make'
-  const file = ship.contract_pdf ?? draft
 
   return (
     <div className="space-y-4">
@@ -221,21 +237,22 @@ export default function ContractPage() {
       <style>{`@media print { @page { size: A4; margin: 15mm } body * { visibility: hidden } #contract-doc, #contract-doc * { visibility: visible } #contract-doc { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; padding: 0 } }`}</style>
       <PageHeader title={<span className="flex items-center gap-2"><Link href="/dashboard/contracts" aria-label="Назад" className="text-slate-400 hover:text-slate-700"><ArrowLeft className="h-5 w-5" /></Link>Договор № {c.no}</span>}
         subtitle={<span className="flex items-center gap-2"><Chip tone={STAGE[stage].tone}>{STAGE[stage].label}</Chip><span className="truncate">{ship.container_number ?? ''} · {ship.client?.name ?? '—'}</span></span>}>
-        <input ref={pdfInput} type="file" accept="application/pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) save(f) }} />
         <input ref={signedInput} type="file" accept="application/pdf,image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) saveSigned(f) }} />
-        {/* The dark button is always the next step (make the PDF → attach it → send it → attach the signed copy); the rest sit in the gray group. */}
+        {/* The dark button is always the next step; the rest sit in the gray group. */}
         <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
-          {file && <a href={file} target="_blank" rel="noopener noreferrer" aria-label="Открыть договор" title={ship.contract_pdf ? 'Открыть подписанный договор' : 'Открыть PDF'} className={cn('flex w-9 items-center justify-center rounded-lg text-slate-700', quiet)}><ExternalLink className="h-4 w-4" /></a>}
-          {isPdf(ship.contract_pdf) && <PageAction icon={Sparkles} variant="secondary" className={cn(quiet, 'hidden sm:flex')} onClick={fillFromPdf} disabled={!!busy} title="Заполнить форму из загруженного PDF">{busy === 'parse' ? 'Читаю…' : 'Заполнить'}</PageAction>}
-          {step !== 'make' && <PageAction icon={Printer} variant="secondary" className={cn(quiet, step !== 'attach' && 'hidden sm:flex')} disabled={!!busy} onClick={makePdf} title="Сохранить форму и сделать PDF заново">Сделать PDF</PageAction>}
-          {(step === 'make' || step === 'send' || step === 'wait') && <PageAction icon={Paperclip} variant="secondary" className={quiet} disabled={!!busy} onClick={attachPdf} title="Выбрать файл договора с компьютера">{busy === 'save' ? 'Сохраняю…' : draft ? 'Заменить' : 'Прикрепить PDF'}</PageAction>}
-          {step === 'wait' && <PageAction icon={Send} variant="secondary" className={quiet} disabled={!!busy} onClick={sendToClient} title="Отправить клиенту ещё раз">{busy === 'send' ? 'Отправляю…' : 'Ещё раз'}</PageAction>}
-          {step !== 'wait' && <PageAction icon={FileCheck2} variant="secondary" className={quiet} disabled={!!busy} onClick={() => signedInput.current?.click()} title="Загрузить договор, подписанный клиентом">{busy === 'signed' ? 'Загружаю…' : step === 'signed' ? 'Заменить подписанный' : 'Подписанный'}</PageAction>}
+          {stage === 'signed' ? <>
+            <a href={ship.contract_pdf!} target="_blank" rel="noopener noreferrer" aria-label="Открыть подписанный" title="Открыть подписанный договор" className={cn('flex w-9 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-slate-700 sm:w-auto sm:px-3', quiet)}><ExternalLink className="h-4 w-4" /><span className="hidden sm:inline">Открыть подписанный</span></a>
+            {isPdf(ship.contract_pdf) && <PageAction icon={Sparkles} variant="secondary" className={cn(quiet, 'hidden sm:flex')} onClick={fillFromPdf} disabled={!!busy} title="Заполнить форму данными из подписанного PDF">{busy === 'parse' ? 'Читаю…' : 'Заполнить из PDF'}</PageAction>}
+          </> : <>
+            <PageAction icon={Save} variant="secondary" className={quiet} disabled={!!busy} onClick={() => { if (complete()) save() }} title="Сохранить, но пока не отправлять">{busy === 'save' ? 'Сохраняю…' : 'Сохранить'}</PageAction>
+            <PageAction icon={Download} variant="secondary" className={quiet} disabled={!!busy} onClick={downloadPdf} title="Скачать договор на компьютер">{busy === 'pdf' ? 'Готовлю PDF…' : 'Скачать PDF'}</PageAction>
+          </>}
+          {stage === 'wait'
+            ? <PageAction icon={Send} variant="secondary" className={quiet} disabled={!!busy} onClick={createAndSend} title="Отправить договор клиенту ещё раз">{busy === 'send' ? 'Отправляю…' : 'Отправить ещё раз'}</PageAction>
+            : <PageAction icon={FileCheck2} variant="secondary" className={quiet} disabled={!!busy} onClick={() => signedInput.current?.click()} title="Договор, подписанный клиентом: PDF или фото">{busy === 'signed' ? 'Загружаю…' : stage === 'signed' ? 'Заменить подписанный' : 'Загрузить подписанный'}</PageAction>}
         </div>
-        {step === 'wait' && <PageAction icon={FileCheck2} className="sm:px-4" disabled={!!busy} onClick={() => signedInput.current?.click()} title="Скан или фото, подписанные клиентом">{busy === 'signed' ? 'Загружаю…' : 'Загрузить подписанный'}</PageAction>}
-        {step === 'make' && <PageAction icon={Printer} className="sm:px-4" disabled={!!busy} onClick={makePdf} title="Сохранить форму и сделать PDF">{busy === 'save' ? 'Сохраняю…' : 'Сделать PDF'}</PageAction>}
-        {step === 'attach' && <PageAction icon={Paperclip} className="sm:px-4" disabled={!!busy} onClick={attachPdf} title="Выбрать готовый PDF — договор сохранится">{busy === 'save' ? 'Сохраняю…' : 'Прикрепить PDF'}</PageAction>}
-        {step === 'send' && <PageAction icon={Send} className="sm:px-4" disabled={!!busy} onClick={sendToClient} title="Отправить договор клиенту в WhatsApp">{busy === 'send' ? 'Отправляю…' : 'Отправить клиенту'}</PageAction>}
+        {stage === 'wait' && <PageAction icon={FileCheck2} className="sm:px-4" disabled={!!busy} onClick={() => signedInput.current?.click()} title="Договор, подписанный клиентом: PDF или фото">{busy === 'signed' ? 'Загружаю…' : 'Загрузить подписанный'}</PageAction>}
+        {(stage === 'todo' || stage === 'send') && <PageAction icon={Send} className="sm:px-4" disabled={!!busy} onClick={createAndSend} title="Сделать PDF и отправить клиенту в WhatsApp">{busy === 'pdf' ? 'Готовлю PDF…' : busy === 'send' ? 'Отправляю…' : 'Создать и отправить'}</PageAction>}
       </PageHeader>
 
       {missing.length > 0 && <p role="alert" className="text-[13px] font-medium text-red-600">Не хватает: {missing.join(', ')}</p>}
@@ -299,7 +316,7 @@ export default function ContractPage() {
         <div className="min-w-0 space-y-3">
           {isPdf(ship.contract_pdf) && (
             <div className="flex gap-5 border-b border-slate-200/70">
-              {([['pdf', 'Подписанный договор'], ['doc', 'Шаблон']] as const).map(([k, l]) => (
+              {([['pdf', 'Подписанный договор'], ['doc', 'Наш договор']] as const).map(([k, l]) => (
                 <button key={k} type="button" onClick={() => setView(k)}
                   className={cn('-mb-px border-b-2 pb-2.5 text-[13px]', view === k ? 'border-slate-900 font-semibold text-slate-900' : 'border-transparent font-medium text-slate-400 hover:text-slate-700')}>{l}</button>
               ))}
