@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { useProfile } from '@/lib/useProfile'
 import {
   ArrowLeft, MapPin, Calendar, Ship, Package, User, Building2,
   FileText, Image as ImageIcon, Download, Truck, Clock, CheckCircle2, Circle,
@@ -22,6 +23,7 @@ export default function ShipmentDetailPage() {
   const router = useRouter()
   const [shipment, setShipment] = useState<Shipment | null>(null)
   const [tab, setTab] = useState<'shipment' | 'documents' | 'finance'>('shipment')
+  const { profile, hasRole } = useProfile()
   const [photoIdx, setPhotoIdx] = useState(0)
   const [uploading, setUploading] = useState(false)
   const [lightbox, setLightbox] = useState(false)
@@ -92,7 +94,7 @@ export default function ShipmentDetailPage() {
         {[
           { key: 'shipment' as const, label: 'Перевозка', icon: Ship },
           { key: 'documents' as const, label: 'Документы', icon: FileText },
-          { key: 'finance' as const, label: 'Финансы', icon: Wallet },
+          ...(profile && !hasRole('declarant', 'auto') ? [{ key: 'finance' as const, label: 'Финансы', icon: Wallet }] : []),
         ].map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)}
             className={`flex items-center gap-1.5 pb-2.5 text-[13px] font-medium transition-all duration-150 border-b-2 -mb-px ${tab === t.key ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-400 hover:text-slate-600'}`}>

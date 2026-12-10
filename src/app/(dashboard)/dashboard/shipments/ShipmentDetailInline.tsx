@@ -170,6 +170,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   // Edit mode
   const { hasRole, profile: currentProfile } = useProfile()
   const canEdit = hasRole('admin', 'manager')
+  const seesFinance = !!currentProfile && !hasRole('declarant', 'auto')
   const canUploadDocs = hasRole('admin', 'manager', 'accountant', 'declarant', 'auto')
   const [editing, setEditing] = useState(isCreateMode)
   const [draft, setDraft] = useState<Record<string, unknown>>(isCreateMode ? { container_size: '40', container_type: 'Выкупной', is_completed: false } : {})
@@ -614,7 +615,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
           { key: 'shipment' as const, label: 'Перевозка', Icon: Package },
           ...(isCreateMode ? [] : [{ key: 'auto' as const, label: 'Авто', Icon: Truck }]),
           { key: 'documents' as const, label: 'Документы', Icon: FileText },
-          { key: 'finance' as const, label: 'Финансы', Icon: Wallet },
+          ...(seesFinance ? [{ key: 'finance' as const, label: 'Финансы', Icon: Wallet }] : []),
         ]).map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)}
             className={`flex items-center gap-1.5 pb-2 text-[13px] font-medium border-b-2 -mb-px transition-all ${tab === t.key ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-400 hover:text-slate-600'}`}>
