@@ -56,11 +56,16 @@ export function ReportsSection() {
   useEffect(() => {
     const supabase = createClient()
     async function loadAll() {
-      const { data: rows } = await supabase.from('shipments')
-        .select('id, container_number, departure_date, arrival_date, delivery_date, is_completed, container_size, container_type, origin, destination_city, destination_station, carrier_id, sender_name, client:clients(name, is_russia), carrier:carriers(name)')
-        .order('departure_date', { ascending: false })
-        .limit(3000)
-      const mapped = (rows || []).map((r: any) => ({
+      // The database returns at most 1000 rows per request: read page by page.
+      const rows: any[] = []
+      for (let from = 0; ; from += 1000) {
+        const { data } = await supabase.from('shipments')
+          .select('id, container_number, departure_date, arrival_date, delivery_date, is_completed, container_size, container_type, origin, destination_city, destination_station, carrier_id, sender_name, client:clients(name, is_russia), carrier:carriers(name)')
+          .order('departure_date', { ascending: false }).order('id').range(from, from + 999)
+        rows.push(...(data ?? []))
+        if (!data || data.length < 1000) break
+      }
+      const mapped = rows.map((r: any) => ({
         ...r,
         is_russia: r.client?.is_russia || false,
         carrier_name: r.carrier?.name || null,
