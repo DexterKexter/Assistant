@@ -485,6 +485,8 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
   const toDeclarant = [...head, 'Менеджер запрашивает у клиента инвойс и загрузочный лист'].join('\n')
   for (const p of managers) await tg('sendMessage', { chat_id: p.telegram_id, text: toManager, link_preview_options: { is_disabled: true } }).catch(() => {})
   for (const p of (staff ?? []).filter(p => p.role === 'declarant')) await tg('sendMessage', { chat_id: p.telegram_id, text: toDeclarant }).catch(() => {})
+  const toGroup = [...head, 'Нужны загрузочный лист и инвойс', ...(url ? [`🔗 Для клиента: ${url}`] : [])].join('\n')
+  await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: toGroup, link_preview_options: { is_disabled: true } }).catch(e => console.error('tg customs group', e))
 }
 
 // «Бот, разбери этот снимок» from the director / owner: read a weighbridge ticket and report it, nothing is saved.
