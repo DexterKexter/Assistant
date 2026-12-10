@@ -16,12 +16,13 @@ type TgMessage = {
   from?: { id: number; first_name?: string; last_name?: string }
   text?: string
   caption?: string
+  media_group_id?: string
   photo?: TgFile[]
   document?: TgFile
   video?: TgFile
   voice?: TgFile
   audio?: TgFile
-  reply_to_message?: { message_id: number; date: number; from?: { id: number }; text?: string; caption?: string; photo?: TgFile[]; document?: TgFile }
+  reply_to_message?: { message_id: number; date: number; from?: { id: number }; text?: string; caption?: string; media_group_id?: string; photo?: TgFile[]; document?: TgFile }
 }
 
 // The assistant remembers the last 10 turns of the last 2 hours; "/new" starts over.
@@ -146,8 +147,9 @@ export async function POST(req: Request) {
   if (cb?.message && cb.data?.startsWith('draft')) {
     const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
     const { data: p } = await db.from('profiles').select('role').eq('telegram_id', cb.from.id).maybeSingle()
-    const notice = cb.data !== 'draft' ? 'Already confirmed' : !p || !['admin', 'manager'].includes(p.role) ? 'Only STI Logistics staff can confirm' : ''
-    if (!notice) await tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `📝 Draft — ✅ confirmed by ${by}`,
+    const files = Number(cb.data.split(':')[1]) // "draft:5" under an album of 5
+    const notice = cb.data === 'draft:done' ? 'Already confirmed' : !p || !['admin', 'manager'].includes(p.role) ? 'Only STI Logistics staff can confirm' : ''
+    if (!notice) await tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `📝 Draft${files ? ` (${files} files)` : ''} — ✅ confirmed by ${by}`,
       reply_markup: { inline_keyboard: [[{ text: `✅ Confirmed by ${by}`, callback_data: 'draft:done' }]] } })
     await tg('answerCallbackQuery', { callback_query_id: cb.id, text: notice || 'Confirmed' })
     return Response.json({ ok: true })
@@ -189,6 +191,7 @@ export async function POST(req: Request) {
       text: m.text ?? m.caption ?? null,
       file_id: (m.photo?.at(-1) ?? m.document ?? m.video ?? m.voice ?? m.audio)?.file_id ?? null,
       reply_to_message_id: m.reply_to_message?.message_id ?? null,
+      media_group_id: m.media_group_id ?? null,
       sent_at: new Date(m.date * 1000).toISOString(),
     }, { onConflict: 'chat_id,message_id', ignoreDuplicates: true })
   }
@@ -259,14 +262,30 @@ export async function POST(req: Request) {
       return Response.json({ ok: true })
     }
     // Draft from the supplier: "/draft" as the caption, as a reply to the file, or sent by the same person in the
-    // last 15 minutes (then each following file is a draft). The bot answers each with a «Confirm» button for our staff.
-    const draft = (m.photo ?? m.document) ? m.message_id : DRAFT_CMD.test(own) && (m.reply_to_message?.photo ?? m.reply_to_message?.document) ? m.reply_to_message!.message_id : undefined
-    if (draft && (DRAFT_CMD.test(own) ||
+    // last 15 minutes (then each following file is a draft). The bot answers with a «Confirm» button for our staff:
+    // one per file, one for a whole album.
+    const hasFile = !!(m.photo ?? m.document)
+    const r = m.reply_to_message
+    const target = hasFile ? m : DRAFT_CMD.test(own) && (r?.photo ?? r?.document) ? r : undefined
+    if (target && (DRAFT_CMD.test(own) ||
         (await db.from('telegram_messages').select('message_id').eq('chat_id', m.chat.id).eq('from_id', m.from.id)
-          .ilike('text', '/draft%').lt('message_id', m.message_id)
+          .ilike('text', '/draft%').or(`message_id.lt.${m.message_id}${m.media_group_id ? `,media_group_id.eq.${m.media_group_id}` : ''}`)
           .gte('sent_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).limit(1).maybeSingle()).data)) {
-      await tg('sendMessage', { chat_id: m.chat.id, text: '📝 Draft — waiting for confirmation', reply_parameters: { message_id: draft },
-        reply_markup: { inline_keyboard: [[{ text: '✅ Confirm', callback_data: 'draft' }]] } })
+      const card = (message_id: number, files = 0) => tg('sendMessage', { chat_id: m.chat.id, text: `📝 Draft${files ? ` (${files} files)` : ''} — waiting for confirmation`,
+        reply_parameters: { message_id }, reply_markup: { inline_keyboard: [[{ text: '✅ Confirm', callback_data: files ? `draft:${files}` : 'draft' }]] } })
+      const group = target.media_group_id
+      if (!group) await card(target.message_id)
+      else after(async () => {
+        // An album arrives as separate updates and the caption sits on any one of them (the last, for files), so the
+        // parts that came before it were not drafts yet. Wait for all, then exactly one part answers: the captioned
+        // one, or the first when "/draft" came as its own message.
+        // ponytail: fixed 2 s wait; a part that arrives later is not counted in "(N files)".
+        if (hasFile) await new Promise(done => setTimeout(done, 2000))
+        const { data: parts } = await db.from('telegram_messages').select('message_id, text').eq('chat_id', m.chat.id).eq('media_group_id', group).order('message_id')
+        if (!parts?.length) return void card(target.message_id)
+        const one = parts.find(x => DRAFT_CMD.test(x.text ?? ''))?.message_id ?? parts[0].message_id
+        if (!hasFile || m.message_id === one) await card(parts[0].message_id, parts.length)
+      })
       return Response.json({ ok: true })
     }
     // A photo, or a PDF/image sent as a file (port waybills often come as PDF).
