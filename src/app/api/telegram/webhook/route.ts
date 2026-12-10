@@ -1,5 +1,6 @@
 import { after } from 'next/server'
 import { FINANCE_CHAT, FINOP_CHAT } from '@/lib/finance-notify'
+import { AUTO_CHAT } from '@/lib/auto-notify'
 import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
@@ -258,7 +259,8 @@ export async function POST(req: Request) {
 
   // Carrier group: "request 0022 container provided …" as text, as a photo caption,
   // or a photo replying to that command. Photo reading takes a while, so after the 200.
-  if (m.chat.type !== 'private' && !STAFF_GROUPS.includes(m.chat.id)) {
+  // «Авто перевозка» is our own: its photos are trucks, not a supplier's papers.
+  if (m.chat.type !== 'private' && !STAFF_GROUPS.includes(m.chat.id) && m.chat.id !== AUTO_CHAT) {
     const own = m.text ?? m.caption ?? ''
     if (/^\/list(@sti_log_bot)?$/i.test(own.trim())) {
       after(() => requestList(m.chat.id, m.message_id))

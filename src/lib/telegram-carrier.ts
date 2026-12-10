@@ -1,3 +1,4 @@
+import { AUTO_CHAT } from '@/lib/auto-notify'
 import { generateText, Output } from 'ai'
 import { inflateRawSync } from 'node:zlib'
 import { z } from 'zod'
@@ -452,7 +453,6 @@ async function blNotify(db: SupabaseClient, ids: string[]) {
 
 // ponytail: group ids hardcoded like the customs routes; move to env if a group changes.
 const RASTAMOZHKA_CHAT = -1006035003727 // «Растаможка»
-const AUTO_CHAT = -1006093405548 // «Авто перевозка»
 // The «Растаможка» group never sees client names.
 const noClient = (t: string) => t.split('\n').filter(l => !l.startsWith('👤 ')).join('\n')
 const toGroups = (customs: string, auto: string) => Promise.all([

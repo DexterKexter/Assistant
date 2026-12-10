@@ -1,6 +1,7 @@
 import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
 import { CUSTOMS_STAGES } from '@/lib/customs-job'
+import { AUTO_CHAT, autoText, type AutoShip } from '@/lib/auto-notify'
 import { fmtDate } from '@/lib/utils'
 
 // ponytail: group id hardcoded; move to env if the group ever changes.
@@ -12,8 +13,8 @@ type Row = {
   id: string; stage: string; changed_at: string; author: { full_name: string | null; email: string | null } | null
   shipment: {
     container_number: string | null; container_size: number | null; destination_station: string | null; destination_city: string | null
-    customs_corridor: string | null; gross_kg: number | null; arrival_date: string | null; customs_date: string | null; release_date: string | null
-    recipient: { name: string } | null
+    customs_corridor: string | null; gross_kg: number | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; truck_number: string | null; truck_driver: string | null; delivery_date: string | null
+    client: { name: string; is_test: boolean | null } | null; recipient: { name: string } | null
   } | null
 }
 
@@ -49,7 +50,7 @@ const stageText = (r: Row) => {
 export async function POST() {
   const db = createServiceClient()
   const { data } = await db.from('tg_stage_queue')
-    .select('id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, container_size, destination_station, destination_city, customs_corridor, gross_kg, arrival_date, customs_date, release_date, recipient:recipients(name))')
+    .select('id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, container_size, destination_station, destination_city, customs_corridor, gross_kg, arrival_date, customs_date, release_date, truck_date, truck_number, truck_driver, delivery_date, client:clients(name, is_test), recipient:recipients(name))')
     .is('sent_at', null).order('changed_at').limit(20)
 
   let sent = 0
@@ -57,6 +58,10 @@ export async function POST() {
     const { data: claimed } = await db.from('tg_stage_queue').update({ sent_at: new Date().toISOString() }).eq('id', r.id).is('sent_at', null).select('id')
     if (!claimed?.length) continue
     const res = await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: stageText(r) })
+    // Released: now it needs a truck, so the «Авто перевозка» group hears too (unless one is already on its way).
+    const s = r.shipment
+    if (r.stage === 'released' && s && !s.truck_date && !s.client?.is_test)
+      await tg('sendMessage', { chat_id: AUTO_CHAT, text: autoText('need', { ...s, client: s.client?.name ?? null } as AutoShip) }).catch(e => console.error('tg auto group', e))
     if (res.ok) sent++
     else await db.from('tg_stage_queue').update({ error: (await res.text()).slice(0, 500) }).eq('id', r.id)
   }

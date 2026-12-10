@@ -25,3 +25,10 @@ export function autoStage(s: S): AutoStage | null {
 // Date the current stage started.
 export const autoStageDate = (s: S, st: AutoStage) =>
   ({ soon: s.bl_at, waiting: s.kind === 'customs' ? s.release_date : s.customs_date || s.arrival_date, truck: s.truck_date, delivered: s.delivery_date })[st] ?? null
+
+// Two plates in one column, «голова / прицеп»: truck_number is plain text everywhere else it is shown.
+export const plates = (v: string | null | undefined) => { const [head = '', trailer = ''] = (v ?? '').split(' / '); return { head: head === '—' ? '' : head, trailer } }
+export const plateText = (head: string, trailer: string) => {
+  const [h, t] = [head, trailer].map(v => v.trim().toUpperCase())
+  return t ? `${h || '—'} / ${t}` : h || null
+}

@@ -3,35 +3,34 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Truck, CircleCheck, ArrowRight, X, Save, ExternalLink, Camera, Phone, Send } from 'lucide-react'
+import { Truck, CircleCheck, ArrowRight, X, Save, ExternalLink, Camera, Phone, Send, FileText, Upload } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { Chip, type ChipTone } from '@/components/chip'
 import { PhotoViewer } from '@/components/photo-viewer'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
-import { SearchableSelect } from '@/components/searchable-select'
+import { docLabel } from '@/lib/doc-label'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
-import { AUTO_STAGES, autoStage, autoStageDate, type AutoStage } from '@/lib/auto-delivery'
+import { AUTO_STAGES, autoStage, autoStageDate, plates, plateText, type AutoStage } from '@/lib/auto-delivery'
+import type { AutoEvent } from '@/lib/auto-notify'
 import { shrinkAll } from '@/lib/shrink-image'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Row = {
   id: string; kind: string | null; container_number: string | null; client: { name: string } | null
   destination_station: string | null; destination_city: string | null
-  arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null; container_size: number | null; photos: string[] | null
-  truck_number: string | null; truck_driver: string | null; truck_carrier_id: string | null; truck_cost: number | null
+  arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null; container_size: number | null; photos: string[] | null; excel_files: string[] | null
+  truck_number: string | null; truck_driver: string | null; truck_cost: number | null
 }
 
-const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_carrier_id, truck_cost, bl_at, container_size, photos'
+const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_cost, bl_at, container_size, photos, excel_files'
 // Truck photos live among the shipment's photos, in their own folder: the shipment window shows them too.
-const truckPhotos = (r: Row) => (r.photos ?? []).filter(u => u.includes(`/${r.id}/truck/`))
-// Two plates in one column, «голова / прицеп»: truck_number is plain text everywhere else it is shown.
-const plates = (v: string | null) => { const [head = '', trailer = ''] = (v ?? '').split(' / '); return { head: head === '—' ? '' : head, trailer } }
-const plateText = (head: string, trailer: string) => {
-  const [h, t] = [head, trailer].map(v => v.trim().toUpperCase())
-  return t ? `${h || '—'} / ${t}` : h || null
-}
+const isTruck = (r: Row) => (u: string) => u.includes(`/${r.id}/truck/`)
+const truckPhotos = (r: Row) => (r.photos ?? []).filter(isTruck(r))
+const cargoPhotos = (r: Row) => (r.photos ?? []).filter(u => !isTruck(r)(u))
+// What a truck job usually adds; the key goes into the file name, where docLabel reads it.
+const DOC_TYPES = [['nakladnaya', 'Накладная'], ['snt', 'СНТ'], ['tax_letter', 'Сопроводительное письмо'], ['other', 'Другой документ']] as const
 const today = () => new Date().toLocaleDateString('sv-SE')
 const ORDER: AutoStage[] = ['waiting', 'soon', 'truck', 'delivered']
 
@@ -52,11 +51,12 @@ const inp = 'h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 tex
 // everything that has a bill of lading or reached the border and is not delivered, plus everything that ever got a truck date.
 export default function AutoPage() {
   const [rows, setRows] = useState<Row[] | null>(null)
-  const [carriers, setCarriers] = useState<Record<string, string>>({})
   const [stage, setStage] = useState<'all' | AutoStage>('waiting')
   const [search, setSearch] = useState('')
   // The «Авто» window of one row; null = closed. Money and dates are kept as typed.
-  const [draft, setDraft] = useState<{ row: Row; truck_date: string; head: string; trailer: string; truck_driver: string; truck_carrier_id: string; truck_cost: string; delivery_date: string } | null>(null)
+  const [draft, setDraft] = useState<{ row: Row; truck_date: string; head: string; trailer: string; truck_driver: string; truck_cost: string; delivery_date: string } | null>(null)
+  const [tab, setTab] = useState<'truck' | 'docs'>('truck')
+  const [docType, setDocType] = useState<string>(DOC_TYPES[0][0])
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState<string | null>(null) // shipment id
   const [viewer, setViewer] = useState<{ urls: string[]; index: number } | null>(null)
@@ -71,11 +71,6 @@ export default function AutoPage() {
       .then(({ data }) => setRows(((data as unknown as Row[]) ?? []).filter(autoStage)))
   }, [selectedId]) // selectedId: the truck fields may change in the shipment window
 
-  // truck_carrier_id has no foreign key (see the migration), so the names come from the list.
-  useEffect(() => {
-    createClient().from('carriers').select('id, name').then(({ data }) => setCarriers(Object.fromEntries((data ?? []).map(c => [c.id, c.name]))))
-  }, [])
-
   const save = async (id: string, patch: Partial<Row>) => {
     const { error } = await createClient().from('shipments').update(patch).eq('id', id)
     if (error) { alert(`Не удалось сохранить: ${error.message}`); return false }
@@ -83,15 +78,21 @@ export default function AutoPage() {
     return true
   }
 
-  // Photos are saved at once, in the list and in the window alike. The list is re-read right before the write, so a photo
-  // added elsewhere meanwhile is not lost.
-  const editPhotos = async (id: string, change: (photos: string[]) => string[]) => {
-    const { data, error } = await createClient().from('shipments').select('photos').eq('id', id).single()
-    if (error) { alert(`Не удалось сохранить фото: ${error.message}`); return }
-    const photos = change(data.photos ?? [])
-    await save(id, { photos: photos.length ? photos : null })
+  // Tells the «Авто перевозка» Telegram group. The data is already saved, so a failure is only reported.
+  const notify = (id: string, event: AutoEvent, photos?: string[]) =>
+    fetch('/api/telegram/auto', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, event, photos }) })
+      .then(res => { if (!res.ok) throw new Error() })
+      .catch(() => alert('Сохранено, но сообщение в группу «Авто перевозка» не ушло'))
+
+  // Photos and documents are saved at once, in the list and in the window alike. The list is re-read right before the
+  // write, so a file added elsewhere meanwhile is not lost.
+  const editFiles = async (id: string, col: 'photos' | 'excel_files', change: (urls: string[]) => string[]) => {
+    const { data, error } = await createClient().from('shipments').select('photos, excel_files').eq('id', id).single()
+    if (error) { alert(`Не удалось сохранить файл: ${error.message}`); return false }
+    const urls = change(data[col] ?? [])
+    return save(id, { [col]: urls.length ? urls : null })
   }
-  const addPhotos = async (id: string, list: FileList | null) => {
+  const addFiles = async (id: string, col: 'photos' | 'excel_files', list: FileList | null) => {
     const picked = Array.from(list ?? [])
     if (!picked.length) return
     setUploading(id)
@@ -99,17 +100,19 @@ export default function AutoPage() {
     const urls: string[] = []
     let failed = ''
     for (const [i, file] of (await shrinkAll(picked)).entries()) {
-      const path = `${id}/truck/${Date.now()}_${i}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
+      const name = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+      const path = `${id}/${col === 'photos' ? `truck/${Date.now()}_${i}` : `files/${Date.now() + i}_${docType}`}_${name}`
       const { error } = await store.upload(path, file, { contentType: file.type || undefined })
       if (error) failed = error.message
       else urls.push(store.getPublicUrl(path).data.publicUrl)
     }
-    if (urls.length) await editPhotos(id, p => [...p, ...urls])
+    const ok = urls.length > 0 && await editFiles(id, col, p => [...p, ...urls])
     setUploading(null)
-    if (failed) alert(`Не все фото загрузились: ${failed}`)
+    if (ok && col === 'photos') notify(id, 'photo', urls)
+    if (failed) alert(`Не все файлы загрузились: ${failed}`)
   }
 
-  const open = (r: Row, preset: { truck_date?: string; delivery_date?: string } = {}) => setDraft({ row: r, truck_date: r.truck_date ?? '', ...plates(r.truck_number), truck_driver: r.truck_driver ?? '', truck_carrier_id: r.truck_carrier_id ?? '', truck_cost: r.truck_cost == null ? '' : String(r.truck_cost), delivery_date: r.delivery_date ?? '', ...preset })
+  const open = (r: Row, preset: { truck_date?: string; delivery_date?: string } = {}) => { setTab('truck'); setDraft({ row: r, truck_date: r.truck_date ?? '', ...plates(r.truck_number), truck_driver: r.truck_driver ?? '', truck_cost: r.truck_cost == null ? '' : String(r.truck_cost), delivery_date: r.delivery_date ?? '', ...preset }) }
   const set = (patch: Partial<NonNullable<typeof draft>>) => setDraft(d => d && { ...d, ...patch })
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -117,11 +120,16 @@ export default function AutoPage() {
     setSaving(true)
     const ok = await save(draft.row.id, {
       truck_date: draft.truck_date || null, truck_number: plateText(draft.head, draft.trailer), truck_driver: draft.truck_driver.trim() || null,
-      truck_carrier_id: draft.truck_carrier_id || null, truck_cost: num(draft.truck_cost), delivery_date: draft.delivery_date || null,
+      truck_cost: num(draft.truck_cost), delivery_date: draft.delivery_date || null,
       ...(draft.delivery_date && { is_completed: true }), // same rule as in the shipment window
     })
     setSaving(false)
-    if (ok) setDraft(null)
+    if (!ok) return
+    setDraft(null)
+    // One message per save: the furthest thing that just happened.
+    const was = draft.row, event = draft.delivery_date && !was.delivery_date ? 'delivered' : draft.truck_date && !was.truck_date ? 'left'
+      : (draft.head || draft.trailer || draft.truck_driver) && (plateText(draft.head, draft.trailer) !== was.truck_number || (draft.truck_driver.trim() || null) !== was.truck_driver) ? 'assigned' : null
+    if (event) notify(was.id, event)
   }
 
   const all = rows ?? []
@@ -133,7 +141,10 @@ export default function AutoPage() {
       const st = autoStage(a)!, da = autoStageDate(a, st) ?? '', db = autoStageDate(b, autoStage(b)!) ?? ''
       return rank(a) - rank(b) || (st === 'delivered' ? db.localeCompare(da) : da.localeCompare(db))
     })
-  const draftPhotos = draft ? truckPhotos(rows?.find(r => r.id === draft.row.id) ?? draft.row) : []
+  const live = draft && (rows?.find(r => r.id === draft.row.id) ?? draft.row)
+  const draftPhotos = live ? truckPhotos(live) : []
+  const cargo = live ? cargoPhotos(live) : []
+  const docs = live?.excel_files ?? []
   const count = (st: AutoStage) => all.filter(r => autoStage(r) === st).length
 
   return (
@@ -146,7 +157,7 @@ export default function AutoPage() {
       </FilterBar>
 
       {rows === null ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{[...Array(6)].map((_, i) => <div key={i} className="skeleton h-[200px] w-full rounded-2xl" />)}</div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{[...Array(6)].map((_, i) => <div key={i} className="skeleton h-[148px] w-full rounded-2xl" />)}</div>
       ) : visible.length === 0 ? (
         <p className="rounded-2xl border border-slate-200/70 bg-white px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : all.length ? 'На этом этапе ничего нет' : 'На границе сейчас нет контейнеров'}</p>
       ) : (
@@ -154,41 +165,36 @@ export default function AutoPage() {
           {visible.map(r => {
             const st = autoStage(r)!
             const { tone, text, date } = status(r, st)
-            const photos = truckPhotos(r)
+            const photos = [...truckPhotos(r), ...cargoPhotos(r)]
             const phone = r.truck_driver?.match(/\+?\d[\d\s()-]{8,}\d/)?.[0]
             const { head, trailer } = plates(r.truck_number)
             const assigned = !!(r.truck_number || r.truck_driver)
-            const carrier = r.truck_carrier_id && carriers[r.truck_carrier_id]
             return (
-              <li key={r.id} className="flex min-w-0 flex-col rounded-2xl border border-slate-200/70 bg-white">
-                <button type="button" onClick={() => open(r)} className="block min-w-0 flex-1 rounded-t-2xl px-4 pb-3 pt-3.5 text-left hover:bg-slate-50/70">
+              <li key={r.id} className="flex min-w-0 flex-col gap-3 rounded-2xl bg-slate-100 p-4">
+                <button type="button" onClick={() => open(r)} className="block min-w-0 flex-1 text-left">
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate text-[14px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</span>
-                    <Chip tone={tone}>{text}{date && ` ${fmtDate(date).slice(0, 5)}`}</Chip>
+                    <Chip tone={tone} className="bg-white">{text}{date && ` ${fmtDate(date).slice(0, 5)}`}</Chip>
                   </span>
                   <span className="mt-1 block truncate text-[13px] text-slate-600">{r.client?.name || 'Без клиента'}</span>
                   <span className="mt-0.5 flex items-center gap-1 text-[12px] text-slate-500">
                     <span className="truncate">{r.destination_station || '—'}</span><ArrowRight className="size-3 shrink-0" aria-hidden="true" /><span className="truncate">{r.destination_city || '—'}</span>
-                    {r.container_size && <Chip className="ml-auto">{r.container_size} фут</Chip>}
+                    {r.container_size && <Chip className="ml-auto bg-white">{r.container_size} фут</Chip>}
                   </span>
                 </button>
 
-                <div className="flex min-h-12 items-center gap-2 border-t border-slate-100 px-4 py-2">
+                {assigned && <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2">
                   <Truck className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
                   <div className="min-w-0 flex-1 text-[13px]">
-                    {assigned ? (
-                      <>
-                        {r.truck_number && <p className="truncate font-semibold text-slate-900">{[head && `Голова ${head}`, trailer && `Прицеп ${trailer}`].filter(Boolean).join(' · ')}</p>}
-                        {(r.truck_driver || carrier) && <p className="truncate text-slate-500">{[r.truck_driver, carrier].filter(Boolean).join(' · ')}</p>}
-                      </>
-                    ) : <p className="text-slate-400">Машины пока нет</p>}
+                    {r.truck_number && <p className="truncate font-semibold text-slate-900">{[head && `Голова ${head}`, trailer && `Прицеп ${trailer}`].filter(Boolean).join(' · ')}</p>}
+                    {r.truck_driver && <p className="truncate text-slate-500">{r.truck_driver}</p>}
                   </div>
-                  {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} aria-label={`Позвонить водителю ${phone}`} title="Позвонить водителю" className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"><Phone className="size-4" /></a>}
-                </div>
+                  {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} aria-label={`Позвонить водителю ${phone}`} title="Позвонить водителю" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"><Phone className="size-4" /></a>}
+                </div>}
 
-                <div className="flex items-center gap-2 border-t border-slate-100 px-4 py-3">
+                <div className="flex items-center gap-2">
                   {photos.length > 0 && (
-                    <button type="button" onClick={() => setViewer({ urls: photos, index: 0 })} aria-label={`Фото машины: ${photos.length}`} className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                    <button type="button" onClick={() => setViewer({ urls: photos, index: 0 })} aria-label={`Посмотреть фото: ${photos.length}`} className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-white">
                       {/* eslint-disable-next-line @next/next/no-img-element -- files from storage, any size */}
                       <img src={photos[0]} alt="" loading="lazy" className="size-full object-cover" />
                       {photos.length > 1 && <span className="absolute inset-0 flex items-center justify-center bg-slate-900/50 text-[12px] font-semibold text-white">{photos.length}</span>}
@@ -196,9 +202,9 @@ export default function AutoPage() {
                   )}
                   {canEdit && (
                     <>
-                      <label title="Прикрепить фото" className={cn('flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 focus-within:ring-2 focus-within:ring-indigo-500/30 hover:bg-slate-50', uploading && 'pointer-events-none opacity-50')}>
+                      <label title="Прикрепить фото" className={cn('flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-white px-3 text-[13px] font-medium text-slate-700 focus-within:ring-2 focus-within:ring-indigo-500/30 hover:text-slate-900', uploading && 'pointer-events-none opacity-50')}>
                         <Camera className="size-4" aria-hidden="true" /> {uploading === r.id ? 'Загрузка…' : 'Фото'}
-                        <input type="file" accept="image/*" multiple className="sr-only" disabled={!!uploading} onChange={e => { const input = e.currentTarget; addPhotos(r.id, input.files).finally(() => { input.value = '' }) }} />
+                        <input type="file" accept="image/*" multiple className="sr-only" disabled={!!uploading} onChange={e => { const input = e.currentTarget; addFiles(r.id, 'photos', input.files).finally(() => { input.value = '' }) }} />
                       </label>
                       {st !== 'delivered' && (() => {
                         const [Icon, name, preset] = st === 'truck' ? [CircleCheck, 'Доставлен', { delivery_date: today() }] as const
@@ -234,7 +240,55 @@ export default function AutoPage() {
               <button type="button" onClick={() => { openShipment(draft.row.id); setDraft(null) }} title="Открыть перевозку" aria-label="Открыть перевозку" className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-slate-100"><ExternalLink className="size-4 text-slate-500" /></button>
               <button type="button" onClick={() => setDraft(null)} aria-label="Закрыть" className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-slate-100"><X className="size-4 text-slate-500" /></button>
             </div>
-            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div role="tablist" className="flex gap-6 border-b border-slate-100 px-5">
+              {([['truck', 'Машина', Truck], ['docs', `Документы${docs.length ? ` ${docs.length}` : ''}`, FileText]] as const).map(([key, name, Icon]) => (
+                <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+                  className={cn('-mb-px flex h-10 items-center gap-1.5 border-b-2 text-[13px] font-medium', tab === key ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700')}>
+                  <Icon className="size-3.5" aria-hidden="true" /> {name}
+                </button>
+              ))}
+            </div>
+            {tab === 'docs' && (
+              <div role="tabpanel" className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+                {docs.length === 0 ? <p className="py-8 text-center text-[13px] text-slate-500">Документов пока нет</p> : (
+                  <ul className="space-y-2">
+                    {docs.map((u, i) => (
+                      <li key={u} className="flex items-center rounded-xl bg-slate-100 hover:bg-slate-200/70">
+                        <a href={u} target="_blank" rel="noopener noreferrer" className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 px-3 text-[13px] font-medium text-slate-900">
+                          <FileText className="size-4 shrink-0 text-slate-500" aria-hidden="true" /><span className="truncate">{docLabel(u, i)}</span>
+                        </a>
+                        <span className="shrink-0 pr-3 text-[11px] uppercase text-slate-500">{u.match(/\.(\w{2,4})(?:$|\?)/)?.[1]}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {cargo.length > 0 && (
+                  <div className="border-t border-slate-100 pt-4">
+                    <span className={label}>Фото груза</span>
+                    <div className="flex flex-wrap gap-2">
+                      {cargo.map((u, i) => (
+                        <button key={u} type="button" onClick={() => setViewer({ urls: cargo, index: i })} aria-label={`Фото груза ${i + 1}`} className="size-20 overflow-hidden rounded-xl bg-slate-100">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={u} alt="" loading="lazy" className="size-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {canEdit && (
+                  <div className="flex gap-2 border-t border-slate-100 pt-4">
+                    <select aria-label="Тип документа" value={docType} onChange={e => setDocType(e.target.value)} className={cn(inp, 'min-w-0 flex-1')}>
+                      {DOC_TYPES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                    </select>
+                    <label className={cn('flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[13px] font-medium text-white focus-within:ring-2 focus-within:ring-indigo-500/50 hover:bg-slate-800', uploading && 'pointer-events-none opacity-50')}>
+                      <Upload className="size-4" aria-hidden="true" /> {uploading ? 'Загрузка…' : 'Загрузить'}
+                      <input type="file" multiple className="sr-only" disabled={!!uploading} onChange={e => { const input = e.currentTarget; addFiles(draft.row.id, 'excel_files', input.files).finally(() => { input.value = '' }) }} />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+            <div role="tabpanel" className={cn('flex-1 space-y-4 overflow-y-auto px-5 py-4', tab !== 'truck' && 'hidden')}>
             <fieldset disabled={!canEdit} className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid grid-cols-2 gap-3 sm:col-span-2">
@@ -242,8 +296,7 @@ export default function AutoPage() {
                   <label><span className={label}>Прицеп</span><input className={cn(inp, 'w-full uppercase placeholder:normal-case')} placeholder="Номер прицепа" value={draft.trailer} onChange={e => set({ trailer: e.target.value })} /></label>
                 </div>
                 <label><span className={label}>Водитель, телефон</span><input className={cn(inp, 'w-full')} placeholder="Имя, +7…" value={draft.truck_driver} onChange={e => set({ truck_driver: e.target.value })} /></label>
-                <div><span className={label}>Авто-перевозчик</span><SearchableSelect placeholder="Выберите..." options={Object.entries(carriers).map(([value, label]) => ({ value, label }))} value={draft.truck_carrier_id} onChange={v => set({ truck_carrier_id: v })} /></div>
-                <label className="sm:col-span-2"><span className={label}>Стоимость авто, $</span><input inputMode="decimal" className={cn(inp, 'w-full')} placeholder="—" value={draft.truck_cost} onChange={e => set({ truck_cost: e.target.value })} /></label>
+                <label><span className={label}>Стоимость авто, $</span><input inputMode="decimal" className={cn(inp, 'w-full')} placeholder="—" value={draft.truck_cost} onChange={e => set({ truck_cost: e.target.value })} /></label>
               </div>
               <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                 <label><span className={label}>Авто отправлено</span><input type="date" className={cn(inp, 'w-full')} value={draft.truck_date} onChange={e => set({ truck_date: e.target.value })} /></label>
@@ -260,20 +313,20 @@ export default function AutoPage() {
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={u} alt="" loading="lazy" className="size-full object-cover" />
                         </button>
-                        {canEdit && <button type="button" onClick={() => confirm('Убрать это фото?') && editPhotos(draft.row.id, p => p.filter(x => x !== u))} aria-label={`Убрать фото ${i + 1}`} className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900"><X className="size-3.5" /></button>}
+                        {canEdit && <button type="button" onClick={() => confirm('Убрать это фото?') && editFiles(draft.row.id, 'photos', p => p.filter(x => x !== u))} aria-label={`Убрать фото ${i + 1}`} className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900"><X className="size-3.5" /></button>}
                       </div>
                     ))}
                     {canEdit && (
                       <label className={cn('flex size-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-300 text-[11px] font-medium text-slate-500 focus-within:ring-2 focus-within:ring-indigo-500/30 hover:bg-slate-50', uploading && 'pointer-events-none opacity-50')}>
                         <Camera className="size-5" aria-hidden="true" /> {uploading === draft.row.id ? 'Загрузка…' : 'Добавить'}
-                        <input type="file" accept="image/*" multiple className="sr-only" disabled={!!uploading} onChange={e => { const input = e.currentTarget; addPhotos(draft.row.id, input.files).finally(() => { input.value = '' }) }} />
+                        <input type="file" accept="image/*" multiple className="sr-only" disabled={!!uploading} onChange={e => { const input = e.currentTarget; addFiles(draft.row.id, 'photos', input.files).finally(() => { input.value = '' }) }} />
                       </label>
                     )}
                   </div>
                 </div>
               )}
             </div>
-            {canEdit && (
+            {canEdit && tab === 'truck' && (
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 pt-3">
                 <button type="button" onClick={() => setDraft(null)} className="h-9 rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50 max-md:flex-1">Отмена</button>
                 <button type="submit" disabled={saving} className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-50 max-md:flex-1">
