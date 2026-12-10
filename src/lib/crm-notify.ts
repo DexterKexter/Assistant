@@ -103,17 +103,23 @@ const waNumber = (p: string) => p.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7
 export async function deliverContract(shipmentId: string, phone: string): Promise<Result> {
   const supabase = createServiceClient()
   try {
-    const { data: s } = await supabase.from('shipments').select('container_number, contract_pdf, client_id').eq('id', shipmentId).maybeSingle()
+    const { data: s } = await supabase.from('shipments').select('container_number, contract_pdf, contract, client_id').eq('id', shipmentId).maybeSingle()
     if (!s) return fail('перевозка не найдена')
-    if (!s.contract_pdf) return fail('сначала загрузите PDF договора')
+    const link = s.contract?.draft_pdf ?? s.contract_pdf
+    if (!link) return fail('сначала загрузите PDF договора')
     if (!s.client_id) return fail('у перевозки не указан клиент')
     if (waNumber(phone).length < 10) return fail('неверный номер телефона')
     const { data: client } = await supabase.from('clients').select('name, phone').eq('id', s.client_id).maybeSingle()
     if (!client) return fail('клиент не найден')
-    const values: Record<string, string> = { client_name: client.name, container: s.container_number || '—', link: s.contract_pdf }
+    const values: Record<string, string> = { client_name: client.name, container: s.container_number || '—', link }
     const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'contract_send')!.text)
     const params = fields.map(f => values[f])
-    return await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'contract_send', params } }, shipmentId, phone)
+    const r = await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'contract_send', params } }, shipmentId, phone)
+    if (r.ok && s.contract) {
+      const { error } = await supabase.from('shipments').update({ contract: { ...s.contract, sent_at: new Date().toISOString() } }).eq('id', shipmentId)
+      if (error) console.error('contract sent_at', error)
+    }
+    return r
   } catch (e) {
     return fail((e as Error).message.slice(0, 300))
   }

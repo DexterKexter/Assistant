@@ -19,7 +19,7 @@ async function contractsDue(db: ReturnType<typeof createServiceClient>, today: s
   const { data } = await db.from('shipments')
     .select('id, container_number, packing_list, packing_at, invoice_at, invoice_amount, clients(name, is_test)')
     .not('destination_city', 'is', null).not('destination_city', 'in', NOT_RF) // Russia only, as on «Договоры»
-    .eq('kind', 'shipment').is('contract_pdf', null).is('contract_at', null).is('delivery_date', null).eq('is_completed', false).limit(1000)
+    .eq('kind', 'shipment').is('contract_pdf', null).is('contract_at', null).is('contract->>draft_pdf', null).is('delivery_date', null).eq('is_completed', false).limit(1000)
   const ships = ((data ?? []) as unknown as Ship[]).filter(s => !s.clients?.is_test)
   const { data: links } = await db.from('loading_links').select('shipment_id, submitted_at, expires_at').not('submitted_at', 'is', null).in('shipment_id', ships.map(s => s.id))
   const due = ships.filter(s => packingNeeds(s, (links ?? []).filter(l => l.shipment_id === s.id)).done)

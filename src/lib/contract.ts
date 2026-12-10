@@ -6,7 +6,17 @@ export type ContractData = {
   address: string; payment_days: number; delivery_days: string; with_delivery: boolean
   buyer_id?: string | null; seller_id?: string | null // picked client / recipient; default is the shipment's own
   buyer?: Party; seller?: Party; bank?: Bank // the parties as typed in this contract; contracts saved before 10.12.2026 have none
+  draft_pdf?: string | null // our PDF for the client to sign; shipments.contract_pdf holds only the signed one
+  sent_at?: string | null // when the draft went to the client
 }
+// Make it → send it → wait for the client's signature → signed copy attached to the shipment.
+export type ContractStage = 'todo' | 'send' | 'wait' | 'signed'
+export const contractStage = (s: { contract_pdf: string | null; contract: ContractData | null }): ContractStage =>
+  s.contract_pdf ? 'signed' : s.contract?.sent_at ? 'wait' : s.contract ? 'send' : 'todo'
+export const STAGE = {
+  todo: { label: 'Сделать', tone: 'gray' }, send: { label: 'Отправить', tone: 'indigo' },
+  wait: { label: 'Ждём подпись', tone: 'amber' }, signed: { label: 'Подписан', tone: 'green' },
+} as const
 // Contracts are made for containers going to Russia only: PostgREST list of cities that are not Russia.
 // ponytail: cities carry no country; anything outside this list (Kazakhstan, Belarus) counts as Russia. A country column on the city reference if it drifts.
 export const NOT_RF = '(' + ['Алматы', 'Астана', 'Актау', 'Шымкент', 'Актобе', 'Кызылорда', 'Караганды', 'Петропавл', 'Оскемен', 'Семей', 'Атырау', 'Тараз',
