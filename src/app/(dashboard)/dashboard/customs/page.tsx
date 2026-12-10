@@ -242,8 +242,8 @@ export default function CustomsJobsPage() {
         {STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}
       </div>
 
-      <div className="space-y-3 lg:space-y-0 lg:overflow-hidden lg:rounded-2xl lg:border lg:border-slate-200/70 lg:bg-white">
-        <FilterBar className="lg:border-b lg:border-slate-100 lg:px-4 lg:py-3">
+      <div className="space-y-3 lg:space-y-5">
+        <FilterBar>
           <FilterTabs label="Этап" value={stage} onChange={setStage} options={[...STAGES.map(s => ({ key: s.key, label: s.label, count: count(s.key) })), { key: 'all' as const, label: 'Все', count: all.length }]} />
           <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, получатель, клиент" />
         </FilterBar>
@@ -294,10 +294,11 @@ export default function CustomsJobsPage() {
               )
             })}
           </ul>
-          <table className="hidden w-full table-fixed text-[13px] lg:table">
+          <div className="hidden rounded-2xl bg-slate-100 p-2 pt-0 lg:block">
+          <table className="w-full table-fixed text-[13px]">
             <colgroup><col className="w-[200px]" /><col /><col /><col className="w-[150px]" />{canDeclare && <col className="w-[165px] xl:w-[290px]" />}</colgroup>
             <thead>
-              <tr className="border-b border-slate-200/70 bg-slate-50 text-left text-[12px] text-slate-500">
+              <tr className="text-left text-[12px] text-slate-500">
                 <th className="px-4 py-2.5 font-medium">Контейнер</th>
                 <th className="px-3 py-2.5 font-medium">Получатель</th>
                 <th className="px-3 py-2.5 font-medium">Маршрут</th>
@@ -305,15 +306,15 @@ export default function CustomsJobsPage() {
                 {canDeclare && <th className="px-4 py-2.5 font-medium">Выпуск и коридор</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 [&_td]:bg-white [&_tr:first-child>td:first-child]:rounded-tl-xl [&_tr:first-child>td:last-child]:rounded-tr-xl [&_tr:last-child>td:first-child]:rounded-bl-xl [&_tr:last-child>td:last-child]:rounded-br-xl">
               {visible.map((j, i) => {
                 const st = customsStage(j), date = stageDate(j, st), photos = j.photos ?? []
                 const header = stage === 'all' && (i === 0 || customsStage(visible[i - 1]) !== st)
                 const name = CUSTOMS_STAGES.find(s => s.key === st)!.label
                 return (
                   <Fragment key={j.id}>
-                  {header && <tr className="bg-slate-50"><td colSpan={canDeclare ? 5 : 4} className="px-4 py-1.5 text-[12px] font-medium text-slate-600">{name} · {visible.filter(v => customsStage(v) === st).length}</td></tr>}
-                  <tr onClick={() => openShipment(j.id)} className="cursor-pointer transition-colors hover:bg-slate-50">
+                  {header && <tr><td colSpan={canDeclare ? 5 : 4} className="bg-slate-50! px-4 py-1.5 text-[12px] font-medium text-slate-600">{name} · {visible.filter(v => customsStage(v) === st).length}</td></tr>}
+                  <tr onClick={() => openShipment(j.id)} className="cursor-pointer hover:[&>td]:bg-slate-50!">
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-2.5">
                         {photos.length ? (
@@ -349,6 +350,7 @@ export default function CustomsJobsPage() {
               })}
             </tbody>
           </table>
+          </div>
         </>)}
       </div>
 

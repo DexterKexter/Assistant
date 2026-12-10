@@ -180,8 +180,8 @@ export default function AutoPage() {
   const left = all.filter(r => autoStage(r) === 'truck').sort((a, b) => b.truck_date!.localeCompare(a.truck_date!) || b.updated_at.localeCompare(a.updated_at))
   const longest = [...ready].sort((a, b) => a.release_date!.localeCompare(b.release_date!))
   const quick = [
-    { title: 'Уехали последними', key: 'truck' as const, items: left, empty: 'В пути никого нет' },
-    { title: 'Уже ждут машину', key: 'waiting' as const, items: longest, empty: 'Все выпущенные уехали' },
+    { title: 'Уехали последними', Icon: Truck, key: 'truck' as const, items: left, empty: 'В пути никого нет' },
+    { title: 'Уже ждут машину', Icon: Hourglass, key: 'waiting' as const, items: longest, empty: 'Все выпущенные уехали' },
   ]
   const roadDays = maxDays(left.map(r => r.truck_date))
   const month = all.filter(r => autoStage(r) === 'delivered' && r.delivery_date?.startsWith(today().slice(0, 7))).length
@@ -202,24 +202,33 @@ export default function AutoPage() {
 
       {rows && !q && (
         <div className="grid gap-3 lg:grid-cols-2">
-          {quick.map(({ title, key, items, empty }) => (
-            <section key={key} className="min-w-0 rounded-2xl border border-slate-200/70 bg-white px-1.5 py-2">
-              <div className="flex h-8 items-center justify-between px-2.5">
+          {quick.map(({ title, Icon, key, items, empty }) => (
+            <section key={key} className="flex min-w-0 flex-col rounded-2xl bg-slate-100 p-2">
+              <div className="flex h-9 items-center gap-2 px-2">
+                <Icon className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
                 <h2 className="font-heading text-[14px] font-semibold text-slate-900">{title}</h2>
-                {items.length > 3 && <button type="button" onClick={() => setStage(key)} className="h-7 rounded-md px-2 text-[12px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800">Все {items.length}</button>}
+                {items.length > 3 && <button type="button" onClick={() => setStage(key)} className="ml-auto h-7 rounded-md px-2 text-[12px] font-medium text-slate-600 hover:bg-slate-200/70 hover:text-slate-900">Все {items.length}</button>}
               </div>
-              {items.length === 0 ? <p className="px-2.5 py-3 text-[13px] text-slate-500">{empty}</p> : items.slice(0, 3).map(r => {
-                const { tone, text, plate } = view(r), days = r.release_date ? daysSince(r.release_date) : 0
-                return (
-                  <button key={r.id} type="button" onClick={() => open(r)} className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}{key === 'truck' && plate && <span className="font-medium text-slate-500"> · {plate}</span>}</span>
-                      <span className="block truncate text-[12px] text-slate-500">{r.client?.name || 'Без клиента'} → {r.destination_city || '—'}</span>
-                    </span>
-                    {key === 'truck' ? <Chip tone={tone}>{text}</Chip> : <Chip tone="amber">{days > 0 ? `Ждёт ${days} дн.` : 'С сегодня'}</Chip>}
-                  </button>
-                )
-              })}
+              {items.length === 0 ? <p className="flex flex-1 items-center justify-center py-6 text-[13px] text-slate-500">{empty}</p> : (
+                <div className="mt-1 space-y-1.5">
+                  {items.slice(0, 3).map(r => {
+                    const { tone, text, photos, plate } = view(r), days = r.release_date ? daysSince(r.release_date) : 0
+                    return (
+                      <button key={r.id} type="button" onClick={() => open(r)} className="flex w-full items-center gap-3 rounded-xl bg-white p-2 pr-3 text-left shadow-sm transition-shadow hover:shadow-md">
+                        <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-slate-400">
+                          {/* eslint-disable-next-line @next/next/no-img-element -- files from storage, any size */}
+                          {photos.length ? <img src={photos[0]} alt="" loading="lazy" className="size-full object-cover" /> : <Truck className="size-4" aria-hidden="true" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}{key === 'truck' && plate && <span className="max-sm:hidden font-medium text-slate-500"> · {plate}</span>}</span>
+                          <span className="block truncate text-[12px] text-slate-500">{r.client?.name || 'Без клиента'} → {r.destination_city || '—'}</span>
+                        </span>
+                        {key === 'truck' ? <Chip tone={tone}>{text}</Chip> : <Chip tone="amber">{days > 0 ? `Ждёт ${days} дн.` : 'С сегодня'}</Chip>}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </section>
           ))}
         </div>
@@ -235,11 +244,11 @@ export default function AutoPage() {
       ) : visible.length === 0 ? (
         <p className="rounded-2xl border border-slate-200/70 bg-white px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : all.length ? 'На этом этапе ничего нет' : 'На границе сейчас нет контейнеров'}</p>
       ) : (<>
-        <div className="hidden overflow-hidden rounded-2xl border border-slate-200/70 bg-white lg:block">
+        <div className="hidden rounded-2xl bg-slate-100 p-2 pt-0 lg:block">
           <table className="w-full table-fixed text-[13px]">
             <colgroup><col className="w-[200px]" /><col /><col /><col /><col className="w-[150px]" /></colgroup>
             <thead>
-              <tr className="border-b border-slate-200/70 bg-slate-50 text-left text-[12px] text-slate-500">
+              <tr className="text-left text-[12px] text-slate-500">
                 <th className="px-4 py-2.5 font-medium">Контейнер</th>
                 <th className="px-3 py-2.5 font-medium">Клиент</th>
                 <th className="px-3 py-2.5 font-medium">Маршрут</th>
@@ -247,11 +256,11 @@ export default function AutoPage() {
                 <th className="px-3 py-2.5 font-medium">Статус</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 [&_td]:bg-white [&_tr:first-child>td:first-child]:rounded-tl-xl [&_tr:first-child>td:last-child]:rounded-tr-xl [&_tr:last-child>td:first-child]:rounded-bl-xl [&_tr:last-child>td:last-child]:rounded-br-xl">
               {visible.map(r => {
                 const { tone, text, date, photos, phone, plate } = view(r)
                 return (
-                  <tr key={r.id} onClick={() => open(r)} className="cursor-pointer transition-colors hover:bg-slate-50">
+                  <tr key={r.id} onClick={() => open(r)} className="cursor-pointer hover:[&>td]:bg-slate-50!">
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-2.5">
                         {photos.length ? (
