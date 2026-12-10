@@ -34,7 +34,7 @@ const isPdf = (url: string | null | undefined) => !!url && /\.pdf$/i.test(url.sp
 type Buyer = Party & { id: string; name: string; address: string | null }
 type Seller = Party & Bank & { id: string; name: string }
 
-type Seal = { seal: string; sign: string } // image URLs: the supplier's stamp and the director's signature
+type Seal = { bin: string; seal: string; sign: string } // image URLs: the supplier's stamp and the director's signature
 
 export default function ContractPage() {
   const { id } = useParams<{ id: string }>()
@@ -50,8 +50,8 @@ export default function ContractPage() {
   const [note, setNote] = useState('')
   const [numbered, setNumbered] = useState<Numbered[]>([])
   const [sellers, setSellers] = useState<Seller[]>([])
-  const [seal, setSeal] = useState<Seal | null>(null)
-  const [stamped, setStamped] = useState(false)
+  const [loadedSeal, setSeal] = useState<Seal | null>(null)
+  const [stamped, setStamped] = useState(true) // on by default, the button takes it off
   // The supplier's stamp and signature: private bucket, staff only, <BIN>/seal.png and <BIN>/sign.png.
   useEffect(() => {
     let off = false
@@ -59,11 +59,13 @@ export default function ContractPage() {
       if (!bank.bin) return setSeal(null)
       const { data } = await createClient().storage.from('stamps').createSignedUrls([`${bank.bin}/seal.png`, `${bank.bin}/sign.png`], 3600)
       const [seal, sign] = (data ?? []).map(d => d.error ? null : d.signedUrl)
-      if (!off) setSeal(seal && sign ? { seal, sign } : null)
+      if (!off) setSeal(seal && sign ? { bin: bank.bin, seal, sign } : null)
     }
     load()
     return () => { off = true }
   }, [bank.bin])
+  // Right after another supplier is picked the old one's stamp is still loaded: never show it on the new supplier's contract.
+  const seal = loadedSeal?.bin === bank.bin ? loadedSeal : null
   const [refs, setRefs] = useState<Record<string, string[]>>({})
   useEffect(() => {
     createClient().from('reference_items').select('category, name').in('category', ['city', 'station', 'cargo']).order('name')
