@@ -30,6 +30,7 @@ const NEW_TALK = /^(\/new|новый разговор|забудь)/i
 
 // Staff groups (/income works there). Telegram changes the id when a group becomes a supergroup.
 const STAFF_GROUPS = [FINOP_CHAT]
+const DRAFT_CMD = /^\/draft(@\w+)?(?![\p{L}\p{N}_])/iu
 // In groups the assistant answers only the director — in any group, carrier groups included (his call:
 // carriers then see the answer). ponytail: hardcoded Telegram id (Нуржан); a profile flag if it's ever more than one person.
 const DIRECTOR = 72964163
@@ -141,6 +142,16 @@ export async function POST(req: Request) {
     await blButton({ ...cb, data: cb.data, message: cb.message })
     return Response.json({ ok: true })
   }
+  // «Confirm» under a supplier's draft: our staff only, the first press wins.
+  if (cb?.message && cb.data?.startsWith('draft')) {
+    const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
+    const { data: p } = await db.from('profiles').select('role').eq('telegram_id', cb.from.id).maybeSingle()
+    const notice = cb.data !== 'draft' ? 'Already confirmed' : !p || !['admin', 'manager'].includes(p.role) ? 'Only STI Logistics staff can confirm' : ''
+    if (!notice) await tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `📝 Draft — ✅ confirmed by ${by}`,
+      reply_markup: { inline_keyboard: [[{ text: `✅ Confirmed by ${by}`, callback_data: 'draft:done' }]] } })
+    await tg('answerCallbackQuery', { callback_query_id: cb.id, text: notice || 'Confirmed' })
+    return Response.json({ ok: true })
+  }
   if (cb?.message) {
     const at ={ chat_id: cb.message.chat.id, message_id: cb.message.message_id }
     const buttons = (...row: [string, string][]) => ({ inline_keyboard: [row.map(([text, callback_data]) => ({ text, callback_data }))] })
@@ -245,6 +256,17 @@ export async function POST(req: Request) {
     const own = m.text ?? m.caption ?? ''
     if (/^\/list(@sti_log_bot)?$/i.test(own.trim())) {
       after(() => requestList(m.chat.id, m.message_id))
+      return Response.json({ ok: true })
+    }
+    // Draft from the supplier: "/draft" as the caption, as a reply to the file, or sent by the same person in the
+    // last 15 minutes (then each following file is a draft). The bot answers each with a «Confirm» button for our staff.
+    const draft = (m.photo ?? m.document) ? m.message_id : DRAFT_CMD.test(own) && (m.reply_to_message?.photo ?? m.reply_to_message?.document) ? m.reply_to_message!.message_id : undefined
+    if (draft && (DRAFT_CMD.test(own) ||
+        (await db.from('telegram_messages').select('message_id').eq('chat_id', m.chat.id).eq('from_id', m.from.id)
+          .ilike('text', '/draft%').lt('message_id', m.message_id)
+          .gte('sent_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).limit(1).maybeSingle()).data)) {
+      await tg('sendMessage', { chat_id: m.chat.id, text: '📝 Draft — waiting for confirmation', reply_parameters: { message_id: draft },
+        reply_markup: { inline_keyboard: [[{ text: '✅ Confirm', callback_data: 'draft' }]] } })
       return Response.json({ ok: true })
     }
     // A photo, or a PDF/image sent as a file (port waybills often come as PDF).
