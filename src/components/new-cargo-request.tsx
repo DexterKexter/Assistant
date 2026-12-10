@@ -9,7 +9,7 @@ import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-re
 import { topValues, type Habit } from '@/lib/client-habits'
 import { nextHints, type RouteRow } from '@/lib/route-suggest'
 
-const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_id: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
+const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_name: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
 const CONTAINER_TYPES = [
   ['Выкупной', 'bg-indigo-500 text-white border-indigo-500'], ['Возвратный', 'bg-amber-500 text-white border-amber-500'],
   ['Малшы', 'bg-violet-500 text-white border-violet-500'], ['Sinorail', 'bg-indigo-500 text-white border-indigo-500'],
@@ -52,11 +52,12 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (!editId) return
-    createClient().from('cargo_requests').select('*, cargo_request_items(name, position)').eq('id', editId).single().then(({ data }) => {
+    createClient().from('cargo_requests').select('*, cargo_request_items(name, position), sender:senders(name)').eq('id', editId).single().then(({ data }) => {
       if (!data) return
-      const row = data as Record<string, unknown> & { cargo_request_items: { name: string; position: number }[] }
+      const row = data as Record<string, unknown> & { cargo_request_items: { name: string; position: number }[]; sender: { name: string } | null }
       const fields = Object.fromEntries(Object.keys(emptyDraft).map(k => [k, row[k] == null ? emptyDraft[k as keyof typeof emptyDraft] : String(row[k])]))
-      setDraft({ ...emptyDraft, ...fields, cargo: row.cargo_request_items.sort((a, b) => a.position - b.position)[0]?.name ?? '' })
+      // Older requests point at the senders table; new ones hold the name from Справочники.
+      setDraft({ ...emptyDraft, ...fields, sender_name: fields.sender_name || row.sender?.name || '', cargo: row.cargo_request_items.sort((a, b) => a.position - b.position)[0]?.name ?? '' })
     })
   }, [editId])
   const [saveError, setSaveError] = useState('')
@@ -75,22 +76,24 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
   useEffect(() => {
     createClient().from('clients').select('id, name, phone').order('name').then(({ data }) => setClients(data ?? []))
   }, [])
-  const [senders, setSenders] = useState<{ id: string; name: string; phone: string | null }[]>([])
-  useEffect(() => {
-    createClient().from('senders').select('id, name, phone').order('name').then(({ data }) => setSenders(data ?? []))
-  }, [])
   // Past routes for the next-point hints (shipments + earlier requests).
   // ponytail: up to ~6k rows counted in the browser; move to an SQL view if history outgrows that.
   const [history, setHistory] = useState<RouteRow[]>([])
+  const [senderCount, setSenderCount] = useState<Record<string, number>>({})
   useEffect(() => {
     const db = createClient()
     Promise.all([
-      db.from('shipments').select('origin, port, via, destination_station, destination_city').limit(5000),
+      db.from('shipments').select('origin, port, via, destination_station, destination_city, sender_name').limit(5000),
       db.from('cargo_requests').select('origin, port, transit, station, destination').limit(1000),
-    ]).then(([s, r]) => setHistory([
-      ...(s.data ?? []).map(x => ({ origin: x.origin, port: x.port, transit: x.via, station: x.destination_station, destination: x.destination_city })),
-      ...(r.data ?? []),
-    ]))
+    ]).then(([s, r]) => {
+      const count: Record<string, number> = {}
+      for (const x of s.data ?? []) if (x.sender_name) count[x.sender_name] = (count[x.sender_name] ?? 0) + 1
+      setSenderCount(count)
+      setHistory([
+        ...(s.data ?? []).map(x => ({ origin: x.origin, port: x.port, transit: x.via, station: x.destination_station, destination: x.destination_city })),
+        ...(r.data ?? []),
+      ])
+    })
   }, [])
   // A value missing from Справочники is added there right away.
   const addRef = (category: string) => async (name: string) => {
@@ -103,7 +106,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
   const applyHabit = (h: Habit) => setDraft(d => ({
     ...d, origin: known('city', h.origin), destination: known('city', h.destination),
     container_size: h.size === 20 || h.size === 45 ? String(h.size) : '40', container_type: CONTAINER_TYPES.some(([t]) => t === h.type) ? h.type : d.container_type,
-    cargo: known('cargo', h.cargo), sender_id: senders.find(s => s.name === h.sender)?.id ?? d.sender_id,
+    cargo: known('cargo', h.cargo), sender_name: known('sender', h.sender) || d.sender_name,
   }))
   // The chosen client's own history: where they load most, which sender and which carrier work with them most.
   type Top = { value: string; label: string; pct: number }[]
@@ -115,11 +118,11 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
         const rows = data ?? []
         setTops({
           origin: topValues(rows.map(r => r.origin)).map(t => ({ ...t, label: t.value })),
-          sender: topValues(rows.map(r => r.sender_name)).flatMap(t => { const s = senders.find(x => x.name === t.value); return s ? [{ value: s.id, label: s.name, pct: t.pct }] : [] }),
+          sender: topValues(rows.map(r => r.sender_name)).map(t => ({ ...t, label: t.value })),
           carrier: topValues(rows.map(r => r.carrier_id)).flatMap(t => { const c = carriers.find(x => x.id === t.value); return c ? [{ value: c.id, label: c.name, pct: t.pct }] : [] }),
         })
       })
-  }, [draft.client_id, senders, carriers])
+  }, [draft.client_id, carriers])
   const clientTops = draft.client_id ? tops : { origin: [], sender: [], carrier: [] }
   // One-click chips under a field: the client's usual values with their share.
   const chips = (list: Top, current: string, pick: (v: string) => void) => !current && list.length > 0 && (
@@ -135,9 +138,13 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
   const hint = nextHints(history, draft)
   const stationRef = (refs.station ?? []).find(o => o.value === draft.station)
   const via = draft.station ? stationEn(draft.station, stationRef?.name_en) : ''
-  const draftSender = senders.find(s => s.id === draft.sender_id)
   // Справочники hold the sender's English name, phone and map link; matched by name, as the carrier endpoint does.
-  const senderRef = (refs.sender ?? []).find(o => o.value === draftSender?.name)
+  const senderRef = (refs.sender ?? []).find(o => o.value === draft.sender_name)
+  // The same list as in the new shipment window: Справочники, the most used first. A saved name missing from it stays selectable.
+  const senderOptions = [...(refs.sender ?? []), ...(draft.sender_name && !senderRef ? [{ value: draft.sender_name, label: draft.sender_name }] : [])]
+    .sort((a, b) => (senderCount[b.value] ?? 0) - (senderCount[a.value] ?? 0) || a.label.localeCompare(b.label, 'ru'))
+  // The carrier endpoint takes the phone from Справочники; one typed for the previous sender must not stay.
+  const pickSender = (v: string) => setDraft(d => ({ ...d, sender_name: v, shipper_phone: '' }))
   // The carrier is also the container supplier. One with a Telegram group gets the request posted there by the bot.
   const carrier = carriers.find(c => c.id === draft.carrier_id)
   const willPost = !editId && !!carrier?.telegram_chat_id
@@ -157,7 +164,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
       const row = {
         ...fields, container_type: draft.container_type || null, client_id: draft.client_id || null, client_name: draft.client_name.trim(), container_number: draft.container_number || null,
         loading_date: draft.loading_date || null, supplier: carrier?.name ?? null, carrier_id: draft.carrier_id || null,
-        sender_id: draft.sender_id || null, shipper_phone, weight_kg: draft.weight_kg ? Number(draft.weight_kg) : null,
+        sender_id: null, sender_name: draft.sender_name || null, shipper_phone, weight_kg: draft.weight_kg ? Number(draft.weight_kg) : null,
         container_size: Number(draft.container_size), container_owner: draft.container_owner || null,
         delivery_cost: draft.delivery_cost ? Number(draft.delivery_cost) : null, price: draft.price ? Number(draft.price) : null,
         port: draft.port || null, transit: draft.transit || null, station: draft.station || null, via: via || null,
@@ -212,7 +219,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
             <div className={cardCls}>
               <div className="mb-3 hidden grid-cols-3 gap-3 sm:grid">
                 {step(<User className="h-4 w-4" />, 'Клиент', draft.client_id ? 'bg-indigo-500' : '')}
-                {step(<Send className="h-4 w-4" />, 'Отправитель', draft.sender_id ? 'bg-emerald-500' : '')}
+                {step(<Send className="h-4 w-4" />, 'Отправитель', draft.sender_name ? 'bg-emerald-500' : '')}
                 {step(<Truck className="h-4 w-4" />, 'Перевозчик', draft.carrier_id ? 'bg-amber-500' : '')}
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -220,9 +227,8 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
                 <SearchableSelect placeholder="Клиент *" options={clients.map(c => ({ value: c.id, label: c.name }))} value={draft.client_id}
                   onChange={v => { const c = clients.find(c => c.id === v); setDraft(d => ({ ...d, client_id: v, client_name: c?.name ?? '', phone: c?.phone ?? '' })) }} />
                 <div className="min-w-0">
-                  <SearchableSelect placeholder="Отправитель (yard)" options={senders.map(s => ({ value: s.id, label: s.name }))} value={draft.sender_id}
-                    onChange={v => setDraft(d => ({ ...d, sender_id: v, shipper_phone: senders.find(s => s.id === v)?.phone ?? '' }))} />
-                  {chips(clientTops.sender, draft.sender_id, v => setDraft(d => ({ ...d, sender_id: v, shipper_phone: senders.find(s => s.id === v)?.phone ?? '' })))}
+                  <SearchableSelect placeholder="Отправитель (yard)" options={senderOptions} value={draft.sender_name} onChange={pickSender} onCreate={addRef('sender')} />
+                  {chips(clientTops.sender, draft.sender_name, pickSender)}
                 </div>
                 <div className="min-w-0">
                   <SearchableSelect placeholder="Перевозчик" options={carriers.map(c => ({ value: c.id, label: c.telegram_chat_id ? `${c.name} · Telegram` : c.name }))} value={draft.carrier_id} onChange={v => set('carrier_id', v)} />
@@ -298,7 +304,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
           {willPost && (
             <div>
               <p className={sectionCls}>Уйдёт в Telegram-группу перевозчика</p>
-              <pre className={`${cardCls} whitespace-pre-wrap break-words font-sans text-[13px] leading-snug text-slate-700`}>{carrierRequestText({ ...draft, via, container_size: Number(draft.container_size), yard: senderRef?.name_en || draftSender?.name, shipper_phone: draft.shipper_phone || senderRef?.phone, maps_url: senderRef?.maps_url })}</pre>
+              <pre className={`${cardCls} whitespace-pre-wrap break-words font-sans text-[13px] leading-snug text-slate-700`}>{carrierRequestText({ ...draft, via, container_size: Number(draft.container_size), yard: senderRef?.name_en || draft.sender_name, shipper_phone: draft.shipper_phone || senderRef?.phone, maps_url: senderRef?.maps_url })}</pre>
             </div>
           )}
           {!editId && <p className="px-1 text-[12px] text-slate-500">Ссылка для настоящей отправки клиенту появится на следующем этапе.</p>}
