@@ -1,5 +1,5 @@
 import { after } from 'next/server'
-import { FINOP_CHAT } from '@/lib/finance-notify' // STI | FinOp
+import { FINANCE_CHAT, FINOP_CHAT } from '@/lib/finance-notify'
 import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
 import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
@@ -195,6 +195,9 @@ export async function POST(req: Request) {
       sent_at: new Date(m.date * 1000).toISOString(),
     }, { onConflict: 'chat_id,message_id', ignoreDuplicates: true })
   }
+
+  // «Финансы» only receives notifications; without this its photos would be read as a supplier's.
+  if (m.chat.id === FINANCE_CHAT) return Response.json({ ok: true })
 
   // Bill of lading in the private chat: admins / managers, any carrier's shipment. Same triggers as in a group:
   // "/BL" as the caption, as a reply to the file, or alone — then the files of the next 15 minutes are BLs.

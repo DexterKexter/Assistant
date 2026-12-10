@@ -2,7 +2,7 @@ import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
 import { packingNeeds } from '@/lib/packing-status'
 import { loadingLink } from '@/lib/crm-notify'
-import { FINOP_CHAT } from '@/lib/finance-notify'
+import { FINANCE_CHAT } from '@/lib/finance-notify'
 import { NOT_RF } from '@/lib/contract'
 
 type Ship = {
@@ -13,7 +13,7 @@ type Ship = {
 
 const RASTAMOZHKA_CHAT = -1006035003727
 
-// The client's packing list and invoice are both in, the contract is not: once a day to the FinOp group and to every
+// The client's packing list and invoice are both in, the contract is not: once a day to the «Финансы» group and to every
 // accountant in private, until the contract is made on the site, uploaded or marked.
 async function contractsDue(db: ReturnType<typeof createServiceClient>, today: string) {
   const { data } = await db.from('shipments')
@@ -34,7 +34,7 @@ async function contractsDue(db: ReturnType<typeof createServiceClient>, today: s
   ].join('\n').slice(0, 4000)
   const { data: staff } = await db.from('profiles').select('telegram_id').eq('role', 'accountant').not('telegram_id', 'is', null)
   let sent = 0
-  for (const chat_id of new Set([FINOP_CHAT, ...(staff ?? []).map(p => p.telegram_id)]))
+  for (const chat_id of new Set([FINANCE_CHAT, ...(staff ?? []).map(p => p.telegram_id)]))
     if ((await tg('sendMessage', { chat_id, text, link_preview_options: { is_disabled: true } }).catch(() => null))?.ok) sent++
   return sent
 }

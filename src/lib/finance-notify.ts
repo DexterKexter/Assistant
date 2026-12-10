@@ -1,5 +1,6 @@
-// Text for the FinOp group when an operation is edited or deleted on the site: who did it and what changed.
-export const FINOP_CHAT = -1005608470219 // STI | FinOp
+// Text for the «Финансы» group when an operation is edited or deleted on the site: who did it and what changed.
+export const FINOP_CHAT = -1005608470219 // STI | FinOp: /income and the assistant
+export const FINANCE_CHAT = -1005628303757 // «Финансы»: notifications only
 
 export type OpSnapshot = {
   type: string; date: string; counterparty: string | null; client: string | null; account: string | null

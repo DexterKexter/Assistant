@@ -1,9 +1,9 @@
 import { after } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { tgHtml } from '@/lib/telegram'
-import { FINOP_CHAT, deletedText, editedText, type OpSnapshot } from '@/lib/finance-notify'
+import { FINANCE_CHAT, deletedText, editedText, type OpSnapshot } from '@/lib/finance-notify'
 
-// Edit or delete an operation from the site, then tell the FinOp group who changed what.
+// Edit or delete an operation from the site, then tell the «Финансы» group who changed what.
 // Runs with the user's session, so RLS decides who may do it (admin/manager/accountant).
 const COLS = 'type, date, counterparty, amount, currency, rate, account_amount, category, description, client:clients(name), account:accounts(name, currency)'
 const EDITABLE = ['type', 'date', 'counterparty', 'client_id', 'account_id', 'amount', 'currency', 'rate', 'account_amount', 'category', 'description'] as const
@@ -35,6 +35,6 @@ export async function POST(req: Request) {
     text = editedText(snap(before as unknown as Row), snap(after_ as unknown as Row), who)
   }
   // ponytail: notification is best-effort; the change is already saved.
-  if (text) after(() => tgHtml(FINOP_CHAT, text!).catch(e => console.error('finop notify', e)))
+  if (text) after(() => tgHtml(FINANCE_CHAT, text!).catch(e => console.error('finop notify', e)))
   return Response.json({ ok: true })
 }

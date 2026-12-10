@@ -21,7 +21,7 @@ type Op = {
   shipment: { id: string; container_number: string | null } | null; author: { full_name: string | null } | null
 }
 
-// Edits and deletes go through the server so the FinOp group gets told; returns an error text or null.
+// Edits and deletes go through the server so the «Финансы» group gets told; returns an error text or null.
 async function opRequest(body: object): Promise<string | null> {
   const res = await fetch('/api/finance/operation', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   return res.ok ? null : ((await res.json().catch(() => null))?.error ?? 'ошибка сервера')
