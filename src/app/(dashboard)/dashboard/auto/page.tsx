@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Truck, ArrowRight, X, Save, ExternalLink, Camera, Phone, FileText, Upload } from 'lucide-react'
+import { Truck, ArrowRight, X, Save, ExternalLink, Camera, Phone, FileText, Upload, User, MapPin, Container, Weight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { Chip, type ChipTone } from '@/components/chip'
@@ -44,6 +44,7 @@ function status(r: Row, st: AutoStage): { tone: ChipTone; text: string; date: st
   return { tone: 'gray', text: 'Скоро на границе', date: null }
 }
 
+const ic = 'size-3.5 shrink-0 text-slate-400'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
 const num = (v: string) => (v.trim() ? Number(v.replace(',', '.').replace(/\s/g, '')) : null)
 const inp = 'h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
@@ -169,7 +170,6 @@ export default function AutoPage() {
             const photos = [...truckPhotos(r), ...cargoPhotos(r)]
             const phone = r.truck_driver?.match(/\+?\d[\d\s()-]{8,}\d/)?.[0]
             const { head, trailer } = plates(r.truck_number)
-            const meta = [r.container_size && `${r.container_size} фут`, gross(r)].filter(Boolean).join(' · ')
             const truck = [head, trailer, r.truck_driver].filter(Boolean).join(' · ')
             return (
               // The whole card opens the window: the container button's ::after covers it; the photo and the call sit on top.
@@ -188,11 +188,16 @@ export default function AutoPage() {
                     <button type="button" onClick={() => open(r)} className="shrink-0 text-left font-heading text-[15px] font-bold leading-5 tabular-nums text-slate-900 outline-none after:absolute after:inset-0 after:rounded-2xl">{r.container_number || 'Без номера'}</button>
                     <Chip tone={tone} className="bg-white">{text}{date && ` ${fmtDate(date).slice(0, 5)}`}</Chip>
                   </div>
-                  <p className="mt-1 truncate text-[13px] font-medium leading-[18px] text-slate-700">{r.client?.name || 'Без клиента'}</p>
+                  <p className="mt-1 flex items-center gap-1.5 text-[13px] font-medium leading-[18px] text-slate-700"><User className={ic} aria-hidden="true" /><span className="truncate">{r.client?.name || 'Без клиента'}</span></p>
                   <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-slate-500">
-                    <span className="truncate">{r.destination_station || '—'}</span><ArrowRight className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{r.destination_city || '—'}</span>
+                    <MapPin className={ic} aria-hidden="true" /><span className="truncate">{r.destination_station || '—'}</span><ArrowRight className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{r.destination_city || '—'}</span>
                   </p>
-                  {meta && <p className="mt-0.5 truncate text-[12px] leading-[18px] tabular-nums text-slate-500">{meta}</p>}
+                  {(r.container_size || r.gross_kg) && (
+                    <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] leading-[18px] tabular-nums text-slate-500">
+                      {r.container_size && <span className="flex items-center gap-1.5"><Container className={ic} aria-hidden="true" />{r.container_size} фут</span>}
+                      {gross(r) && <span className="flex items-center gap-1.5"><Weight className={ic} aria-hidden="true" />{gross(r)}</span>}
+                    </p>
+                  )}
                   {truck && (
                     <div className="mt-2 flex items-center gap-2 rounded-lg bg-white py-1 pl-2.5 pr-1">
                       <Truck className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
