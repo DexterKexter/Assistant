@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
+import { Chip } from '@/components/chip'
 import { SearchableSelect } from '@/components/searchable-select'
 import { PhotoViewer } from '@/components/photo-viewer'
 import { shrinkImage } from '@/lib/shrink-image'
@@ -26,7 +27,6 @@ type Row = Ship & { list: ListState; invoice: boolean; done: boolean; late: numb
 type Tab = 'need' | 'no_list' | 'no_invoice' | 'done'
 
 const COLS = 'id, container_number, container_size, origin, destination_city, weight_tons, departure_date, cargo_description, packing_list, packing_at, invoice_at, invoice_amount, client:clients(name)'
-const LIST: Record<ListState, string> = { have: 'Получен', asked: 'Ждём клиента', none: 'Нет' }
 const shipName = (s: { container_number: string | null; client: { name: string } | null }) => [s.container_number || 'без номера', s.client?.name].filter(Boolean).join(' · ')
 
 // Containers that left the warehouse — weighed, not delivered yet — and what the client still owes for each: packing list, invoice.
@@ -69,96 +69,72 @@ export default function PackingPage() {
 
   return (
     <div className="space-y-5 pb-6">
-      <PageHeader title="Списки" subtitle="Контейнеры уехали со склада и взвешены — ждём от клиента упаковочный лист и инвойс">
+      <PageHeader title="Списки" subtitle="Ждём от клиента упаковочный лист и инвойс">
         {canUpload && <PageAction icon={Upload} variant="secondary" onClick={() => setUploading({ id: '', kind: 'list' })}>Загрузить</PageAction>}
         {canAsk && <PageAction icon={Plus} onClick={() => setAsking('')}>Запросить лист</PageAction>}
       </PageHeader>
 
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Container} label="Ждут документы" value={rows ? of.need.length : '—'} />
-        <StatCard icon={ClipboardList} label="Нет упаковочного листа" value={rows ? of.no_list.length : '—'} />
-        <StatCard icon={FileText} label="Нет инвойса" value={rows ? of.no_invoice.length : '—'} />
+      <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
+        <StatCard icon={Container} label="Ждут" value={rows ? of.need.length : '—'} onClick={() => setTab('need')} />
+        <StatCard icon={ClipboardList} label="Нет листа" value={rows ? of.no_list.length : '—'} onClick={() => setTab('no_list')} />
+        <StatCard icon={FileText} label="Нет инвойса" value={rows ? of.no_invoice.length : '—'} onClick={() => setTab('no_invoice')} />
         <StatCard icon={AlertTriangle} label="Опаздывают" value={rows ? all.filter(r => r.late > 0).length : '—'} />
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
-        <FilterBar className="border-b border-slate-100 px-4 py-3">
+      <div className="space-y-3">
+        <FilterBar>
           <FilterTabs label="Чего не хватает" value={tab} onChange={setTab} options={[
             { key: 'need', label: 'Ждут', count: of.need.length }, { key: 'no_list', label: 'Нет листа', count: of.no_list.length },
             { key: 'no_invoice', label: 'Нет инвойса', count: of.no_invoice.length }, { key: 'done', label: 'Собрано', count: of.done.length },
           ]} />
-          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер или клиент" />
+          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер или клиент" className="[&_input]:border-transparent [&_input]:bg-slate-100" />
         </FilterBar>
 
         {rows === null ? (
-          <div className="space-y-2 p-4">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-14 w-full rounded-lg" />)}</div>
+          <div className="space-y-2">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-16 w-full rounded-2xl" />)}</div>
         ) : visible.length === 0 ? (
-          <div className="px-6 py-14 text-center">
+          <div className="rounded-2xl bg-slate-100 px-6 py-14 text-center">
             <p className="text-[14px] font-medium text-slate-600">{q ? 'Ничего не найдено' : tab === 'done' ? 'Пока ни по одному контейнеру не собрано' : 'Все документы собраны'}</p>
             {!q && tab !== 'done' && <p className="mt-1 text-[13px] text-slate-500">Сюда попадает контейнер, когда у него появляется вес, а листа или инвойса ещё нет.</p>}
           </div>
         ) : (
-          <table className="w-full table-fixed text-[13px]">
-            <colgroup>
-              <col className="w-[185px]" /><col /><col className="w-[100px]" /><col className="hidden xl:table-column" /><col className="hidden w-[110px] xl:table-column" />
-              <col className="w-[145px]" /><col className="w-[115px]" /><col className="w-[60px]" />
-            </colgroup>
-            <thead>
-              <tr className="border-b border-slate-200/70 bg-slate-50 text-left text-[12px] font-medium text-slate-500">
-                <th className="px-4 py-2.5 font-medium">Контейнер</th>
-                <th className="px-3 py-2.5 font-medium">Клиент</th>
-                <th className="px-3 py-2.5 font-medium">Экспорт</th>
-                <th className="hidden px-3 py-2.5 font-medium xl:table-cell">Маршрут</th>
-                <th className="hidden px-3 py-2.5 text-right font-medium xl:table-cell">Вес нетто</th>
-                <th className="px-3 py-2.5 font-medium">Упак. лист</th>
-                <th className="px-3 py-2.5 font-medium">Инвойс</th>
-                <th className="px-3 py-2.5" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {visible.map(s => (
-                <tr key={s.id} onClick={() => openShipment(s.id)} className={cn('cursor-pointer transition-colors hover:bg-slate-50', s.late > 0 && 'bg-red-50/40 hover:bg-red-50/70')}>
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
-                        {s.container_size && <p className="truncate text-[11.5px] text-slate-500">{s.container_size} ft</p>}
-                      </div>
+          <ul className="space-y-2">
+            {visible.map(s => (
+              // The whole bar opens the shipment: the number button's ::after covers it, the papers sit on top.
+              <li key={s.id} className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 rounded-2xl bg-slate-100 p-3 transition-colors hover:bg-slate-200/70 lg:grid-cols-[minmax(0,1fr)_110px_auto] lg:py-2.5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-500 shadow-sm"><Container className="size-[18px]" aria-hidden="true" /></div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <button type="button" onClick={() => openShipment(s.id)} className="truncate text-left text-[14px] font-bold tabular-nums text-slate-900 outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-indigo-500/30">{s.container_number || 'Без номера'}</button>
+                      {s.container_size && <span className="shrink-0 text-[12px] text-slate-500">{s.container_size} ft</span>}
                     </div>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <p className="truncate font-medium text-slate-800">{s.client?.name || 'Без клиента'}</p>
-                    {s.cargo_description && <p className="truncate text-[11.5px] text-slate-500" title={s.cargo_description}>{s.cargo_description}</p>}
-                  </td>
-                  {/* Export date and how many days the papers are overdue (from the day after export). */}
-                  <td className="px-3 py-2.5">
-                    <p className="tabular-nums text-slate-800">{s.departure_date ? fmtDate(s.departure_date) : '—'}</p>
-                    {!s.done && s.departure_date && (s.late > 0 ? <p className="text-[11.5px] font-medium text-red-600">{s.late} дн. без документов</p>
-                      : s.departure_date === today ? <p className="text-[11.5px] font-medium text-slate-500">сегодня</p>
-                      : <p className="text-[11.5px] font-medium text-slate-500">через {Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.</p>)}
-                    {s.done && s.departure_date && <p className="whitespace-nowrap text-[11.5px] font-medium text-emerald-600">{collected(s.departure_date, s.packing_at, s.invoice_at)}</p>}
-                  </td>
-                  <td className="hidden truncate px-3 py-2.5 text-slate-600 xl:table-cell">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</td>
-                  <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-700 xl:table-cell">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</td>
-                  <td className="px-3 py-2.5">
-                    <Mark ok={s.list === 'have'} wait={s.list === 'asked'} onUpload={canUpload && s.list !== 'have' ? () => setUploading({ id: s.id, kind: 'list' }) : undefined}>{LIST[s.list]}</Mark>
-                  </td>
-                  <td className="px-3 py-2.5"><Mark ok={s.invoice} onUpload={canUpload && !s.invoice ? () => setUploading({ id: s.id, kind: 'invoice' }) : undefined}>{s.invoice ? 'Есть' : 'Нет'}</Mark></td>
-                  <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
-                    {canAsk && (
-                      <div className="flex justify-end gap-1">
-                        {s.list !== 'have' && (
-                          <button type="button" onClick={() => setAsking(s.id)} aria-label="Запросить упаковочный лист у клиента" title="Запросить упаковочный лист у клиента"
-                            className="flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Send className="size-4" /></button>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <p className="truncate text-[12.5px] text-slate-600">
+                      <span className="font-medium text-slate-800">{s.client?.name || 'Без клиента'}</span>
+                      <span className="max-lg:hidden">{[[s.origin, s.destination_city].filter(Boolean).join(' → '), s.cargo_description, `${Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг`].filter(Boolean).map(t => ` · ${t}`)}</span>
+                    </p>
+                  </div>
+                </div>
+                {/* How many days the papers are overdue (from the day after export), and the export date. */}
+                <div className="flex flex-col items-end gap-1 lg:items-start">
+                  {!s.departure_date ? <Chip className="bg-white">Без даты</Chip>
+                    : s.done ? <Chip tone="green" className="bg-white">{collected(s.departure_date, s.packing_at, s.invoice_at) ?? 'Собрано'}</Chip>
+                    : s.late > 0 ? <Chip tone="red" className="bg-white">Ждём {s.late} дн.</Chip>
+                    : <Chip className="bg-white">{s.departure_date === today ? 'Сегодня' : `Через ${Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.`}</Chip>}
+                  {s.departure_date && <span className="text-[11.5px] tabular-nums text-slate-500" title="Дата экспорта">{fmtDate(s.departure_date)}</span>}
+                </div>
+                <div className="relative z-10 flex gap-2 max-lg:col-span-2">
+                  <Paper label="Упак. лист" ok={s.list === 'have'} wait={s.list === 'asked'} onUpload={canUpload ? () => setUploading({ id: s.id, kind: 'list' }) : undefined} />
+                  <Paper label="Инвойс" ok={s.invoice} onUpload={canUpload ? () => setUploading({ id: s.id, kind: 'invoice' }) : undefined} />
+                  {canAsk && s.list !== 'have' && (
+                    <button type="button" onClick={() => setAsking(s.id)} aria-label="Запросить упаковочный лист у клиента" title="Запросить упаковочный лист у клиента"
+                      className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-sm hover:text-slate-900"><Send className="size-4" /></button>
+                  )}
+                  {canAsk && s.list === 'have' && <span className="size-9 shrink-0 max-lg:hidden" />}
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
@@ -168,7 +144,6 @@ export default function PackingPage() {
   )
 }
 
-// A paper's state in a row: a tick when it is in, a clock while the client has the link, plain grey when missing.
 // Both papers in: how many days after export the last one came (the later of the two marks).
 function collected(departure: string, packing: string | null | undefined, invoice: string | null | undefined) {
   const last = [packing, invoice].filter((d): d is string => !!d).sort().pop()
@@ -176,21 +151,15 @@ function collected(departure: string, packing: string | null | undefined, invoic
   return `${Math.max(0, Math.round((Date.parse(last.slice(0, 10)) - Date.parse(departure)) / 86400000))} дн.` // before export counts as 0
 }
 
-// onUpload: a missing paper can be uploaded right from its badge.
-function Mark({ ok, wait, children, onUpload }: { ok: boolean; wait?: boolean; children: string; onUpload?: () => void }) {
-  const cls = cn('inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium', ok ? 'bg-emerald-500 text-white' : wait ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700')
-  if (onUpload) return (
-    <button type="button" onClick={e => { e.stopPropagation(); onUpload() }} title={wait ? 'Ссылка у клиента — можно загрузить самим' : 'Загрузить файл'}
-      className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-red-100 px-2.5 text-[12.5px] font-medium text-red-700 transition hover:brightness-95">
-      <Upload className="size-3.5" aria-hidden="true" />Загрузить
-    </button>
-  )
-  return (
-    <span className={cls}>
-      {ok ? <Check className="size-3.5" strokeWidth={2.5} aria-hidden="true" /> : wait ? <Clock className="size-3.5" aria-hidden="true" /> : <X className="size-3.5" aria-hidden="true" />}
-      {children}
-    </span>
-  )
+// One paper of a container: a green tick when it is in; otherwise a button to upload it (amber clock: the client has the link).
+function Paper({ label, ok, wait, onUpload }: { label: string; ok: boolean; wait?: boolean; onUpload?: () => void }) {
+  const cls = 'flex h-9 items-center justify-center gap-2 rounded-lg px-3 text-[13px] font-medium max-lg:flex-1 lg:w-[132px]'
+  if (ok) return <span className={cn(cls, 'text-slate-500')} title={`${label}: есть`}><Check className="size-4 shrink-0 text-emerald-600" strokeWidth={2.5} aria-hidden="true" />{label}</span>
+  const Icon = wait ? Clock : onUpload ? Upload : X, title = `${label}: ${wait ? 'ссылка у клиента' : 'нет'}${onUpload ? ', нажмите, чтобы загрузить' : ''}`
+  const body = <><Icon className={cn('size-4 shrink-0', wait ? 'text-amber-500' : 'text-red-500')} aria-hidden="true" />{label}</>
+  return onUpload
+    ? <button type="button" onClick={onUpload} title={title} aria-label={title} className={cn(cls, 'bg-white text-slate-800 shadow-sm transition-shadow hover:shadow-md')}>{body}</button>
+    : <span title={title} className={cn(cls, 'text-slate-700')}>{body}</span>
 }
 
 // ponytail: the 500 newest shipments not yet delivered — a server search if someone needs an older one
