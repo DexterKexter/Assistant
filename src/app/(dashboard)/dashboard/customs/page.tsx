@@ -2,8 +2,8 @@
 
 export const dynamic = 'force-dynamic'
 
-import { Fragment, useEffect, useState, type FormEvent } from 'react'
-import { Plus, Ship, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Paperclip, ChevronDown } from 'lucide-react'
+import { createElement, Fragment, useEffect, useState, type FormEvent } from 'react'
+import { Plus, Ship, Stamp, ShieldCheck, Truck, CircleCheck, X, Save, ArrowRight, FileText, Paperclip, ChevronDown, Building2, MapPin, Container, Weight } from 'lucide-react'
 import { safeName } from '@/lib/loading-sheet'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
@@ -15,11 +15,13 @@ import { useProfile } from '@/lib/useProfile'
 import { CUSTOMS_STAGES, customsStage, stageDate, type CustomsStage } from '@/lib/customs-job'
 import { cn, fmtDate } from '@/lib/utils'
 import { Chip, type ChipTone } from '@/components/chip'
+import { PhotoViewer } from '@/components/photo-viewer'
 
 type Job = {
   id: string; container_number: string | null; cargo_description: string | null; client: { name: string } | null; recipient: { name: string } | null
   destination_station: string | null; destination_city: string | null
   customs_corridor: Corridor | null; pre_border_at: string | null; bl_at: string | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
+  container_size: number | null; gross_kg: number | null; photos: string[] | null
 }
 type Opt = { value: string; label: string }
 type Corridor = 'green' | 'yellow' | 'red'
@@ -32,9 +34,11 @@ const CORRIDOR_DOT: Record<Corridor, string> = { green: 'bg-emerald-500', yellow
 // A shipment whose packing list came in: the declarant makes the declaration from it.
 type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
 const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
-const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, pre_border_at, bl_at, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed'
+const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, pre_border_at, bl_at, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, container_size, gross_kg, photos'
 const STAGES = CUSTOMS_STAGES.filter(s => s.key === 'soon' || s.key === 'customs' || s.key === 'released')
 const ICONS: Record<CustomsStage, typeof Stamp> = { soon: Ship, customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
+const TONES: Record<CustomsStage, ChipTone> = { soon: 'gray', customs: 'amber', released: 'green', truck: 'indigo', delivered: 'green' }
+const ic = 'size-3.5 shrink-0 text-slate-400'
 const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
 const emptyDraft = { client_id: '', container_number: '', cargo: '', post: '', city: '', customs_date: new Date().toLocaleDateString('sv-SE'), price: '', customs_cost: '', truck_cost: '' }
@@ -49,6 +53,7 @@ export default function CustomsJobsPage() {
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState<typeof emptyDraft | null>(null) // null = window closed
   const [saving, setSaving] = useState(false)
+  const [viewer, setViewer] = useState<{ urls: string[]; index: number } | null>(null)
   const [error, setError] = useState('')
   const [clients, setClients] = useState<Opt[]>([])
   const [refs, setRefs] = useState<Record<string, Opt[]>>({})
@@ -159,6 +164,32 @@ export default function CustomsJobsPage() {
   const count = (st: CustomsStage) => all.filter(j => customsStage(j) === st).length
   const set = (patch: Partial<typeof emptyDraft>) => setDraft(d => d && { ...d, ...patch })
 
+  // Release: a button while at customs, then the date (tap to correct).
+  const releaseControl = (j: Job, st: CustomsStage) => canDeclare && j.release_date ? (
+    <label title="Дата выпуска — нажмите, чтобы изменить" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12px] text-slate-600 hover:bg-slate-100">
+      <ShieldCheck aria-hidden="true" className="size-3.5 text-emerald-600" />Выпуск {fmtDate(j.release_date)}
+      <input type="date" aria-label="Дата выпуска" value={j.release_date} onChange={e => setRelease(j.id, e.target.value || null)} className="absolute inset-0 cursor-pointer opacity-0" />
+    </label>
+  ) : canDeclare && st === 'customs' ? (
+    <button type="button" onClick={() => { setError(''); setReleasing({ job: j, date: today(), file: null }) }} title="Таможня выпустила груз — приложить документ о выпуске"
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50">
+      <ShieldCheck aria-hidden="true" className="size-3.5 text-slate-400" />Выпущен
+    </button>
+  ) : j.release_date && <span className="text-[12px] text-slate-500">Выпуск {fmtDate(j.release_date)}</span>
+  const corridorControl = (j: Job, st: CustomsStage) => canDeclare && st !== 'soon' ? (
+    // A control, not a label: bordered button with a chevron; the native select on top does the picking.
+    <label title="Выбрать коридор" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500/30">
+      <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', j.customs_corridor ? CORRIDOR_DOT[j.customs_corridor] : 'border border-dashed border-slate-400')} />
+      <span className={j.customs_corridor ? undefined : 'text-slate-500'}>{j.customs_corridor ? CORRIDORS[j.customs_corridor].label : 'Коридор'}</span>
+      <ChevronDown aria-hidden="true" className="size-3.5 text-slate-400" />
+      <select aria-label="Коридор" value={j.customs_corridor ?? ''} onChange={e => setCorridor(j, (e.target.value || null) as Corridor | null)}
+        className="absolute inset-0 cursor-pointer opacity-0">
+        <option value="">Не назначен</option>
+        {(Object.keys(CORRIDORS) as Corridor[]).map(k => <option key={k} value={k}>{CORRIDORS[k].label}</option>)}
+      </select>
+    </label>
+  ) : j.customs_corridor && <Chip tone={CORRIDORS[j.customs_corridor].tone} className="max-lg:bg-white">{CORRIDORS[j.customs_corridor].label}</Chip>
+
   return (
     <div className="space-y-5 pb-6">
       <PageHeader title="Таможня" subtitle="Растаможка в Казахстане">
@@ -211,8 +242,8 @@ export default function CustomsJobsPage() {
         {STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
-        <FilterBar className="border-b border-slate-100 px-4 py-3">
+      <div className="space-y-3 lg:space-y-0 lg:overflow-hidden lg:rounded-2xl lg:border lg:border-slate-200/70 lg:bg-white">
+        <FilterBar className="lg:border-b lg:border-slate-100 lg:px-4 lg:py-3">
           <FilterTabs label="Этап" value={stage} onChange={setStage} options={[...STAGES.map(s => ({ key: s.key, label: s.label, count: count(s.key) })), { key: 'all' as const, label: 'Все', count: all.length }]} />
           <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, получатель, клиент" />
         </FilterBar>
@@ -220,72 +251,108 @@ export default function CustomsJobsPage() {
           <div className="space-y-2 p-4">{[...Array(3)].map((_, i) => <div key={i} className="skeleton h-12 w-full rounded-lg" />)}</div>
         ) : visible.length === 0 ? (
           <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : all.length ? 'На этом этапе заказов нет' : 'Заказов пока нет — нажмите «Новый заказ»'}</p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
+        ) : (<>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:hidden">
             {visible.map((j, i) => {
-              const st = customsStage(j)
-              const Icon = ICONS[st]
+              const st = customsStage(j), date = stageDate(j, st), photos = j.photos ?? []
               const header = stage === 'all' && (i === 0 || customsStage(visible[i - 1]) !== st)
+              const name = CUSTOMS_STAGES.find(s => s.key === st)!.label
+              const release = canDeclare && releaseControl(j, st), corridor = corridorControl(j, st) // the chip already shows the release date
               return (
                 <Fragment key={j.id}>
-                {header && <li className="bg-slate-50 px-4 py-1.5 text-[12px] font-medium text-slate-600">{CUSTOMS_STAGES.find(s => s.key === st)!.label} · {visible.filter(v => customsStage(v) === st).length}</li>}
-                <li className="flex items-center pr-4 hover:bg-slate-50/70">
-                  <button type="button" onClick={() => openShipment(j.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
-                    <div className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg', st === 'released' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500')}><Icon className="size-4" aria-hidden="true" /></div>
-                    {/* container + recipient; point gets its own column from md, cargo from xl (narrower and the container number gets squeezed to nothing) */}
-                    <div className="min-w-[110px] flex-1">
-                      <p className="truncate font-mono text-[13px] font-semibold text-slate-900">{j.container_number || 'Без номера'}</p>
-                      <p className="truncate text-[12.5px] text-slate-400">{j.recipient?.name || j.client?.name || 'Без получателя'}</p>
+                {header && <li className="col-span-full px-1 text-[12px] font-medium text-slate-600">{name} · {visible.filter(v => customsStage(v) === st).length}</li>}
+                {/* The whole card opens the shipment: the container button's ::after covers it; the photo and the controls sit on top. */}
+                <li className="relative flex min-w-0 gap-3.5 rounded-2xl bg-slate-100 p-3.5 transition-colors focus-within:ring-2 focus-within:ring-indigo-500/30 hover:bg-slate-200/70">
+                  {photos.length ? (
+                    <button type="button" onClick={() => setViewer({ urls: photos, index: 0 })} aria-label={`Посмотреть фото: ${photos.length}`} className="relative z-10 size-16 shrink-0 overflow-hidden rounded-xl bg-white">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- files from storage, any size */}
+                      <img src={photos[0]} alt="" loading="lazy" className="size-full object-cover" />
+                      {photos.length > 1 && <span className="absolute bottom-1 right-1 rounded-md bg-slate-900/70 px-1.5 text-[11px] font-medium leading-[18px] tabular-nums text-white">{photos.length}</span>}
+                    </button>
+                  ) : (
+                    <div className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-white text-slate-400">{createElement(ICONS[st], { className: 'size-6', strokeWidth: 1.75, 'aria-hidden': true })}</div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <button type="button" onClick={() => openShipment(j.id)} className="shrink-0 text-left font-heading text-[15px] font-bold leading-5 tabular-nums text-slate-900 outline-none after:absolute after:inset-0 after:rounded-2xl">{j.container_number || 'Без номера'}</button>
+                      <Chip tone={TONES[st]} className="bg-white">{st === 'soon' ? 'Скоро' : name}{date && ` ${fmtDate(date).slice(0, 5)}`}</Chip>
                     </div>
-                    <div className="hidden w-44 shrink-0 md:block">
-                      <p className="truncate text-[12.5px] font-medium text-slate-700">{j.destination_station || '—'}</p>
-                      <p className="flex items-center gap-1 truncate text-[12px] text-slate-400"><ArrowRight className="size-3 shrink-0" aria-hidden="true" />{j.destination_city || '—'}</p>
-                    </div>
-                    <p className="hidden w-36 shrink-0 truncate text-[12.5px] text-slate-700 xl:block">{j.cargo_description || '—'}</p>
-                    <div className="hidden w-28 shrink-0 text-right sm:block">
-                      <p className="text-[12px] font-medium text-slate-700">{CUSTOMS_STAGES.find(s => s.key === st)!.label}</p>
-                      <p className="text-[11.5px] text-slate-400">{fmtDate(stageDate(j, st)) || '—'}</p>
-                    </div>
-                  </button>
-                  {/* release: button while at customs, then the date (tap to correct); phone: under the corridor */}
-                  <div className="flex shrink-0 flex-col items-end gap-1.5 py-2 sm:flex-row sm:items-center sm:gap-2 sm:py-0">
-                  <div className="shrink-0 text-right sm:w-[150px]">
-                    {canDeclare && j.release_date ? (
-                      <label title="Дата выпуска — нажмите, чтобы изменить" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12px] text-slate-600 hover:bg-slate-100">
-                        <ShieldCheck aria-hidden="true" className="size-3.5 text-emerald-600" />Выпуск {fmtDate(j.release_date)}
-                        <input type="date" aria-label="Дата выпуска" value={j.release_date} onChange={e => setRelease(j.id, e.target.value || null)} className="absolute inset-0 cursor-pointer opacity-0" />
-                      </label>
-                    ) : canDeclare && st === 'customs' ? (
-                      <button type="button" onClick={() => { setError(''); setReleasing({ job: j, date: today(), file: null }) }} title="Таможня выпустила груз — приложить документ о выпуске"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50">
-                        <ShieldCheck aria-hidden="true" className="size-3.5 text-slate-400" />Выпущен
-                      </button>
-                    ) : j.release_date && <span className="text-[12px] text-slate-500">Выпуск {fmtDate(j.release_date)}</span>}
-                  </div>
-                  <div className="shrink-0 text-right sm:w-[120px]">
-                    {canDeclare && st !== 'soon' ? (
-                      // A control, not a label: bordered button with a chevron; the native select on top does the picking.
-                      <label title="Выбрать коридор" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500/30">
-                        <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', j.customs_corridor ? CORRIDOR_DOT[j.customs_corridor] : 'border border-dashed border-slate-400')} />
-                        <span className={j.customs_corridor ? undefined : 'text-slate-500'}>{j.customs_corridor ? CORRIDORS[j.customs_corridor].label : 'Коридор'}</span>
-                        <ChevronDown aria-hidden="true" className="size-3.5 text-slate-400" />
-                        <select aria-label="Коридор" value={j.customs_corridor ?? ''} onChange={e => setCorridor(j, (e.target.value || null) as Corridor | null)}
-                          className="absolute inset-0 cursor-pointer opacity-0">
-                          <option value="">Не назначен</option>
-                          {(Object.keys(CORRIDORS) as Corridor[]).map(k => <option key={k} value={k}>{CORRIDORS[k].label}</option>)}
-                        </select>
-                      </label>
-                    ) : j.customs_corridor && <Chip tone={CORRIDORS[j.customs_corridor].tone}>{CORRIDORS[j.customs_corridor].label}</Chip>}
-                  </div>
+                    <p className="mt-1 flex items-center gap-1.5 text-[13px] font-medium leading-[18px] text-slate-700"><Building2 className={ic} aria-hidden="true" /><span className="truncate">{j.recipient?.name || j.client?.name || 'Без получателя'}</span></p>
+                    <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-slate-500">
+                      <MapPin className={ic} aria-hidden="true" /><span className="truncate">{j.destination_station || '—'}</span><ArrowRight className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{j.destination_city || '—'}</span>
+                    </p>
+                    {(j.container_size || j.gross_kg) && (
+                      <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] leading-[18px] tabular-nums text-slate-500">
+                        {j.container_size && <span className="flex items-center gap-1.5"><Container className={ic} aria-hidden="true" />{j.container_size} фут</span>}
+                        {j.gross_kg && <span className="flex items-center gap-1.5"><Weight className={ic} aria-hidden="true" />Брутто {Number(j.gross_kg).toLocaleString('ru-RU')} кг</span>}
+                      </p>
+                    )}
+                    {(release || corridor) && <div className="relative z-10 mt-2 flex w-fit flex-wrap items-center gap-2">{release}{corridor}</div>}
                   </div>
                 </li>
                 </Fragment>
               )
             })}
           </ul>
-        )}
+          <table className="hidden w-full table-fixed text-[13px] lg:table">
+            <colgroup><col className="w-[200px]" /><col /><col /><col className="w-[150px]" />{canDeclare && <col className="w-[165px] xl:w-[290px]" />}</colgroup>
+            <thead>
+              <tr className="border-b border-slate-200/70 bg-slate-50 text-left text-[12px] text-slate-500">
+                <th className="px-4 py-2.5 font-medium">Контейнер</th>
+                <th className="px-3 py-2.5 font-medium">Получатель</th>
+                <th className="px-3 py-2.5 font-medium">Маршрут</th>
+                <th className="px-3 py-2.5 font-medium">Статус</th>
+                {canDeclare && <th className="px-4 py-2.5 font-medium">Выпуск и коридор</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visible.map((j, i) => {
+                const st = customsStage(j), date = stageDate(j, st), photos = j.photos ?? []
+                const header = stage === 'all' && (i === 0 || customsStage(visible[i - 1]) !== st)
+                const name = CUSTOMS_STAGES.find(s => s.key === st)!.label
+                return (
+                  <Fragment key={j.id}>
+                  {header && <tr className="bg-slate-50"><td colSpan={canDeclare ? 5 : 4} className="px-4 py-1.5 text-[12px] font-medium text-slate-600">{name} · {visible.filter(v => customsStage(v) === st).length}</td></tr>}
+                  <tr onClick={() => openShipment(j.id)} className="cursor-pointer transition-colors hover:bg-slate-50">
+                    <td className="px-4 py-2">
+                      <div className="flex items-center gap-2.5">
+                        {photos.length ? (
+                          <button type="button" onClick={e => { e.stopPropagation(); setViewer({ urls: photos, index: 0 }) }} aria-label={`Посмотреть фото: ${photos.length}`} title={`Фото: ${photos.length}`} className="size-9 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                            {/* eslint-disable-next-line @next/next/no-img-element -- files from storage, any size */}
+                            <img src={photos[0]} alt="" loading="lazy" className="size-full object-cover" />
+                          </button>
+                        ) : (
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400">{createElement(ICONS[st], { className: 'size-4', 'aria-hidden': true })}</div>
+                        )}
+                        <div className="min-w-0">
+                          <button type="button" onClick={e => { e.stopPropagation(); openShipment(j.id) }} className="block max-w-full truncate text-left font-semibold tabular-nums text-slate-900">{j.container_number || 'Без номера'}</button>
+                          <p className="truncate text-[11.5px] tabular-nums text-slate-500">{[j.container_size && `${j.container_size} фут`, j.gross_kg && `${Number(j.gross_kg).toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <p className="truncate font-medium text-slate-800" title={j.recipient?.name || j.client?.name}>{j.recipient?.name || j.client?.name || 'Без получателя'}</p>
+                      {j.cargo_description && <p className="truncate text-[11.5px] text-slate-500" title={j.cargo_description}>{j.cargo_description}</p>}
+                    </td>
+                    <td className="px-3 py-2">
+                      <p className="truncate text-slate-800">{j.destination_city || '—'}</p>
+                      <p className="truncate text-[11.5px] text-slate-500">граница: {j.destination_station || '—'}</p>
+                    </td>
+                    <td className="px-3 py-2"><div className="flex flex-col items-start gap-1">
+                      <Chip tone={TONES[st]}>{st === 'soon' ? 'Скоро' : name}{date && ` ${fmtDate(date).slice(0, 5)}`}</Chip>
+                      {!canDeclare && corridorControl(j, st)}
+                    </div></td>
+                    {canDeclare && <td className="px-4 py-2" onClick={e => e.stopPropagation()}><div className="flex flex-col items-start gap-1.5 xl:flex-row xl:items-center xl:gap-2">{releaseControl(j, st)}{corridorControl(j, st)}</div></td>}
+                  </tr>
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        </>)}
       </div>
 
+      {viewer && <PhotoViewer urls={viewer.urls} index={viewer.index} onClose={() => setViewer(null)} />}
       {releasing && (
         <div data-overlay className="fixed inset-0 z-[100] flex items-end justify-center md:items-center md:p-4" onClick={() => !releaseSaving && setReleasing(null)}>
           <div className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-in fade-in duration-150" />
