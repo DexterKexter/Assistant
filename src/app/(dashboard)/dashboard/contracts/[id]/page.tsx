@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, Save, ExternalLink, Plus, X, Sparkles, Send, FileText, Package, User, Building2, Landmark, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Printer, Paperclip, ExternalLink, Plus, X, Sparkles, Send, FileText, Package, User, Building2, Landmark, type LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { cn, fmtDate } from '@/lib/utils'
@@ -181,8 +181,16 @@ export default function ContractPage() {
     setSeller({ ...seller, ...filled<Party>(sl) })
     setBank({ ...bank, ...filled<Bank>(bk) })
     setView('doc')
-    setNote('Данные перенесены из PDF — проверьте и нажмите «Сохранить»')
+    setNote('Данные перенесены из PDF — проверьте и нажмите «Сделать PDF»')
   }
+
+  async function makePdf() {
+    if (!complete() || !(await save())) return
+    setView('doc')
+    setTimeout(() => window.print(), 50)
+  }
+  const attachPdf = () => { if (complete()) pdfInput.current?.click() }
+  const step = ship.contract_pdf ? 'send' : ship.contract ? 'attach' : 'make'
 
   return (
     <div className="space-y-4">
@@ -190,13 +198,17 @@ export default function ContractPage() {
       <style>{`@media print { @page { size: A4; margin: 15mm } body * { visibility: hidden } #contract-doc, #contract-doc * { visibility: visible } #contract-doc { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; padding: 0 } }`}</style>
       <PageHeader title={<span className="flex items-center gap-2"><Link href="/dashboard/contracts" aria-label="Назад" className="text-slate-400 hover:text-slate-700"><ArrowLeft className="h-5 w-5" /></Link>Договор № {c.no}</span>}
         subtitle={`${ship.container_number ?? ''} · ${ship.client?.name ?? '—'}`}>
-        {ship.contract_pdf && <a href={ship.contract_pdf} target="_blank" rel="noopener noreferrer" className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"><ExternalLink className="h-4 w-4" /><span className="hidden sm:inline">PDF</span></a>}
-        {isPdf(ship.contract_pdf) && <PageAction icon={Sparkles} variant="secondary" onClick={fillFromPdf} disabled={!!busy}>{busy === 'parse' ? 'Читаю PDF…' : 'Заполнить из PDF'}</PageAction>}
-        <PageAction icon={Send} variant="secondary" onClick={sendToClient} disabled={!!busy || !ship.contract_pdf}
-          title={ship.contract_pdf ? 'Отправить PDF договора клиенту в WhatsApp' : 'Сначала сохраните договор с PDF'}>{busy === 'send' ? 'Отправка…' : 'Клиенту'}</PageAction>
         <input ref={pdfInput} type="file" accept="application/pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) save(f) }} />
-        <PageAction icon={Printer} variant="secondary" disabled={!!busy} onClick={async () => { if (!complete() || !(await save())) return; setView('doc'); setTimeout(() => window.print(), 50) }}>Печать / PDF</PageAction>
-        <PageAction icon={Save} disabled={!!busy} title="Выберите PDF договора — сохранится и прикрепится сразу" onClick={() => { if (complete()) pdfInput.current?.click() }}>{busy === 'save' ? 'Сохранение…' : 'Сохранить'}</PageAction>
+        {/* The dark button is always the next step (make the PDF → attach it → send it); the rest sit in the gray group. */}
+        <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
+          {ship.contract_pdf && <a href={ship.contract_pdf} target="_blank" rel="noopener noreferrer" aria-label="Открыть PDF" title="Открыть PDF" className={cn('flex w-9 items-center justify-center rounded-lg text-slate-700', quiet)}><ExternalLink className="h-4 w-4" /></a>}
+          {isPdf(ship.contract_pdf) && <PageAction icon={Sparkles} variant="secondary" className={cn(quiet, 'hidden sm:flex')} onClick={fillFromPdf} disabled={!!busy} title="Заполнить форму из загруженного PDF">{busy === 'parse' ? 'Читаю…' : 'Заполнить'}</PageAction>}
+          {step !== 'make' && <PageAction icon={Printer} variant="secondary" className={cn(quiet, step === 'send' && 'hidden sm:flex')} disabled={!!busy} onClick={makePdf} title="Сохранить форму и сделать PDF заново">Сделать PDF</PageAction>}
+          {step !== 'attach' && <PageAction icon={Paperclip} variant="secondary" className={quiet} disabled={!!busy} onClick={attachPdf} title="Выбрать файл договора с компьютера">{busy === 'save' ? 'Сохраняю…' : ship.contract_pdf ? 'Заменить' : 'Прикрепить PDF'}</PageAction>}
+        </div>
+        {step === 'make' && <PageAction icon={Printer} className="sm:px-4" disabled={!!busy} onClick={makePdf} title="Сохранить форму и сделать PDF">{busy === 'save' ? 'Сохраняю…' : 'Сделать PDF'}</PageAction>}
+        {step === 'attach' && <PageAction icon={Paperclip} className="sm:px-4" disabled={!!busy} onClick={attachPdf} title="Выбрать готовый PDF — договор сохранится">{busy === 'save' ? 'Сохраняю…' : 'Прикрепить PDF'}</PageAction>}
+        {step === 'send' && <PageAction icon={Send} className="sm:px-4" disabled={!!busy} onClick={sendToClient} title="Отправить договор клиенту в WhatsApp">{busy === 'send' ? 'Отправляю…' : 'Отправить клиенту'}</PageAction>}
       </PageHeader>
 
       {missing.length > 0 && <p role="alert" className="text-[13px] font-medium text-red-600">Не хватает: {missing.join(', ')}</p>}
@@ -279,6 +291,7 @@ export default function ContractPage() {
 const pick = <T extends object>(src: object | null, shape: T) => Object.fromEntries(Object.entries(src ?? {}).filter(([k, v]) => v != null && k in shape)) as Partial<T>
 const strip = (p: Party | null) => pick(p, EMPTY)
 const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-800 outline-none transition-colors hover:border-slate-300 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400'
+const quiet = 'h-8 border-0 bg-transparent transition-all hover:bg-white hover:shadow-sm disabled:opacity-50'
 // Gray panel with white fields, like StatCard.
 const Card = ({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) =>
   <section className="space-y-3 rounded-2xl bg-slate-100 p-4">
