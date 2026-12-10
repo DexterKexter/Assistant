@@ -20,17 +20,19 @@ import { cn, fmtDate } from '@/lib/utils'
 type Row = {
   id: string; kind: string | null; container_number: string | null; client: { name: string } | null
   destination_station: string | null; destination_city: string | null
-  arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null; container_size: number | null; photos: string[] | null; excel_files: string[] | null
+  arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null; container_size: number | null; gross_kg: number | null; photos: string[] | null; excel_files: string[] | null
   truck_number: string | null; truck_driver: string | null; truck_cost: number | null
 }
 
-const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_cost, bl_at, container_size, photos, excel_files'
+const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_cost, bl_at, container_size, gross_kg, photos, excel_files'
 // Truck photos live among the shipment's photos, in their own folder: the shipment window shows them too.
 const isTruck = (r: Row) => (u: string) => u.includes(`/${r.id}/truck/`)
 const truckPhotos = (r: Row) => (r.photos ?? []).filter(isTruck(r))
 const cargoPhotos = (r: Row) => (r.photos ?? []).filter(u => !isTruck(r)(u))
 // What a truck job usually adds; the key goes into the file name, where docLabel reads it.
 const DOC_TYPES = [['nakladnaya', 'Накладная'], ['snt', 'СНТ'], ['tax_letter', 'Сопроводительное письмо'], ['other', 'Другой документ']] as const
+// Cargo + container, what the truck will carry.
+const gross = (r: Row) => (r.gross_kg ? `Брутто ${Number(r.gross_kg).toLocaleString('ru-RU')} кг` : null)
 const today = () => new Date().toLocaleDateString('sv-SE')
 const ORDER: AutoStage[] = ['waiting', 'soon', 'truck', 'delivered']
 
@@ -176,7 +178,10 @@ export default function AutoPage() {
                     <span className="truncate text-[14px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</span>
                     <Chip tone={tone} className="bg-white">{text}{date && ` ${fmtDate(date).slice(0, 5)}`}</Chip>
                   </span>
-                  <span className="mt-1 block truncate text-[13px] text-slate-600">{r.client?.name || 'Без клиента'}</span>
+                  <span className="mt-1 flex items-center justify-between gap-2">
+                    <span className="truncate text-[13px] text-slate-600">{r.client?.name || 'Без клиента'}</span>
+                    {gross(r) && <Chip className="bg-white">{gross(r)}</Chip>}
+                  </span>
                   <span className="mt-0.5 flex items-center gap-1 text-[12px] text-slate-500">
                     <span className="truncate">{r.destination_station || '—'}</span><ArrowRight className="size-3 shrink-0" aria-hidden="true" /><span className="truncate">{r.destination_city || '—'}</span>
                     {r.container_size && <Chip className="ml-auto bg-white">{r.container_size} фут</Chip>}
@@ -236,6 +241,7 @@ export default function AutoPage() {
                 <p className="flex min-w-0 items-center gap-1 truncate text-[12px] text-slate-500">
                   {draft.row.client?.name || 'Без клиента'} · {draft.row.destination_station || '—'}<ArrowRight className="size-3 shrink-0" aria-hidden="true" />{draft.row.destination_city || '—'}
                 </p>
+                {(gross(draft.row) || draft.row.container_size) && <p className="mt-1 flex gap-1.5">{gross(draft.row) && <Chip>{gross(draft.row)}</Chip>}{draft.row.container_size && <Chip>{draft.row.container_size} фут</Chip>}</p>}
               </div>
               <button type="button" onClick={() => { openShipment(draft.row.id); setDraft(null) }} title="Открыть перевозку" aria-label="Открыть перевозку" className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-slate-100"><ExternalLink className="size-4 text-slate-500" /></button>
               <button type="button" onClick={() => setDraft(null)} aria-label="Закрыть" className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-slate-100"><X className="size-4 text-slate-500" /></button>
