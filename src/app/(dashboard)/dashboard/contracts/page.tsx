@@ -83,7 +83,7 @@ export default function ContractsPage() {
     )
   }
   const contractNo = (r: Row) => number(r) && `№ ${number(r)}${r.contract?.no ? ` от ${fmtDate(r.contract.date)}` : ''}`
-  const pdf = (r: Row, cls: string) => (r.contract_pdf ?? r.contract?.draft_pdf) && (
+  const pdf = (r: Row, cls: string) => contractStage(r) !== 'todo' && (r.contract_pdf ?? r.contract?.draft_pdf) && (
     <a href={(r.contract_pdf ?? r.contract?.draft_pdf)!} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} aria-label={`Открыть PDF договора ${r.container_number ?? ''}`}
       className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-slate-700 ${cls}`}><ExternalLink className="size-4" aria-hidden="true" /><span className="max-sm:hidden">PDF</span></a>
   )
