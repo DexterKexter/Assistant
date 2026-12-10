@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Truck, CircleCheck, ArrowRight, X, Save, ExternalLink, Camera, Phone, Send, FileText, Upload } from 'lucide-react'
+import { Truck, ArrowRight, X, Save, ExternalLink, Camera, Phone, FileText, Upload } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { Chip, type ChipTone } from '@/components/chip'
@@ -33,7 +33,6 @@ const cargoPhotos = (r: Row) => (r.photos ?? []).filter(u => !isTruck(r)(u))
 const DOC_TYPES = [['nakladnaya', 'Накладная'], ['snt', 'СНТ'], ['tax_letter', 'Сопроводительное письмо'], ['other', 'Другой документ']] as const
 // Cargo + container, what the truck will carry.
 const gross = (r: Row) => (r.gross_kg ? `Брутто ${Number(r.gross_kg).toLocaleString('ru-RU')} кг` : null)
-const today = () => new Date().toLocaleDateString('sv-SE')
 const ORDER: AutoStage[] = ['waiting', 'soon', 'truck', 'delivered']
 
 // What the row is waiting for right now. Waiting for a truck splits by customs: only a released container can leave.
@@ -114,7 +113,7 @@ export default function AutoPage() {
     if (failed) alert(`Не все файлы загрузились: ${failed}`)
   }
 
-  const open = (r: Row, preset: { truck_date?: string; delivery_date?: string } = {}) => { setTab('truck'); setDraft({ row: r, truck_date: r.truck_date ?? '', ...plates(r.truck_number), truck_driver: r.truck_driver ?? '', truck_cost: r.truck_cost == null ? '' : String(r.truck_cost), delivery_date: r.delivery_date ?? '', ...preset }) }
+  const open = (r: Row) => { setTab('truck'); setDraft({ row: r, truck_date: r.truck_date ?? '', ...plates(r.truck_number), truck_driver: r.truck_driver ?? '', truck_cost: r.truck_cost == null ? '' : String(r.truck_cost), delivery_date: r.delivery_date ?? '' }) }
   const set = (patch: Partial<NonNullable<typeof draft>>) => setDraft(d => d && { ...d, ...patch })
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -159,7 +158,7 @@ export default function AutoPage() {
       </FilterBar>
 
       {rows === null ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{[...Array(6)].map((_, i) => <div key={i} className="skeleton h-[148px] w-full rounded-2xl" />)}</div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{[...Array(6)].map((_, i) => <div key={i} className="skeleton h-[100px] w-full rounded-2xl" />)}</div>
       ) : visible.length === 0 ? (
         <p className="rounded-2xl border border-slate-200/70 bg-white px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : all.length ? 'На этом этапе ничего нет' : 'На границе сейчас нет контейнеров'}</p>
       ) : (
@@ -170,58 +169,36 @@ export default function AutoPage() {
             const photos = [...truckPhotos(r), ...cargoPhotos(r)]
             const phone = r.truck_driver?.match(/\+?\d[\d\s()-]{8,}\d/)?.[0]
             const { head, trailer } = plates(r.truck_number)
-            const assigned = !!(r.truck_number || r.truck_driver)
+            const meta = [r.container_size && `${r.container_size} фут`, gross(r)].filter(Boolean).join(' · ')
+            const truck = [head, trailer, r.truck_driver].filter(Boolean).join(' · ')
             return (
-              <li key={r.id} className="flex min-w-0 flex-col gap-3 rounded-2xl bg-slate-100 p-4">
-                <button type="button" onClick={() => open(r)} className="block min-w-0 flex-1 text-left">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[14px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</span>
+              // The whole card opens the window: the container button's ::after covers it; the photo and the call sit on top.
+              <li key={r.id} className="relative flex min-w-0 gap-3.5 rounded-2xl bg-slate-100 p-3.5 transition-colors focus-within:ring-2 focus-within:ring-indigo-500/30 hover:bg-slate-200/70">
+                {photos.length ? (
+                  <button type="button" onClick={() => setViewer({ urls: photos, index: 0 })} aria-label={`Посмотреть фото: ${photos.length}`} className="relative z-10 size-16 shrink-0 overflow-hidden rounded-xl bg-white">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- files from storage, any size */}
+                    <img src={photos[0]} alt="" loading="lazy" className="size-full object-cover" />
+                    {photos.length > 1 && <span className="absolute bottom-1 right-1 rounded-md bg-slate-900/70 px-1.5 text-[11px] font-medium leading-[18px] tabular-nums text-white">{photos.length}</span>}
+                  </button>
+                ) : (
+                  <div className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-white text-slate-400"><Truck className="size-6" strokeWidth={1.75} aria-hidden="true" /></div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <button type="button" onClick={() => open(r)} className="shrink-0 text-left font-heading text-[15px] font-bold leading-5 tabular-nums text-slate-900 outline-none after:absolute after:inset-0 after:rounded-2xl">{r.container_number || 'Без номера'}</button>
                     <Chip tone={tone} className="bg-white">{text}{date && ` ${fmtDate(date).slice(0, 5)}`}</Chip>
-                  </span>
-                  <span className="mt-1 flex items-center justify-between gap-2">
-                    <span className="truncate text-[13px] text-slate-600">{r.client?.name || 'Без клиента'}</span>
-                    {gross(r) && <Chip className="bg-white">{gross(r)}</Chip>}
-                  </span>
-                  <span className="mt-0.5 flex items-center gap-1 text-[12px] text-slate-500">
-                    <span className="truncate">{r.destination_station || '—'}</span><ArrowRight className="size-3 shrink-0" aria-hidden="true" /><span className="truncate">{r.destination_city || '—'}</span>
-                    {r.container_size && <Chip className="ml-auto bg-white">{r.container_size} фут</Chip>}
-                  </span>
-                </button>
-
-                {assigned && <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2">
-                  <Truck className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
-                  <div className="min-w-0 flex-1 text-[13px]">
-                    {r.truck_number && <p className="truncate font-semibold text-slate-900">{[head && `Голова ${head}`, trailer && `Прицеп ${trailer}`].filter(Boolean).join(' · ')}</p>}
-                    {r.truck_driver && <p className="truncate text-slate-500">{r.truck_driver}</p>}
                   </div>
-                  {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} aria-label={`Позвонить водителю ${phone}`} title="Позвонить водителю" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"><Phone className="size-4" /></a>}
-                </div>}
-
-                <div className="flex items-center gap-2">
-                  {photos.length > 0 && (
-                    <button type="button" onClick={() => setViewer({ urls: photos, index: 0 })} aria-label={`Посмотреть фото: ${photos.length}`} className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-white">
-                      {/* eslint-disable-next-line @next/next/no-img-element -- files from storage, any size */}
-                      <img src={photos[0]} alt="" loading="lazy" className="size-full object-cover" />
-                      {photos.length > 1 && <span className="absolute inset-0 flex items-center justify-center bg-slate-900/50 text-[12px] font-semibold text-white">{photos.length}</span>}
-                    </button>
-                  )}
-                  {canEdit && (
-                    <>
-                      <label title="Прикрепить фото" className={cn('flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-white px-3 text-[13px] font-medium text-slate-700 focus-within:ring-2 focus-within:ring-indigo-500/30 hover:text-slate-900', uploading && 'pointer-events-none opacity-50')}>
-                        <Camera className="size-4" aria-hidden="true" /> {uploading === r.id ? 'Загрузка…' : 'Фото'}
-                        <input type="file" accept="image/*" multiple className="sr-only" disabled={!!uploading} onChange={e => { const input = e.currentTarget; addFiles(r.id, 'photos', input.files).finally(() => { input.value = '' }) }} />
-                      </label>
-                      {st !== 'delivered' && (() => {
-                        const [Icon, name, preset] = st === 'truck' ? [CircleCheck, 'Доставлен', { delivery_date: today() }] as const
-                          : assigned && st === 'waiting' ? [Send, 'Выехал', { truck_date: today() }] as const
-                          : [Truck, assigned ? 'Изменить' : 'Назначить', {}] as const
-                        return (
-                          <button type="button" onClick={() => open(r, preset)} className="ml-auto flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[13px] font-medium text-white hover:bg-slate-800">
-                            <Icon className="size-4 shrink-0" aria-hidden="true" /> {name}
-                          </button>
-                        )
-                      })()}
-                    </>
+                  <p className="mt-1 truncate text-[13px] font-medium leading-[18px] text-slate-700">{r.client?.name || 'Без клиента'}</p>
+                  <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-slate-500">
+                    <span className="truncate">{r.destination_station || '—'}</span><ArrowRight className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{r.destination_city || '—'}</span>
+                  </p>
+                  {meta && <p className="mt-0.5 truncate text-[12px] leading-[18px] tabular-nums text-slate-500">{meta}</p>}
+                  {truck && (
+                    <div className="mt-2 flex items-center gap-2 rounded-lg bg-white py-1 pl-2.5 pr-1">
+                      <Truck className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
+                      <p className="min-w-0 flex-1 truncate py-1 text-[13px] font-medium text-slate-900">{truck}</p>
+                      {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} aria-label={`Позвонить водителю ${phone}`} title="Позвонить водителю" className="relative z-10 flex size-9 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100"><Phone className="size-4" /></a>}
+                    </div>
                   )}
                 </div>
               </li>
