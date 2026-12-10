@@ -1,6 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { tg } from '@/lib/telegram'
-import { AUTO_CHAT, AUTO_EVENTS, autoText, type AutoEvent, type AutoShip } from '@/lib/auto-notify'
+import { AUTO_EVENTS, autoPhotos, autoText, sendAuto, type AutoEvent, type AutoShip } from '@/lib/auto-notify'
 
 // The «Авто» page saved something: tell the «Авто перевозка» group. The text is built here from the saved shipment;
 // the browser only names the shipment, the event and which of its photos are new.
@@ -20,13 +19,11 @@ export async function POST(req: Request) {
   if (client?.is_test) return Response.json({ sent: false })
 
   const text = autoText(event, { ...s, client: client?.name ?? null } as AutoShip, me.full_name)
-  // Only photos that really are this shipment's truck photos; an album holds at most 10.
-  const urls = event === 'photo' && Array.isArray(photos) ? ((s.photos ?? []) as string[]).filter(u => u.includes(`/${id}/truck/`) && photos.includes(u)).slice(0, 10) : []
+  // New photos: only those that really are this shipment's truck photos. Any other event takes what the shipment has.
+  const all = (s.photos ?? []) as string[]
+  const urls = event !== 'photo' ? autoPhotos(all) : Array.isArray(photos) ? all.filter(u => u.includes(`/${id}/truck/`) && photos.includes(u)) : []
   if (event === 'photo' && !urls.length) return Response.json({ error: 'Фото не найдены' }, { status: 400 })
-  const res = await (urls.length > 1
-    ? tg('sendMediaGroup', { chat_id: AUTO_CHAT, media: urls.map((media, i) => ({ type: 'photo', media, ...(i === 0 && { caption: text }) })) })
-    : urls.length ? tg('sendPhoto', { chat_id: AUTO_CHAT, photo: urls[0], caption: text })
-    : tg('sendMessage', { chat_id: AUTO_CHAT, text }))
+  const res = await sendAuto(text, urls)
   if (!res.ok) console.error('tg auto', await res.text())
   return Response.json({ sent: res.ok }, { status: res.ok ? 200 : 502 })
 }
