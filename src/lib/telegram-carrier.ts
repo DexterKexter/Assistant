@@ -464,7 +464,7 @@ const toGroups = (customs: string, auto: string) => Promise.all([
 // every admin) gets the client's packing-list link to forward; every declarant is told the papers are being asked for.
 async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: number | null) {
   const { data: s } = await db.from('shipments')
-    .select('container_number, container_size, origin, destination_city, manager_id, clients(name, manager_id)').eq('id', shipmentId).single()
+    .select('container_number, container_size, origin, destination_city, gross_kg, manager_id, clients(name, manager_id)').eq('id', shipmentId).single()
   if (!s) return
   const client = s.clients as unknown as { name: string; manager_id: string | null } | null
   const ids = [s.manager_id, client?.manager_id].filter(Boolean) as string[]
@@ -486,10 +486,12 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
   for (const p of managers) await tg('sendMessage', { chat_id: p.telegram_id, text: toManager, link_preview_options: { is_disabled: true } }).catch(() => {})
   for (const p of (staff ?? []).filter(p => p.role === 'declarant')) await tg('sendMessage', { chat_id: p.telegram_id, text: toDeclarant }).catch(() => {})
   // The group message has no client name and looks like the daily papers digest.
+  const gross = Number(s.gross_kg) || 0, n = (v: number) => v.toLocaleString('ru-RU')
   const toGroup = [
     '⚖️ Контейнер взвешен',
     '',
-    `📦 ${[s.container_number, s.container_size && `${s.container_size}'`, cargoKg && `${cargoKg.toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')}`,
+    `📦 ${[s.container_number, s.container_size && `${s.container_size}'`].filter(Boolean).join(' · ')}`,
+    ...(gross && cargoKg ? [`⚖️ Брутто: ${n(gross)} кг`, `📥 Нетто: ${n(cargoKg)} кг`, `🛢 Тара: ${n(gross - cargoKg)} кг`] : cargoKg ? [`📥 Нетто: ${n(cargoKg)} кг`] : []),
     ...(s.origin || s.destination_city ? [`🚢 ${[s.origin, s.destination_city].filter(Boolean).join(' → ')}`] : []),
     '❌ Загрузочный лист',
     '❌ Инвойс',
