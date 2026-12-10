@@ -418,20 +418,10 @@ export default function ShipmentsPage() {
   const shipmentList = useMemo(() => (
     <>
       {/* Desktop Table */}
-      {(loading || !isMobile) && <div className={`hidden md:block ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
+      {(loading || !isMobile) && <div className={`-mt-5 hidden md:block ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
         <div className="overflow-x-auto">
         <table className="w-full table-fixed border-separate border-spacing-x-0 border-spacing-y-1" style={{ minWidth: 920 }}>
-          <thead>
-            <tr className="text-left text-[11px] font-medium text-slate-500">
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '16%' }}>Контейнер</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '14%' }}>Клиент</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '9%' }}>Перевозчик</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '15%' }}>Отправление</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '15%' }}>Граница</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '15%' }}>Доставка</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '16%' }}>Статус / срок</th>
-            </tr>
-          </thead>
+          <colgroup>{[16, 14, 9, 15, 15, 15, 16].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           {loading || (shownRequests.length === 0 && shipments.length === 0) ? (
           <tbody className={GROUP}>
             {loading ? (
@@ -563,7 +553,7 @@ export default function ShipmentsPage() {
             const isRussia = (s.client as unknown as { is_russia?: boolean })?.is_russia || false
             const status = getShipmentStatus(s, isRussia)
             return (
-              <div key={s.id}>
+              <div key={s.id} className="first:-mt-3">
                 {i === 0 && <div className="pb-2 pt-4"><GroupTitle title={g.title} count={g.rows.length} /></div>}
                 {/* Phone card. 1) container number, then client, 2) where it is (route with progress), 3) details with icons. */}
                 <button type="button" onClick={() => openShipment(s.id)}
