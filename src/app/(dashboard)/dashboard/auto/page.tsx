@@ -44,6 +44,16 @@ function status(r: Row, st: AutoStage): { tone: ChipTone; text: string; date: st
   return { tone: 'gray', text: 'Скоро на границе', date: null }
 }
 
+// What both the phone card and the desktop row show.
+function view(r: Row) {
+  const { head, trailer } = plates(r.truck_number)
+  const plate = [head, trailer].filter(Boolean).join(' · ')
+  return {
+    ...status(r, autoStage(r)!), photos: [...truckPhotos(r), ...cargoPhotos(r)], plate, truck: [plate, r.truck_driver].filter(Boolean).join(' · '),
+    phone: r.truck_driver?.match(/\+?\d[\d\s()-]{8,}\d/)?.[0],
+  }
+}
+
 const ic = 'size-3.5 shrink-0 text-slate-400'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
 const num = (v: string) => (v.trim() ? Number(v.replace(',', '.').replace(/\s/g, '')) : null)
@@ -162,15 +172,66 @@ export default function AutoPage() {
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{[...Array(6)].map((_, i) => <div key={i} className="skeleton h-[100px] w-full rounded-2xl" />)}</div>
       ) : visible.length === 0 ? (
         <p className="rounded-2xl border border-slate-200/70 bg-white px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : all.length ? 'На этом этапе ничего нет' : 'На границе сейчас нет контейнеров'}</p>
-      ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      ) : (<>
+        <div className="hidden overflow-hidden rounded-2xl border border-slate-200/70 bg-white lg:block">
+          <table className="w-full table-fixed text-[13px]">
+            <colgroup><col className="w-[200px]" /><col /><col /><col /><col className="w-[150px]" /></colgroup>
+            <thead>
+              <tr className="border-b border-slate-200/70 bg-slate-50 text-left text-[12px] text-slate-500">
+                <th className="px-4 py-2.5 font-medium">Контейнер</th>
+                <th className="px-3 py-2.5 font-medium">Клиент</th>
+                <th className="px-3 py-2.5 font-medium">Маршрут</th>
+                <th className="px-3 py-2.5 font-medium">Машина</th>
+                <th className="px-3 py-2.5 font-medium">Статус</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visible.map(r => {
+                const { tone, text, date, photos, phone, plate } = view(r)
+                return (
+                  <tr key={r.id} onClick={() => open(r)} className="cursor-pointer transition-colors hover:bg-slate-50">
+                    <td className="px-4 py-2">
+                      <div className="flex items-center gap-2.5">
+                        {photos.length ? (
+                          <button type="button" onClick={e => { e.stopPropagation(); setViewer({ urls: photos, index: 0 }) }} aria-label={`Посмотреть фото: ${photos.length}`} title={`Фото: ${photos.length}`} className="size-9 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                            {/* eslint-disable-next-line @next/next/no-img-element -- files from storage, any size */}
+                            <img src={photos[0]} alt="" loading="lazy" className="size-full object-cover" />
+                          </button>
+                        ) : (
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400"><Truck className="size-4" aria-hidden="true" /></div>
+                        )}
+                        <div className="min-w-0">
+                          <button type="button" onClick={e => { e.stopPropagation(); open(r) }} className="block max-w-full truncate text-left font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</button>
+                          <p className="truncate text-[11.5px] tabular-nums text-slate-500">{[r.container_size && `${r.container_size} фут`, r.gross_kg && `${Number(r.gross_kg).toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="truncate px-3 py-2 font-medium text-slate-800" title={r.client?.name}>{r.client?.name || 'Без клиента'}</td>
+                    <td className="px-3 py-2">
+                      <p className="truncate text-slate-800">{r.destination_city || '—'}</p>
+                      <p className="truncate text-[11.5px] text-slate-500">граница: {r.destination_station || '—'}</p>
+                    </td>
+                    <td className="px-3 py-2">
+                      {plate || r.truck_driver ? (
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            {plate && <p className="truncate font-medium text-slate-900">{plate}</p>}
+                            {r.truck_driver && <p className="truncate text-[11.5px] text-slate-500" title={r.truck_driver}>{r.truck_driver}</p>}
+                          </div>
+                          {phone && <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} onClick={e => e.stopPropagation()} aria-label={`Позвонить водителю ${phone}`} title="Позвонить водителю" className="flex size-8 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100"><Phone className="size-4" /></a>}
+                        </div>
+                      ) : <span className="text-slate-400">—</span>}
+                    </td>
+                    <td className="px-3 py-2"><Chip tone={tone}>{text}{date && ` ${fmtDate(date).slice(0, 5)}`}</Chip></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <ul className="grid gap-3 sm:grid-cols-2 lg:hidden">
           {visible.map(r => {
-            const st = autoStage(r)!
-            const { tone, text, date } = status(r, st)
-            const photos = [...truckPhotos(r), ...cargoPhotos(r)]
-            const phone = r.truck_driver?.match(/\+?\d[\d\s()-]{8,}\d/)?.[0]
-            const { head, trailer } = plates(r.truck_number)
-            const truck = [head, trailer, r.truck_driver].filter(Boolean).join(' · ')
+            const { tone, text, date, photos, phone, truck } = view(r)
             return (
               // The whole card opens the window: the container button's ::after covers it; the photo and the call sit on top.
               <li key={r.id} className="relative flex min-w-0 gap-3.5 rounded-2xl bg-slate-100 p-3.5 transition-colors focus-within:ring-2 focus-within:ring-indigo-500/30 hover:bg-slate-200/70">
@@ -210,7 +271,7 @@ export default function AutoPage() {
             )
           })}
         </ul>
-      )}
+      </>)}
 
       {draft && (
         <div data-overlay className="fixed inset-0 z-[100] flex items-end justify-center md:items-center md:p-4" onClick={() => !saving && setDraft(null)}>
