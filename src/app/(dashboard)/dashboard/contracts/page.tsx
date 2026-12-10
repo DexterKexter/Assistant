@@ -94,8 +94,8 @@ export default function ContractsPage() {
       <PageHeader title="Договоры" subtitle="Договор поставки на каждую перевозку в Россию" />
 
       <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
-        <StatCard icon={FilePlus2} label="Сделать" value={loading ? '—' : count('todo')} hint={due > 0 ? `пора ${due}` : undefined} onClick={() => setTab('todo')} />
-        <StatCard icon={Send} label="Отправить" value={loading ? '—' : count('send')} onClick={() => setTab('send')} />
+        <StatCard icon={FilePlus2} label="Нет договора" value={loading ? '—' : count('todo')} hint={due > 0 ? `пора ${due}` : undefined} onClick={() => setTab('todo')} />
+        <StatCard icon={Send} label="Не отправлены" value={loading ? '—' : count('send')} onClick={() => setTab('send')} />
         <StatCard icon={FileClock} label="Ждём подпись" value={loading ? '—' : count('wait')} onClick={() => setTab('wait')} />
         <StatCard icon={FileCheck2} label="Подписаны" value={loading ? '—' : count('signed')} onClick={() => setTab('signed')} />
       </div>
@@ -103,8 +103,8 @@ export default function ContractsPage() {
       <div className="space-y-3">
       <FilterBar>
         <FilterTabs label="Договоры" value={tab} onChange={setTab} options={[
-          { key: 'todo', label: 'Сделать', count: count('todo') },
-          { key: 'send', label: 'Отправить', count: count('send') },
+          { key: 'todo', label: 'Нет договора', count: count('todo') },
+          { key: 'send', label: 'Не отправлены', count: count('send') },
           { key: 'wait', label: 'Ждём подпись', count: count('wait') },
           { key: 'signed', label: 'Подписаны', count: count('signed') },
           { key: 'all', label: 'Все', count: rows.length },

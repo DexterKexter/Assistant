@@ -14,7 +14,7 @@ export type ContractStage = 'todo' | 'send' | 'wait' | 'signed'
 export const contractStage = (s: { contract_pdf: string | null; contract: ContractData | null }): ContractStage =>
   s.contract_pdf ? 'signed' : s.contract?.sent_at ? 'wait' : s.contract ? 'send' : 'todo'
 export const STAGE = {
-  todo: { label: 'Сделать', tone: 'gray' }, send: { label: 'Отправить', tone: 'indigo' },
+  todo: { label: 'Нет договора', tone: 'gray' }, send: { label: 'Не отправлен', tone: 'indigo' },
   wait: { label: 'Ждём подпись', tone: 'amber' }, signed: { label: 'Подписан', tone: 'green' },
 } as const
 // Contracts are made for containers going to Russia only: PostgREST list of cities that are not Russia.
