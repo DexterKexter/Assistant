@@ -81,8 +81,8 @@ export default function AutoPage() {
   }
 
   // Tells the «Авто перевозка» Telegram group. The data is already saved, so a failure is only reported.
-  const notify = (id: string, event: AutoEvent, photos?: string[]) =>
-    fetch('/api/telegram/auto', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, event, photos }) })
+  const notify = (id: string, event: AutoEvent) =>
+    fetch('/api/telegram/auto', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, event }) })
       .then(res => { if (!res.ok) throw new Error() })
       .catch(() => alert('Сохранено, но сообщение в группу «Авто перевозка» не ушло'))
 
@@ -110,7 +110,7 @@ export default function AutoPage() {
     }
     const ok = urls.length > 0 && await editFiles(id, col, p => [...p, ...urls])
     setUploading(null)
-    if (ok && col === 'photos') notify(id, 'photo', urls)
+    if (ok && col === 'photos') notify(id, 'photo')
     if (failed) alert(`Не все файлы загрузились: ${failed}`)
   }
 

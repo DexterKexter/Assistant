@@ -1,5 +1,6 @@
 // «Авто перевозка» Telegram group: what happened to the truck, sent from the «Авто» page.
 import { fmtDate } from '@/lib/utils'
+import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
 import { plates } from '@/lib/auto-delivery'
 
@@ -38,10 +39,27 @@ export const autoPhotos = (photos: string[] | null | undefined) => {
   return truck.length ? truck : photos ?? []
 }
 
+// One message per container: the new one goes out first, then the previous one is deleted. A plain group member can
+// delete its own messages for 48 hours only; as a group admin, at any age.
+export async function sendAuto(shipmentId: string, text: string, photos: string[] = []) {
+  const res = await post(text, photos)
+  if (!res.ok) return res
+  const { result } = (await res.clone().json()) as { result: { message_id: number } | { message_id: number }[] }
+  const db = createServiceClient()
+  const { data: old } = await db.from('tg_auto_messages').select('message_ids').eq('shipment_id', shipmentId).maybeSingle()
+  const { error } = await db.from('tg_auto_messages').upsert({ shipment_id: shipmentId, message_ids: [result].flat().map(m => m.message_id) })
+  if (error) console.error('tg auto messages', error.message)
+  if (old?.message_ids.length) {
+    const del = await tg('deleteMessages', { chat_id: AUTO_CHAT, message_ids: old.message_ids })
+    if (!del.ok) console.error('tg auto delete', await del.text())
+  }
+  return res
+}
+
 // Text with up to 10 photos (Telegram's album limit). Telegram fetches photos by URL and refuses big or odd ones;
 // then the text goes out on its own rather than nothing.
-export async function sendAuto(text: string, photos: string[] = []) {
-  const urls = photos.slice(0, 10)
+async function post(text: string, photos: string[]) {
+  const urls = photos.slice(-10) // the newest
   if (urls.length) {
     const res = await (urls.length > 1
       ? tg('sendMediaGroup', { chat_id: AUTO_CHAT, media: urls.map((media, i) => ({ type: 'photo', media, ...(i === 0 && { caption: text }) })) })
