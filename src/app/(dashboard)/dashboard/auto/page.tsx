@@ -22,10 +22,10 @@ type Row = {
   id: string; kind: string | null; container_number: string | null; client: { name: string } | null
   destination_station: string | null; destination_city: string | null
   arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null; container_size: number | null; gross_kg: number | null; photos: string[] | null; excel_files: string[] | null
-  truck_number: string | null; truck_driver: string | null; truck_cost: number | null
+  truck_number: string | null; truck_driver: string | null; truck_cost: number | null; updated_at: string
 }
 
-const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_cost, bl_at, container_size, gross_kg, photos, excel_files'
+const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_cost, bl_at, container_size, gross_kg, photos, excel_files, updated_at'
 // Truck photos live among the shipment's photos, in their own folder: the shipment window shows them too.
 const isTruck = (r: Row) => (u: string) => u.includes(`/${r.id}/truck/`)
 const truckPhotos = (r: Row) => (r.photos ?? []).filter(isTruck(r))
@@ -176,7 +176,14 @@ export default function AutoPage() {
   const waiting = all.filter(r => autoStage(r) === 'waiting')
   const ready = waiting.filter(r => r.release_date), held = waiting.filter(r => !r.release_date)
   const readyDays = maxDays(ready.map(r => r.release_date)), heldDays = maxDays(held.map(r => r.customs_date || r.arrival_date))
-  const roadDays = maxDays(all.filter(r => autoStage(r) === 'truck').map(r => r.truck_date))
+  // Quick look: who left last (a date has no time, so the same day goes by the last edit) and who has waited for a truck longest.
+  const left = all.filter(r => autoStage(r) === 'truck').sort((a, b) => b.truck_date!.localeCompare(a.truck_date!) || b.updated_at.localeCompare(a.updated_at))
+  const longest = [...ready].sort((a, b) => a.release_date!.localeCompare(b.release_date!))
+  const quick = [
+    { title: 'Уехали последними', key: 'truck' as const, items: left, empty: 'В пути никого нет' },
+    { title: 'Уже ждут машину', key: 'waiting' as const, items: longest, empty: 'Все выпущенные уехали' },
+  ]
+  const roadDays = maxDays(left.map(r => r.truck_date))
   const month = all.filter(r => autoStage(r) === 'delivered' && r.delivery_date?.startsWith(today().slice(0, 7))).length
   const count = (st: AutoStage) => all.filter(r => autoStage(r) === st).length
 
@@ -190,6 +197,31 @@ export default function AutoPage() {
           <StatCard icon={Hourglass} label="Не выпущены" value={withDays(held.length, heldDays)} onClick={() => setStage('waiting')} />
           <StatCard icon={Truck} label="В пути" value={withDays(count('truck'), roadDays)} onClick={() => setStage('truck')} />
           <StatCard icon={CheckCircle2} label="Доставлено" value={<>{month}<span className={small}>за месяц</span></>} onClick={() => setStage('delivered')} />
+        </div>
+      )}
+
+      {rows && !q && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {quick.map(({ title, key, items, empty }) => (
+            <section key={key} className="min-w-0 rounded-2xl border border-slate-200/70 bg-white px-1.5 py-2">
+              <div className="flex h-8 items-center justify-between px-2.5">
+                <h2 className="font-heading text-[14px] font-semibold text-slate-900">{title}</h2>
+                {items.length > 3 && <button type="button" onClick={() => setStage(key)} className="h-7 rounded-md px-2 text-[12px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800">Все {items.length}</button>}
+              </div>
+              {items.length === 0 ? <p className="px-2.5 py-3 text-[13px] text-slate-500">{empty}</p> : items.slice(0, 3).map(r => {
+                const { tone, text, plate } = view(r), days = r.release_date ? daysSince(r.release_date) : 0
+                return (
+                  <button key={r.id} type="button" onClick={() => open(r)} className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}{key === 'truck' && plate && <span className="font-medium text-slate-500"> · {plate}</span>}</span>
+                      <span className="block truncate text-[12px] text-slate-500">{r.client?.name || 'Без клиента'} → {r.destination_city || '—'}</span>
+                    </span>
+                    {key === 'truck' ? <Chip tone={tone}>{text}</Chip> : <Chip tone="amber">{days > 0 ? `Ждёт ${days} дн.` : 'С сегодня'}</Chip>}
+                  </button>
+                )
+              })}
+            </section>
+          ))}
         </div>
       )}
 
