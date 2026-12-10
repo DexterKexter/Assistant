@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'rea
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Tag, Box, Anchor, ArrowRight } from 'lucide-react'
+import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Clock, Calendar, Tag, Box, Anchor, ArrowRight } from 'lucide-react'
 import { Place } from '@/components/place'
 import { RoutePoint } from '@/components/shipment-route-point'
 import { shipmentDateBounds, shipmentDateError, type ShipmentDateField } from '@/lib/shipment-dates'
@@ -41,6 +41,27 @@ const STAGE: Record<string, { step: number; dot: string; text: string; since: st
   customs: { step: 2, dot: 'bg-amber-500', text: 'text-amber-700', since: 'с' },
   delivered: { step: 3, dot: 'bg-emerald-500', text: 'text-emerald-700', since: '' },
 }
+// The list is split into blocks: requests, not sent yet, then a block per month of departure (the rows come sorted that way).
+const WAITING = 'Ждут отправки', REQUESTS = 'Заявки'
+const groupByMonth = (rows: Shipment[]) => rows.reduce<{ title: string; rows: Shipment[] }[]>((groups, s) => {
+  const title = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : WAITING
+  if (groups.at(-1)?.title === title) groups.at(-1)!.rows.push(s)
+  else groups.push({ title, rows: [s] })
+  return groups
+}, [])
+function GroupTitle({ title, count }: { title: string; count: number }) {
+  const Icon = title === REQUESTS ? ClipboardList : title === WAITING ? Clock : Calendar
+  return (
+    <h2 className="flex items-center gap-2 px-1 font-heading text-[15px] font-bold text-slate-900">
+      <Icon className={`size-4 shrink-0 ${title === REQUESTS || title === WAITING ? 'text-amber-500' : 'text-slate-400'}`} aria-hidden="true" />
+      <span className="first-letter:uppercase inline-block">{title}</span>
+      <span className="text-[13px] font-medium tabular-nums text-slate-500">{count}</span>
+    </h2>
+  )
+}
+// Desktop: every row is a gray rounded bar on the white page, its chips white.
+const GROUP = '[&_td]:bg-slate-100 [&_td:first-child]:rounded-l-xl [&_td:last-child]:rounded-r-xl [&_span.bg-slate-100]:bg-white'
+const ROW = 'cursor-pointer hover:[&>td]:bg-slate-200/70!'
 const statusDate = (s: Shipment, key: string) =>
   key === 'delivered' ? s.delivery_date : key === 'customs' ? s.customs_date : key === 'border' || key === 'transit_kz' ? s.arrival_date
     : key === 'via' ? s.via_date : key === 'export' ? s.export_date : key === 'loading' ? s.loading_date : s.departure_date
@@ -129,7 +150,6 @@ export default function ShipmentsPage() {
   const isMobile = useIsMobile()
 
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
   const [mineOnly, setMineOnly] = useState<'all' | 'mine'>('all')
   const [carrierFilter, setCarrierFilter] = useState('')
   const [clientFilter, setClientFilter] = useState('')
@@ -160,7 +180,7 @@ export default function ShipmentsPage() {
     return () => document.documentElement.removeAttribute('data-chat-open')
   }, [addingNew])
 
-  const noFilters = !search.trim() && statusFilter === 'all' && mineOnly === 'all' && !carrierFilter && !clientFilter && !dateFrom && !dateTo
+  const noFilters = !search.trim() && mineOnly === 'all' && !carrierFilter && !clientFilter && !dateFrom && !dateTo
 
   const fetchPage = useCallback(async (from: number, append: boolean) => {
     if (append && pageRequest.current && !pageRequest.current.signal.aborted) return
@@ -183,14 +203,16 @@ export default function ShipmentsPage() {
         .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, departure_date, arrival_date, delivery_date, is_completed, tracking_status, tracking_at, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients(), search_request:cargo_requests()', { count: 'exact' })
 
       if (search.trim()) {
-        const pattern = `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`
+        // «TCNU 732962-6» is the same number as «TCNU7329626».
+        const text = /^[a-z]{4}[\s-]*[\d\s-]+$/i.test(search.trim()) ? search.replace(/[\s-]/g, '') : search.trim()
+        const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`
         const reqNo = /^[#№]?\d{1,6}$/.test(search.trim()) ? Number(search.trim().replace(/\D/g, '')) : 0
         // Separate embeds preserve participant names when another field matches.
         query = query
           .ilike('search_client.name', pattern)
           .ilike('search_carrier.name', pattern)
           .ilike('search_recipient.name', pattern)
-          .or(`container_number.ilike.${JSON.stringify(pattern)},sender_name.ilike.${JSON.stringify(pattern)},search_client.not.is.null,search_carrier.not.is.null,search_recipient.not.is.null${reqNo ? ',search_request.not.is.null' : ''}`)
+          .or(`container_number.ilike.${JSON.stringify(pattern)},${['sender_name', 'origin', 'port', 'via', 'destination_station', 'destination_city', 'cargo_description', 'truck_number', 'truck_driver'].map(f => `${f}.ilike.${JSON.stringify(pattern)}`).join(',')},search_client.not.is.null,search_carrier.not.is.null,search_recipient.not.is.null${reqNo ? ',search_request.not.is.null' : ''}`)
         // «0040» / «#40» finds the shipment made from request №40.
         if (reqNo) query = query.eq('search_request.request_number', reqNo)
       }
@@ -201,9 +223,6 @@ export default function ShipmentsPage() {
       if (clientFilter) query = query.eq('client_id', clientFilter)
       if (dateFrom) query = query.gte('departure_date', dateFrom)
       if (dateTo) query = query.lte('departure_date', dateTo)
-      if (statusFilter === 'delivered') query = query.eq('is_completed', true)
-      else if (statusFilter === 'in_transit') query = query.eq('is_completed', false).not('departure_date', 'is', null).is('arrival_date', null)
-      else if (statusFilter === 'border') query = query.eq('is_completed', false).not('arrival_date', 'is', null).is('delivery_date', null)
 
       const { data, count, error } = await query
         .order('departure_date', { ascending: false, nullsFirst: true }) // no departure yet = just loaded: on top
@@ -227,7 +246,7 @@ export default function ShipmentsPage() {
         setLoadingMore(false)
       }
     }
-  }, [supabase, search, statusFilter, mineOnly, profile, carrierFilter, clientFilter, dateFrom, dateTo, noFilters])
+  }, [supabase, search, mineOnly, profile, carrierFilter, clientFilter, dateFrom, dateTo, noFilters])
 
   useEffect(() => {
     const init = async () => {
@@ -344,8 +363,8 @@ export default function ShipmentsPage() {
       .select('id, departure_date, arrival_date, delivery_date, is_completed').single()
     if (error || !data) throw new Error('Не удалось сохранить дату.')
     setShipments(prev => prev.map(s => s.id === id ? { ...s, ...data } : s))
-    if (field === 'departure_date' || statusFilter !== 'all') void fetchPage(0, false)
-  }, [canEdit, fetchPage, shipments, statusFilter, supabase])
+    if (field === 'departure_date') void fetchPage(0, false)
+  }, [canEdit, fetchPage, shipments, supabase])
 
   const startAddNew = async () => {
     await fetchLookups()
@@ -390,108 +409,87 @@ export default function ShipmentsPage() {
 
   const shownRequests = useMemo(() => {
     const q = search.trim().toLocaleLowerCase('ru')
-    return statusFilter === 'all' && mineOnly === 'all' && !carrierFilter && !clientFilter && !dateFrom && !dateTo
+    return mineOnly === 'all' && !carrierFilter && !clientFilter && !dateFrom && !dateTo
       ? requests.filter(r => `${String(r.request_number).padStart(4, '0')} ${r.client_name} ${r.container_number ?? ''}`.toLocaleLowerCase('ru').includes(q)) : []
-  }, [requests, search, statusFilter, mineOnly, carrierFilter, clientFilter, dateFrom, dateTo])
-
-  const statusFilters = [
-    { key: 'all', label: 'Все' },
-    { key: 'in_transit', label: 'Экспорт' },
-    { key: 'border', label: 'На границе' },
-    { key: 'transit_kz', label: 'Транзит КЗ' },
-    { key: 'delivered', label: 'Доставлен' },
-  ]
+  }, [requests, search, mineOnly, carrierFilter, clientFilter, dateFrom, dateTo])
 
   const inpCls = 'h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 
   const shipmentList = useMemo(() => (
     <>
       {/* Desktop Table */}
-      {(loading || !isMobile) && <div className={`hidden md:block rounded-2xl border border-slate-200/70 bg-white overflow-hidden ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
+      {(loading || !isMobile) && <div className={`hidden md:block ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
         <div className="overflow-x-auto">
-        <table className="w-full table-fixed" style={{ minWidth: 1120 }}>
-          <thead className="sticky top-0 z-10 border-b border-slate-200/70 bg-slate-50">
+        <table className="w-full table-fixed border-separate border-spacing-x-0 border-spacing-y-1" style={{ minWidth: 920 }}>
+          <thead>
             <tr className="text-left text-[11px] font-medium text-slate-500">
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '22%' }}>Контейнер</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '13%' }}>Клиент</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '11%' }}>Перевозчик</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '14%' }}>Отправление</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '14%' }}>Граница</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '14%' }}>Доставка</th>
-              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '12%' }}>Статус / срок</th>
+              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '16%' }}>Контейнер</th>
+              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '14%' }}>Клиент</th>
+              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '9%' }}>Перевозчик</th>
+              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '15%' }}>Отправление</th>
+              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '15%' }}>Граница</th>
+              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '15%' }}>Доставка</th>
+              <th scope="col" className="px-3 py-3 font-medium" style={{ width: '16%' }}>Статус / срок</th>
             </tr>
           </thead>
-          <tbody>
+          {loading || (shownRequests.length === 0 && shipments.length === 0) ? (
+          <tbody className={GROUP}>
             {loading ? (
               <tr><td colSpan={7} className="px-5 py-4"><div className="space-y-2.5">{[...Array(8)].map((_, i) => <div key={i} className="skeleton h-12 w-full rounded-lg" />)}</div></td></tr>
-            ) : loadError && shipments.length === 0 ? null : shipments.length === 0 ? (
+            ) : loadError ? null : (
               <tr><td colSpan={7} className="px-5 py-20 text-center">
                 <Ship className="w-12 h-12 text-slate-200 mx-auto mb-3" strokeWidth={1.3} />
                 <p className="text-[14px] text-slate-400 font-medium">Не найдено</p>
                 <p className="text-[12px] text-slate-300 mt-1">Попробуйте изменить фильтры</p>
               </td></tr>
-            ) : (() => {
-              let lastMonth = ''
-              const monthCounts: Record<string, number> = {}
-              for (const s of shipments) {
-                const k = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : 'Ждут отправки'
-                monthCounts[k] = (monthCounts[k] || 0) + 1
-              }
-              return [...shownRequests.map((r, i) => (
-                <Fragment key={r.id}>
-                  {i === 0 && <tr className="border-y border-slate-100 bg-slate-50/50"><td colSpan={7} className="px-5 py-2"><div className="flex items-baseline gap-2 text-[11px]"><span className="font-medium text-slate-600">Заявки</span><span className="text-slate-400 tabular-nums">· {shownRequests.length}</span></div></td></tr>}
-                  <tr className="border-b border-slate-100 cursor-pointer bg-white hover:bg-slate-100 transition-colors" onClick={() => setSelectedRequest(r)}>
-                    <td className="px-3 py-3"><div className="flex min-w-0 items-center gap-2">
+            )}
+          </tbody>
+          ) : (<>
+            {shownRequests.length > 0 && <>
+              <tbody><tr><td colSpan={7} className="px-2 pb-1 pt-4"><GroupTitle title={REQUESTS} count={shownRequests.length} /></td></tr></tbody>
+              <tbody className={GROUP}>
+                {shownRequests.map(r => (
+                  <tr key={r.id} className={ROW} onClick={() => setSelectedRequest(r)}>
+                    <td className="px-3 py-2"><div className="flex min-w-0 items-center gap-2">
                       <span className={`inline-flex min-w-0 items-center gap-1.5 font-mono text-[13px] font-semibold leading-5 tabular-nums ${r.container_number ? 'text-slate-900' : 'text-slate-300'}`}><ClipboardList aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-amber-500" /><span className="truncate">{r.container_number || '—'}</span></span>
-                      <div className="flex min-w-0 items-center gap-1"><Chip tone="amber">Заявка</Chip><Chip>{r.container_size}ft</Chip></div>
+                      <div className="flex min-w-0 items-center gap-1"><Chip>{r.container_size}ft</Chip></div>
                     </div></td>
-                    <td className="px-3 py-3"><p className="truncate text-[13px] font-medium leading-5 text-slate-800">{r.client_name}</p></td>
-                    <td className="px-3 py-3"><p className="truncate text-[12px] leading-5 text-slate-500">{r.carrier?.name || '—'}</p></td>
-                    <td className="px-3 py-3"><p className="truncate text-[13px] leading-5 text-slate-700">{r.origin || '—'}</p></td>
-                    <td className="px-3 py-3"><p className="truncate text-[13px] leading-5 text-slate-700">{r.station || '—'}</p></td>
-                    <td className="px-3 py-3"><p className="truncate text-[13px] leading-5 text-slate-700">{r.destination || '—'}</p></td>
-                    <td className="px-3 py-3"><Chip tone={CARRIER_STAGES[carrierStage(r)].tone}>{CARRIER_STAGES[carrierStage(r)].label}</Chip></td>
+                    <td className="px-3 py-2"><p className="truncate text-[13px] font-medium leading-5 text-slate-800">{r.client_name}</p></td>
+                    <td className="px-3 py-2"><p className="truncate text-[12px] leading-5 text-slate-500">{r.carrier?.name || '—'}</p></td>
+                    <td className="px-3 py-2"><p className="truncate text-[13px] leading-5 text-slate-700">{r.origin || '—'}</p></td>
+                    <td className="px-3 py-2"><p className="truncate text-[13px] leading-5 text-slate-700">{r.station || '—'}</p></td>
+                    <td className="px-3 py-2"><p className="truncate text-[13px] leading-5 text-slate-700">{r.destination || '—'}</p></td>
+                    <td className="px-3 py-2"><Chip tone={CARRIER_STAGES[carrierStage(r)].tone}>{CARRIER_STAGES[carrierStage(r)].label}</Chip></td>
                   </tr>
-                </Fragment>
-              )), ...shipments.map((s, index) => {
+                ))}
+              </tbody>
+            </>}
+            {groupByMonth(shipments).map(g => (
+              <Fragment key={g.title}>
+              <tbody><tr><td colSpan={7} className="px-2 pb-1 pt-4"><GroupTitle title={g.title} count={g.rows.length} /></td></tr></tbody>
+              <tbody className={GROUP}>
+              {g.rows.map(s => {
                 const isRussia = (s.client as unknown as { is_russia?: boolean })?.is_russia || false
                 const status = getShipmentStatus(s, isRussia)
                 const StatusIcon = status.key === 'delivered' ? Check : ['in_transit', 'export', 'via', 'transit_kz'].includes(status.key) ? Truck : status.key === 'border' ? MapPin : Container
                 const days = s.departure_date && status.key !== 'delivered' ? Math.floor((Date.now() - new Date(s.departure_date).getTime()) / 86400000) : null
-                const curMonth = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : 'Ждут отправки'
-                const showHeader = curMonth !== lastMonth
-                if (showHeader) lastMonth = curMonth
-
                 return (
-                  <Fragment key={s.id}>
-                    {showHeader && (
-                      <tr className="border-y border-slate-100 bg-slate-50/50">
-                        <td colSpan={7} className="px-5 py-2">
-                          <div className="flex items-baseline gap-2 text-[11px]">
-                            <span className="font-medium inline-block text-slate-600 first-letter:uppercase">{curMonth}</span>
-                            <span className="text-slate-400 tabular-nums">· {monthCounts[curMonth]} {pluralRu(monthCounts[curMonth], 'перевозка', 'перевозки', 'перевозок')}</span>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                    <tr className={`border-b border-slate-100 last:border-0 cursor-pointer hover:bg-slate-100 transition-colors ${index % 2 === 0 ? 'bg-white' : 'bg-slate-50'}`} onClick={() => openShipment(s.id)}>
-                      <td className="px-3 py-3">
-                        <div className="flex min-w-0 items-center gap-2">
+                    <tr key={s.id} className={ROW} onClick={() => openShipment(s.id)}>
+                      <td className="px-3 py-2">
+                        <div className="flex min-w-0 flex-col items-start gap-1">
                           <button type="button" onClick={e => { e.stopPropagation(); openShipment(s.id) }}
                             aria-label={`Открыть перевозку ${s.container_number || 'без номера'}`} title={s.container_number || 'Без номера'}
-                            className="inline-flex min-w-0 items-center gap-1.5 rounded text-left font-mono text-[13px] font-semibold leading-5 text-slate-900 tabular-nums hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500">
+                            className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded text-left font-mono text-[13px] font-semibold leading-5 text-slate-900 tabular-nums hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500">
                             <Container aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
                             <span className="truncate"><Hl text={s.container_number || '—'} q={search} /></span>
                           </button>
-                          <div className="flex min-w-0 items-center gap-1">
+                          <div className="flex max-w-full min-w-0 items-center gap-1">
                             {s.container_size && <Chip title={`Размер: ${s.container_size} ft`}>{s.container_size}ft</Chip>}
                             {s.container_type && <Chip tone={containerTypeTone(s.container_type)} title={`Тип: ${s.container_type}`} className="shrink">{s.container_type}</Chip>}
                           </div>
                         </div>
-                        {/* Latest status from the carrier's Telegram group, while the container is on the way. */}
-                        {s.tracking_status && !s.delivery_date && !s.is_completed && <span className="mt-0.5 block truncate pl-5 text-[11px] font-medium leading-4 text-indigo-700" title={`Слежение${s.tracking_at ? ` от ${fmtDate(s.tracking_at.slice(0, 10))}` : ''}: ${s.tracking_status}`}>📍 {s.tracking_status}</span>}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-2">
                         <div className="flex min-w-0 items-center gap-1.5">
                           <p title={s.client?.name || ''} className="truncate text-[13px] font-medium leading-5 text-slate-800">
                             <Hl text={s.client?.name || '—'} q={search} />
@@ -499,21 +497,21 @@ export default function ShipmentsPage() {
                           {isRussia && <span className="shrink-0 text-[10px] text-slate-400" title="Клиент из России">РФ</span>}
                         </div>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-2">
                         <p title={s.carrier?.name || ''} className="truncate text-[12px] leading-5 text-slate-500">
                           <Hl text={s.carrier?.name || '—'} q={search} />
                         </p>
                       </td>
-                      <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
+                      <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
                         <RoutePoint label={s.origin || '—'} flag={getFlag(s.origin)} stage="Отправление" field="departure_date" dates={s} containerNumber={s.container_number} canEdit={canEdit} onChange={d => updateDate(s.id, 'departure_date', d)} />
                       </td>
-                      <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
+                      <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
                         <RoutePoint label={s.destination_station || '—'} stage="Граница" field="arrival_date" dates={s} containerNumber={s.container_number} canEdit={canEdit} onChange={d => updateDate(s.id, 'arrival_date', d)} />
                       </td>
-                      <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
+                      <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
                         <RoutePoint label={s.destination_city || '—'} flag={getFlag(s.destination_city)} stage="Доставка" field="delivery_date" dates={s} containerNumber={s.container_number} canEdit={canEdit} onChange={d => updateDate(s.id, 'delivery_date', d)} />
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-2">
                         <div className="flex min-w-0 items-center gap-2">
                           <p title={status.label} className={`flex min-w-0 items-center gap-1.5 text-[12px] font-medium leading-5 ${status.key === 'delivered' ? 'text-emerald-700' : status.key === 'border' || status.key === 'transit_kz' ? 'text-amber-700' : ['in_transit', 'export', 'via'].includes(status.key) ? 'text-indigo-600' : 'text-slate-700'}`}>
                             <StatusIcon aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
@@ -523,13 +521,16 @@ export default function ShipmentsPage() {
                             {days}д
                           </span>}
                         </div>
+                        {/* Latest status from the carrier's Telegram group, while the container is on the way. */}
+                        {s.tracking_status && !s.delivery_date && !s.is_completed && <span className="mt-0.5 block truncate text-[11px] leading-4 text-slate-500" title={`Слежение${s.tracking_at ? ` от ${fmtDate(s.tracking_at.slice(0, 10))}` : ''}: ${s.tracking_status}`}>📍 {s.tracking_status}</span>}
                       </td>
                     </tr>
-                  </Fragment>
                 )
-              })]
-            })()}
-          </tbody>
+              })}
+              </tbody>
+              </Fragment>
+            ))}
+          </>)}
         </table>
         </div>
       </div>}
@@ -538,16 +539,15 @@ export default function ShipmentsPage() {
       {(loading || isMobile) && <div className={`md:hidden space-y-2 ${addingNew ? 'opacity-40 pointer-events-none' : ''}`}>
         {loading ? (
           <div className="space-y-2">{[...Array(6)].map((_, i) => <div key={i} className="skeleton h-20 w-full rounded-xl" />)}</div>
-        ) : loadError && shipments.length === 0 ? null : shipments.length === 0 ? (
+        ) : shownRequests.length === 0 && shipments.length === 0 ? loadError ? null : (
           <div className="text-center py-16">
             <Ship className="w-10 h-10 text-slate-200 mx-auto mb-3" strokeWidth={1.5} />
             <p className="text-[14px] text-slate-400 font-medium">Не найдено</p>
           </div>
         ) : (() => {
-          let lastMonth = ''
           return [...shownRequests.map((r, i) => (
             <div key={r.id}>
-              {i === 0 && <p className="text-[12px] font-semibold text-slate-400 uppercase tracking-wide px-1 pt-3 pb-1.5">Заявки</p>}
+              {i === 0 && <div className="pb-2 pt-1"><GroupTitle title={REQUESTS} count={shownRequests.length} /></div>}
               <button type="button" onClick={() => setSelectedRequest(r)} className="block w-full rounded-2xl bg-slate-100 p-3 text-left transition-colors active:bg-slate-200/70">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-amber-500 shadow-sm"><ClipboardList className="h-[18px] w-[18px]" aria-hidden="true" /></div>
@@ -559,18 +559,12 @@ export default function ShipmentsPage() {
                 </div>
               </button>
             </div>
-          )), ...shipments.map((s) => {
+          )), ...groupByMonth(shipments).flatMap(g => g.rows.map((s, i) => {
             const isRussia = (s.client as unknown as { is_russia?: boolean })?.is_russia || false
             const status = getShipmentStatus(s, isRussia)
-            const curMonth = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : 'Ждут отправки'
-            const showMonthHeader = curMonth && curMonth !== lastMonth
-            if (showMonthHeader) lastMonth = curMonth
-
             return (
               <div key={s.id}>
-                {showMonthHeader && (
-                  <p className="text-[12px] font-semibold text-slate-400 uppercase tracking-wide px-1 pt-3 pb-1.5">{curMonth}</p>
-                )}
+                {i === 0 && <div className="pb-2 pt-4"><GroupTitle title={g.title} count={g.rows.length} /></div>}
                 {/* Phone card. 1) container number, then client, 2) where it is (route with progress), 3) details with icons. */}
                 <button type="button" onClick={() => openShipment(s.id)}
                   className="block w-full rounded-2xl bg-slate-100 p-3 text-left transition-colors active:bg-slate-200/70">
@@ -584,7 +578,6 @@ export default function ShipmentsPage() {
                       {s.container_number
                         ? <p className="truncate font-mono text-[16px] font-bold leading-5 tracking-wide text-slate-900"><Hl text={s.container_number} q={search} /></p>
                         : <p className="truncate text-[15px] font-semibold leading-5 text-slate-400">Без номера</p>}
-                      {s.tracking_status && !s.delivery_date && !s.is_completed && <span className="mt-0.5 block truncate text-[11px] font-medium leading-4 text-indigo-700" title={`Слежение${s.tracking_at ? ` от ${fmtDate(s.tracking_at.slice(0, 10))}` : ''}: ${s.tracking_status}`}>📍 {s.tracking_status}</span>}
                     </div>
                     <span className={`${CHIP} max-w-[50%] shrink-0`}><User className={CHIP_ICON} aria-label="Клиент" /><span className="truncate">{(s.client as unknown as { name: string })?.name || 'Без клиента'}</span></span>
                   </div>
@@ -600,8 +593,9 @@ export default function ShipmentsPage() {
                     </div>
                     {/* The status lives here, next to the progress it describes — no separate badge. */}
                     <p className="mt-1.5 flex items-center gap-1.5 text-[12px]">
-                      <span className={`font-semibold ${STAGE[status.key]?.text ?? 'text-slate-600'}`}>{status.label}</span>
-                      <span className="text-slate-500">{STAGE[status.key]?.since} {fmtDate(statusDate(s, status.key))}</span>
+                      <span className={`shrink-0 font-semibold ${STAGE[status.key]?.text ?? 'text-slate-600'}`}>{status.label}</span>
+                      <span className="shrink-0 text-slate-500">{STAGE[status.key]?.since} {fmtDate(statusDate(s, status.key))}</span>
+                      {s.tracking_status && !s.delivery_date && !s.is_completed && <span className="ml-auto min-w-0 truncate text-slate-500" title={s.tracking_status}>📍 {s.tracking_status}</span>}
                     </p>
                   </div>
 
@@ -614,7 +608,7 @@ export default function ShipmentsPage() {
                 </button>
               </div>
             )
-          })]
+          }))]
         })()}
       </div>}
     </>
@@ -631,11 +625,9 @@ export default function ShipmentsPage() {
       </PageHeader>
 
       <FilterBar>
-        <div className="flex max-w-full flex-wrap items-center gap-2">
-          <FilterTabs label="Статус перевозки" options={statusFilters} value={statusFilter} onChange={setStatusFilter} />
-          {canEdit && <FilterTabs label="Ответственный" options={[{ key: 'all', label: 'Все' }, { key: 'mine', label: 'Мои' }]} value={mineOnly} onChange={setMineOnly} />}
-        </div>
-        <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент" />
+        <SearchInput value={search} onChange={setSearch} placeholder="Номер контейнера, клиент, город, перевозчик, машина"
+          className="min-w-0 sm:w-auto sm:flex-1 [&_input]:h-11 [&_input]:border-transparent [&_input]:bg-slate-100 [&_input]:text-[14px]" />
+        {canEdit && <FilterTabs label="Ответственный" options={[{ key: 'all', label: 'Все' }, { key: 'mine', label: 'Мои' }]} value={mineOnly} onChange={setMineOnly} />}
       </FilterBar>
 
       {showRequest && <NewCargoRequest onClose={() => setShowRequest(false)} onCreated={failed => {
