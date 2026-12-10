@@ -55,7 +55,7 @@ assert.deepEqual(trackPatch({ milestone: 'kz_customs', date: '2026-12-03' }, {},
 
 const req = { request_number: 31, container_size: 40, loading_date: '2026-12-12', container_number: null, carrier_accepted_at: null, carrier_provided_at: null, shipments: null }
 const ship = { container_number: 'MSKU1234567', weight_tons: 24.5, bl_at: null, departure_date: null, arrival_date: null, delivery_date: null, is_completed: false }
-assert.equal(requestListText([req, { ...req, request_number: 30, carrier_accepted_at: 'x', carrier_provided_at: 'x', shipments: ship }]),
-  '📋 Last 2 requests\n\n#0031 · 40HQ · 📅 12.12\n⏳ Waiting for “Accepted”\n\n#0030 · 40HQ · 📅 12.12 · MSKU1234567\n⚖️ Loaded · 24,500 kg')
+assert.equal(requestListText([{ ...req, sender_name: 'Ali', station: 'Актау Порт' }, { ...req, request_number: 30, carrier_accepted_at: 'x', carrier_provided_at: 'x', shipments: ship }]),
+  '📋 Last 2 requests\n\n#0031 · 40HQ · 📅 12.12\n👤 Ali · 🛃 Актау Порт\n⏳ Waiting for “Accepted”\n\n#0030 · 40HQ · 📅 12.12 · MSKU1234567\n⚖️ Loaded · 24,500 kg')
 assert.equal(requestListText([]), '📋 No requests in this group yet.')
 console.log('ok list')

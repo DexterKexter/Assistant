@@ -762,6 +762,7 @@ async function nearKz(db: SupabaseClient, rows: Near[]) {
 
 // «/list» in a carrier group: its last 10 requests, each with how far it got — from «waiting for Accepted» to delivered.
 type ListRow = { request_number: number; container_size: number | null; loading_date: string | null; container_number: string | null; carrier_accepted_at: string | null; carrier_provided_at: string | null
+  sender_name?: string | null; sender?: { name: string } | null; station?: string | null
   shipments: { container_number: string | null; weight_tons: number | null; bl_at: string | null; departure_date: string | null; arrival_date: string | null; delivery_date: string | null; is_completed: boolean | null } | null }
 const dm = (d: string) => d.slice(8, 10) + '.' + d.slice(5, 7)
 export function requestListText(rows: ListRow[]) {
@@ -779,13 +780,15 @@ export function requestListText(rows: ListRow[]) {
   }
   return [`📋 Last ${rows.length} requests`, ...rows.flatMap(r => {
     const box = r.shipments?.container_number ?? r.container_number
-    return ['', `#${r.request_number.toString().padStart(4, '0')} · ${r.container_size === 20 ? '20DC' : r.container_size === 45 ? '45HQ' : '40HQ'}${r.loading_date ? ` · 📅 ${dm(r.loading_date)}` : ''}${box ? ` · ${box}` : ''}`, stage(r)]
+    const sender = r.sender_name ?? r.sender?.name
+    return ['', `#${r.request_number.toString().padStart(4, '0')} · ${r.container_size === 20 ? '20DC' : r.container_size === 45 ? '45HQ' : '40HQ'}${r.loading_date ? ` · 📅 ${dm(r.loading_date)}` : ''}${box ? ` · ${box}` : ''}`,
+      ...(sender || r.station ? [[sender && `👤 ${sender}`, r.station && `🛃 ${r.station}`].filter(Boolean).join(' · ')] : []), stage(r)]
   })].join('\n')
 }
 
 export async function requestList(chatId: number, replyTo: number) {
   const { data } = await createServiceClient().from('cargo_requests')
-    .select('request_number, container_size, loading_date, container_number, carrier_accepted_at, carrier_provided_at, shipments(container_number, weight_tons, bl_at, departure_date, arrival_date, delivery_date, is_completed)')
+    .select('request_number, container_size, loading_date, container_number, carrier_accepted_at, carrier_provided_at, sender_name, station, sender:senders(name), shipments(container_number, weight_tons, bl_at, departure_date, arrival_date, delivery_date, is_completed)')
     .eq('carrier_chat_id', chatId).not('carrier_message_id', 'is', null).order('created_at', { ascending: false }).limit(10)
   await tg('sendMessage', { chat_id: chatId, text: requestListText((data ?? []) as unknown as ListRow[]), reply_parameters: { message_id: replyTo } })
 }
