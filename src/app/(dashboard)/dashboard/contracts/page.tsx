@@ -8,17 +8,19 @@ import { PageHeader } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { Chip } from '@/components/chip'
 import { fmtDate } from '@/lib/utils'
-import { pdfNo, type ContractData } from '@/lib/contract'
+import { NOT_RF, pdfNo, type ContractData } from '@/lib/contract'
+import { packingNeeds, type PackingShip } from '@/lib/packing-status'
 
-type Row = {
+type Row = PackingShip & {
   id: string; container_number: string | null; contract_pdf: string | null; contract: ContractData | null
-  contract_at: string | null; departure_date: string | null
+  contract_at: string | null; departure_date: string | null; delivery_date: string | null; is_completed: boolean | null
   client: { name: string } | null; recipient: { name: string } | null
 }
 type Tab = 'all' | 'has' | 'none'
-// ponytail: cities carry no country; anything outside this list (Kazakhstan, Belarus) counts as Russia. A country column on the city reference if it drifts.
-const NOT_RF = '(' + ['Алматы', 'Астана', 'Актау', 'Шымкент', 'Актобе', 'Кызылорда', 'Караганды', 'Петропавл', 'Оскемен', 'Семей', 'Атырау', 'Тараз',
-  'Павлодар', 'Костанай', 'Уральск', 'Талдыкорган', 'Туркестан', 'Жезказган', 'Кокшетау', 'Экибастуз', 'Минск', 'Пинск'].map(c => `"${c}"`).join(',') + ')'
+
+const has = (r: Row) => !!(r.contract_pdf || r.contract)
+// The client's packing list and invoice are in and the container is still on its way: the contract is the next step.
+const isDue = (r: Row) => !has(r) && !r.contract_at && !r.delivery_date && !r.is_completed && packingNeeds(r, []).done
 
 export default function ContractsPage() {
   const [rows, setRows] = useState<Row[]>([])
@@ -35,7 +37,7 @@ export default function ContractsPage() {
       const db = createClient(), all: Row[] = []
       for (let from = 0; ; from += 1000) {
         const { data } = await db.from('shipments')
-          .select('id, container_number, contract_pdf, contract, contract_at, departure_date, client:clients(name), recipient:recipients(name)')
+          .select('id, container_number, contract_pdf, contract, contract_at, departure_date, delivery_date, is_completed, packing_list, packing_at, invoice_at, invoice_amount, client:clients(name), recipient:recipients(name)')
           .not('destination_city', 'is', null).not('destination_city', 'in', NOT_RF) // supply contracts: containers going to Russia only
           .or('departure_date.is.null,departure_date.gte.2026-01-01') // older containers are history, not shown
           .order('created_at', { ascending: false }).order('id').range(from, from + 999)
@@ -46,11 +48,12 @@ export default function ContractsPage() {
     })()
   }, [])
 
-  const has = (r: Row) => !!(r.contract_pdf || r.contract)
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return rows.filter(r => (tab === 'all' || (tab === 'has') === has(r)) &&
       (!q || [r.container_number, r.client?.name, r.recipient?.name, r.contract?.no ?? pdfNo(r.contract_pdf)].some(v => v?.toLowerCase().includes(q))))
+      // Due contracts first, then the latest departures; not sent yet — last.
+      .sort((a, b) => +isDue(b) - +isDue(a) || (b.departure_date ?? '').localeCompare(a.departure_date ?? ''))
   }, [rows, tab, search])
   useEffect(() => setShown(50), [tab, search])
   useEffect(() => {
@@ -89,8 +92,8 @@ export default function ContractsPage() {
                   <p className="truncate text-[12px] text-slate-500">{r.client?.name || '—'} · {r.recipient?.name || '—'}</p>
                 </div>
                 <span className="hidden w-24 text-[12px] text-slate-500 sm:block">{fmtDate(r.departure_date)}</span>
-                <Chip tone={r.contract_pdf ? 'green' : r.contract ? 'indigo' : 'gray'} className="w-28">
-                  {r.contract_pdf ? 'PDF есть' : r.contract ? 'Составлен' : 'Нет'}
+                <Chip tone={r.contract_pdf ? 'green' : r.contract ? 'indigo' : isDue(r) ? 'amber' : 'gray'} className="w-28">
+                  {r.contract_pdf ? 'PDF есть' : r.contract ? 'Составлен' : isDue(r) ? 'Пора делать' : 'Нет'}
                 </Chip>
               </Link>
               {r.contract_pdf

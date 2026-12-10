@@ -6,6 +6,10 @@ export type ContractData = {
   address: string; payment_days: number; delivery_days: string; with_delivery: boolean
   buyer_id?: string | null; seller_id?: string | null // picked client / recipient; default is the shipment's own
 }
+// Contracts are made for containers going to Russia only: PostgREST list of cities that are not Russia.
+// ponytail: cities carry no country; anything outside this list (Kazakhstan, Belarus) counts as Russia. A country column on the city reference if it drifts.
+export const NOT_RF = '(' + ['Алматы', 'Астана', 'Актау', 'Шымкент', 'Актобе', 'Кызылорда', 'Караганды', 'Петропавл', 'Оскемен', 'Семей', 'Атырау', 'Тараз',
+  'Павлодар', 'Костанай', 'Уральск', 'Талдыкорган', 'Туркестан', 'Жезказган', 'Кокшетау', 'Экибастуз', 'Минск', 'Пинск'].map(c => `"${c}"`).join(',') + ')'
 // Number of an uploaded contract, from its file name: «КИВИ ГРУПП ООО Договор № 60_compressed.pdf»,
 // or with the Cyrillic flattened to underscores on upload: «…____139_compressed.pdf».
 export function pdfNo(url: string | null | undefined): string | null {

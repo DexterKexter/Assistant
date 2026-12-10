@@ -3,6 +3,7 @@ import { tg } from '@/lib/telegram'
 import { packingNeeds } from '@/lib/packing-status'
 import { loadingLink } from '@/lib/crm-notify'
 import { FINOP_CHAT } from '@/lib/finance-notify'
+import { NOT_RF } from '@/lib/contract'
 
 type Ship = {
   id: string; container_number: string | null; container_size: number | null; departure_date: string | null; manager_id: string | null
@@ -17,6 +18,7 @@ const RASTAMOZHKA_CHAT = -1006035003727
 async function contractsDue(db: ReturnType<typeof createServiceClient>, today: string) {
   const { data } = await db.from('shipments')
     .select('id, container_number, packing_list, packing_at, invoice_at, invoice_amount, clients(name, is_test)')
+    .not('destination_city', 'is', null).not('destination_city', 'in', NOT_RF) // Russia only, as on «Договоры»
     .eq('kind', 'shipment').is('contract_pdf', null).is('contract_at', null).is('delivery_date', null).eq('is_completed', false).limit(1000)
   const ships = ((data ?? []) as unknown as Ship[]).filter(s => !s.clients?.is_test)
   const { data: links } = await db.from('loading_links').select('shipment_id, submitted_at, expires_at').not('submitted_at', 'is', null).in('shipment_id', ships.map(s => s.id))
