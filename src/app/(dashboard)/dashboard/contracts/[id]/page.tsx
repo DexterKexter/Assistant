@@ -252,7 +252,7 @@ export default function ContractPage() {
             : stage === 'signed' && <PageAction icon={FileCheck2} variant="secondary" className={quiet} disabled={!!busy} onClick={() => signedInput.current?.click()} title="Договор, подписанный клиентом: PDF или фото">{busy === 'signed' ? 'Загружаю…' : 'Заменить подписанный'}</PageAction>}
         </div>
         {stage === 'wait' && <PageAction icon={FileCheck2} className="sm:px-4" disabled={!!busy} onClick={() => signedInput.current?.click()} title="Договор, подписанный клиентом: PDF или фото">{busy === 'signed' ? 'Загружаю…' : 'Загрузить подписанный'}</PageAction>}
-        {(stage === 'todo' || stage === 'send') && <PageAction icon={Send} className="sm:px-4" disabled={!!busy} onClick={createAndSend} title="Сделать PDF и отправить клиенту в WhatsApp">{busy === 'pdf' ? 'Готовлю PDF…' : busy === 'send' ? 'Отправляю…' : 'Создать и отправить'}</PageAction>}
+        {stage === 'todo' && <PageAction icon={Send} className="sm:px-4" disabled={!!busy} onClick={createAndSend} title="Сделать PDF и отправить клиенту в WhatsApp">{busy === 'pdf' ? 'Готовлю PDF…' : busy === 'send' ? 'Отправляю…' : 'Создать и отправить'}</PageAction>}
       </PageHeader>
 
       {missing.length > 0 && <p role="alert" className="text-[13px] font-medium text-red-600">Не хватает: {missing.join(', ')}</p>}

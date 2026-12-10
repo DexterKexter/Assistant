@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { FileText, FileCheck2, FileClock, FilePlus2, Send, ExternalLink } from 'lucide-react'
+import { FileText, FileCheck2, FileClock, Send, ExternalLink } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
@@ -23,7 +23,7 @@ type Tab = ContractStage | 'all'
 const SLOW_DAYS = 2 // no signature this long after sending: the row turns red
 const waitDays = (r: Row) => Math.floor((Date.now() - Date.parse(r.contract?.sent_at ?? '')) / 864e5)
 // The client's packing list and invoice are in and the container is still on its way: the contract is the next step.
-const isDue = (r: Row) => contractStage(r) === 'todo' && !r.contract_at && !r.delivery_date && !r.is_completed && packingNeeds(r, []).done
+const isDue = (r: Row) => contractStage(r) === 'todo' && !r.contract && !r.contract_at && !r.delivery_date && !r.is_completed && packingNeeds(r, []).done
 
 const number = (r: Row) => r.contract?.no ?? pdfNo(r.contract_pdf)
 const inTab = (r: Row, tab: Tab) => tab === 'all' || contractStage(r) === tab
@@ -93,9 +93,8 @@ export default function ContractsPage() {
     <div className="space-y-5 pb-6">
       <PageHeader title="Договоры" subtitle="Договор поставки на каждую перевозку в Россию" />
 
-      <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
-        <StatCard icon={FilePlus2} label="Нет договора" value={loading ? '—' : count('todo')} hint={due > 0 ? `пора ${due}` : undefined} onClick={() => setTab('todo')} />
-        <StatCard icon={Send} label="Не отправлены" value={loading ? '—' : count('send')} onClick={() => setTab('send')} />
+      <div className="grid grid-cols-3 gap-2 md:gap-3 max-sm:[&>button]:flex-col max-sm:[&>button]:items-start max-sm:[&>button]:gap-2 max-sm:[&>button]:p-3">
+        <StatCard icon={Send} label="Не отправлены" value={loading ? '—' : count('todo')} hint={due > 0 ? `пора ${due}` : undefined} onClick={() => setTab('todo')} />
         <StatCard icon={FileClock} label="Ждём подпись" value={loading ? '—' : count('wait')} onClick={() => setTab('wait')} />
         <StatCard icon={FileCheck2} label="Подписаны" value={loading ? '—' : count('signed')} onClick={() => setTab('signed')} />
       </div>
@@ -103,8 +102,7 @@ export default function ContractsPage() {
       <div className="space-y-3">
       <FilterBar>
         <FilterTabs label="Договоры" value={tab} onChange={setTab} options={[
-          { key: 'todo', label: 'Нет договора', count: count('todo') },
-          { key: 'send', label: 'Не отправлены', count: count('send') },
+          { key: 'todo', label: 'Не отправлены', count: count('todo') },
           { key: 'wait', label: 'Ждём подпись', count: count('wait') },
           { key: 'signed', label: 'Подписаны', count: count('signed') },
           { key: 'all', label: 'Все', count: rows.length },
@@ -115,7 +113,7 @@ export default function ContractsPage() {
       {loading ? (
         <div className="space-y-2">{[...Array(6)].map((_, i) => <div key={i} className="skeleton h-16 w-full rounded-2xl" />)}</div>
       ) : filtered.length === 0 ? (
-        <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-600">{search.trim() ? 'Ничего не найдено' : tab === 'todo' ? 'Все договоры сделаны' : 'Здесь пока пусто'}</p>
+        <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-600">{search.trim() ? 'Ничего не найдено' : tab === 'todo' ? 'Все договоры отправлены' : 'Здесь пока пусто'}</p>
       ) : (<>
         <ul className="space-y-2 lg:hidden">
           {visible.map(r => (

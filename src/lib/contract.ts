@@ -9,12 +9,12 @@ export type ContractData = {
   draft_pdf?: string | null // our PDF for the client to sign; shipments.contract_pdf holds only the signed one
   sent_at?: string | null // when the draft went to the client
 }
-// Make it → send it → wait for the client's signature → signed copy attached to the shipment.
-export type ContractStage = 'todo' | 'send' | 'wait' | 'signed'
+// Make and send it (one button) → wait for the client's signature → signed copy attached to the shipment.
+export type ContractStage = 'todo' | 'wait' | 'signed'
 export const contractStage = (s: { contract_pdf: string | null; contract: ContractData | null }): ContractStage =>
-  s.contract_pdf ? 'signed' : s.contract?.sent_at ? 'wait' : s.contract ? 'send' : 'todo'
+  s.contract_pdf ? 'signed' : s.contract?.sent_at ? 'wait' : 'todo'
 export const STAGE = {
-  todo: { label: 'Нет договора', tone: 'gray' }, send: { label: 'Не отправлен', tone: 'indigo' },
+  todo: { label: 'Не отправлен', tone: 'gray' },
   wait: { label: 'Ждём подпись', tone: 'amber' }, signed: { label: 'Подписан', tone: 'green' },
 } as const
 // Contracts are made for containers going to Russia only: PostgREST list of cities that are not Russia.
