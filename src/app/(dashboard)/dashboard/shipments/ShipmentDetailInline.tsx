@@ -613,7 +613,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       <div className="flex gap-6 border-b border-slate-200/60">
         {([
           { key: 'shipment' as const, label: 'Перевозка', Icon: Package },
-          ...(isCreateMode ? [] : [{ key: 'auto' as const, label: 'Авто', Icon: Truck }]),
+          ...(isCreateMode || hasRole('declarant') ? [] : [{ key: 'auto' as const, label: 'Авто', Icon: Truck }]),
           { key: 'documents' as const, label: 'Документы', Icon: FileText },
           ...(seesFinance ? [{ key: 'finance' as const, label: 'Финансы', Icon: Wallet }] : []),
         ]).map((t) => (
