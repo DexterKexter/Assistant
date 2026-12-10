@@ -67,6 +67,23 @@ export default function PackingPage() {
   const q = search.trim().toLowerCase()
   const visible = of[tab].filter(r => !q || [r.container_number, r.client?.name].some(v => v?.toLowerCase().includes(q)))
 
+  // How many days the papers are overdue (from the day after export), and the export date.
+  const due = (s: Row, bg?: string) => <>
+    {!s.departure_date ? <Chip className={bg}>Без даты</Chip>
+      : s.done ? <Chip tone="green" className={bg}>{collected(s.departure_date, s.packing_at, s.invoice_at) ?? 'Собрано'}</Chip>
+      : s.late > 0 ? <Chip tone="red" className={bg}>Ждём {s.late} дн.</Chip>
+      : <Chip className={bg}>{s.departure_date === today ? 'Сегодня' : `Через ${Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.`}</Chip>}
+    {s.departure_date && <span className="text-[11.5px] tabular-nums text-slate-500" title="Дата экспорта">{fmtDate(s.departure_date)}</span>}
+  </>
+  const papers = (s: Row) => <>
+    <Paper label="Упак. лист" ok={s.list === 'have'} wait={s.list === 'asked'} onUpload={canUpload ? () => setUploading({ id: s.id, kind: 'list' }) : undefined} />
+    <Paper label="Инвойс" ok={s.invoice} onUpload={canUpload ? () => setUploading({ id: s.id, kind: 'invoice' }) : undefined} />
+    {canAsk && s.list !== 'have' && (
+      <button type="button" onClick={() => setAsking(s.id)} aria-label="Запросить упаковочный лист у клиента" title="Запросить упаковочный лист у клиента"
+        className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-sm hover:text-slate-900 lg:bg-slate-100 lg:shadow-none lg:hover:bg-slate-200"><Send className="size-4" /></button>
+    )}
+  </>
+
   return (
     <div className="space-y-5 pb-6">
       <PageHeader title="Списки" subtitle="Ждём от клиента упаковочный лист и инвойс">
@@ -97,11 +114,11 @@ export default function PackingPage() {
             <p className="text-[14px] font-medium text-slate-600">{q ? 'Ничего не найдено' : tab === 'done' ? 'Пока ни по одному контейнеру не собрано' : 'Все документы собраны'}</p>
             {!q && tab !== 'done' && <p className="mt-1 text-[13px] text-slate-500">Сюда попадает контейнер, когда у него появляется вес, а листа или инвойса ещё нет.</p>}
           </div>
-        ) : (
-          <ul className="space-y-2">
+        ) : (<>
+          <ul className="space-y-2 lg:hidden">
             {visible.map(s => (
               // The whole bar opens the shipment: the number button's ::after covers it, the papers sit on top.
-              <li key={s.id} className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 rounded-2xl bg-slate-100 p-3 transition-colors hover:bg-slate-200/70 lg:grid-cols-[minmax(0,1fr)_110px_auto] lg:py-2.5">
+              <li key={s.id} className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 rounded-2xl bg-slate-100 p-3 transition-colors hover:bg-slate-200/70">
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-500 shadow-sm"><Container className="size-[18px]" aria-hidden="true" /></div>
                   <div className="min-w-0">
@@ -109,33 +126,58 @@ export default function PackingPage() {
                       <button type="button" onClick={() => openShipment(s.id)} className="truncate text-left text-[14px] font-bold tabular-nums text-slate-900 outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-indigo-500/30">{s.container_number || 'Без номера'}</button>
                       {s.container_size && <span className="shrink-0 text-[12px] text-slate-500">{s.container_size} ft</span>}
                     </div>
-                    <p className="truncate text-[12.5px] text-slate-600">
-                      <span className="font-medium text-slate-800">{s.client?.name || 'Без клиента'}</span>
-                      <span className="max-lg:hidden">{[[s.origin, s.destination_city].filter(Boolean).join(' → '), s.cargo_description, `${Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг`].filter(Boolean).map(t => ` · ${t}`)}</span>
-                    </p>
+                    <p className="truncate text-[12.5px] font-medium text-slate-800">{s.client?.name || 'Без клиента'}</p>
                   </div>
                 </div>
-                {/* How many days the papers are overdue (from the day after export), and the export date. */}
-                <div className="flex flex-col items-end gap-1 lg:items-start">
-                  {!s.departure_date ? <Chip className="bg-white">Без даты</Chip>
-                    : s.done ? <Chip tone="green" className="bg-white">{collected(s.departure_date, s.packing_at, s.invoice_at) ?? 'Собрано'}</Chip>
-                    : s.late > 0 ? <Chip tone="red" className="bg-white">Ждём {s.late} дн.</Chip>
-                    : <Chip className="bg-white">{s.departure_date === today ? 'Сегодня' : `Через ${Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.`}</Chip>}
-                  {s.departure_date && <span className="text-[11.5px] tabular-nums text-slate-500" title="Дата экспорта">{fmtDate(s.departure_date)}</span>}
+                <div className="flex flex-col items-end gap-1">
+                  {due(s, 'bg-white')}
                 </div>
-                <div className="relative z-10 flex gap-2 max-lg:col-span-2">
-                  <Paper label="Упак. лист" ok={s.list === 'have'} wait={s.list === 'asked'} onUpload={canUpload ? () => setUploading({ id: s.id, kind: 'list' }) : undefined} />
-                  <Paper label="Инвойс" ok={s.invoice} onUpload={canUpload ? () => setUploading({ id: s.id, kind: 'invoice' }) : undefined} />
-                  {canAsk && s.list !== 'have' && (
-                    <button type="button" onClick={() => setAsking(s.id)} aria-label="Запросить упаковочный лист у клиента" title="Запросить упаковочный лист у клиента"
-                      className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600 shadow-sm hover:text-slate-900"><Send className="size-4" /></button>
-                  )}
-                  {canAsk && s.list === 'have' && <span className="size-9 shrink-0 max-lg:hidden" />}
+                <div className="relative z-10 col-span-2 flex gap-2">
+                  {papers(s)}
                 </div>
               </li>
             ))}
           </ul>
-        )}
+          <div className="hidden rounded-2xl bg-slate-100 p-2 pt-0 lg:block">
+            <table className="w-full table-fixed text-[13px]">
+              <colgroup><col className="w-[185px]" /><col /><col className="hidden min-[1100px]:table-column" /><col className="w-[125px]" /><col className={canAsk ? 'w-[316px]' : 'w-[272px]'} /></colgroup>
+              <thead>
+                <tr className="text-left text-[12px] text-slate-500">
+                  <th className="px-4 py-2.5 font-medium">Контейнер</th>
+                  <th className="px-3 py-2.5 font-medium">Клиент</th>
+                  <th className="hidden px-3 py-2.5 font-medium min-[1100px]:table-cell">Маршрут</th>
+                  <th className="px-3 py-2.5 font-medium">Экспорт</th>
+                  <th className="px-4 py-2.5 font-medium">Документы</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 [&_td]:bg-white [&_tr:first-child>td:first-child]:rounded-tl-xl [&_tr:first-child>td:last-child]:rounded-tr-xl [&_tr:last-child>td:first-child]:rounded-bl-xl [&_tr:last-child>td:last-child]:rounded-br-xl">
+                {visible.map(s => (
+                  <tr key={s.id} onClick={() => openShipment(s.id)} className="cursor-pointer hover:[&>td]:bg-slate-50!">
+                    <td className="px-4 py-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400"><Container className="size-4" aria-hidden="true" /></div>
+                        <div className="min-w-0">
+                          <button type="button" onClick={e => { e.stopPropagation(); openShipment(s.id) }} className="block max-w-full truncate text-left font-semibold tabular-nums text-slate-900">{s.container_number || 'Без номера'}</button>
+                          {s.container_size && <p className="text-[11.5px] text-slate-500">{s.container_size} фут</p>}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <p className="truncate font-medium text-slate-800" title={s.client?.name}>{s.client?.name || 'Без клиента'}</p>
+                      {s.cargo_description && <p className="truncate text-[11.5px] text-slate-500" title={s.cargo_description}>{s.cargo_description}</p>}
+                    </td>
+                    <td className="hidden px-3 py-2 min-[1100px]:table-cell">
+                      <p className="truncate text-slate-800">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</p>
+                      <p className="truncate text-[11.5px] tabular-nums text-slate-500">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</p>
+                    </td>
+                    <td className="px-3 py-2"><div className="flex flex-col items-start gap-1">{due(s)}</div></td>
+                    <td className="px-4 py-2" onClick={e => e.stopPropagation()}><div className="flex gap-2">{papers(s)}</div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>)}
       </div>
 
       {uploading !== null && <UploadDialog initial={uploading.id} initialKind={uploading.kind} onClose={() => setUploading(null)} onDone={() => load().then(setRows)} />}
@@ -153,12 +195,12 @@ function collected(departure: string, packing: string | null | undefined, invoic
 
 // One paper of a container: a green tick when it is in; otherwise a button to upload it (amber clock: the client has the link).
 function Paper({ label, ok, wait, onUpload }: { label: string; ok: boolean; wait?: boolean; onUpload?: () => void }) {
-  const cls = 'flex h-9 items-center justify-center gap-2 rounded-lg px-3 text-[13px] font-medium max-lg:flex-1 lg:w-[132px]'
+  const cls = 'flex h-9 items-center justify-center gap-2 rounded-lg px-3 text-[13px] font-medium max-lg:flex-1 lg:w-[116px]'
   if (ok) return <span className={cn(cls, 'text-slate-500')} title={`${label}: есть`}><Check className="size-4 shrink-0 text-emerald-600" strokeWidth={2.5} aria-hidden="true" />{label}</span>
   const Icon = wait ? Clock : onUpload ? Upload : X, title = `${label}: ${wait ? 'ссылка у клиента' : 'нет'}${onUpload ? ', нажмите, чтобы загрузить' : ''}`
   const body = <><Icon className={cn('size-4 shrink-0', wait ? 'text-amber-500' : 'text-red-500')} aria-hidden="true" />{label}</>
   return onUpload
-    ? <button type="button" onClick={onUpload} title={title} aria-label={title} className={cn(cls, 'bg-white text-slate-800 shadow-sm transition-shadow hover:shadow-md')}>{body}</button>
+    ? <button type="button" onClick={onUpload} title={title} aria-label={title} className={cn(cls, 'bg-white text-slate-800 shadow-sm lg:bg-slate-100 lg:shadow-none lg:hover:bg-slate-200')}>{body}</button>
     : <span title={title} className={cn(cls, 'text-slate-700')}>{body}</span>
 }
 
