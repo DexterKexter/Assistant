@@ -35,7 +35,7 @@ const CORRIDOR_DOT: Record<Corridor, string> = { green: 'bg-emerald-500', yellow
 type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
 const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
 const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, pre_border_at, bl_at, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, container_size, gross_kg, photos'
-const STAGES = CUSTOMS_STAGES.filter(s => s.key === 'soon' || s.key === 'customs' || s.key === 'released')
+const STAGES = (['customs', 'soon', 'released'] as const).map(key => CUSTOMS_STAGES.find(s => s.key === key)!)
 const ICONS: Record<CustomsStage, typeof Stamp> = { soon: Ship, customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
 const TONES: Record<CustomsStage, ChipTone> = { soon: 'gray', customs: 'amber', released: 'green', truck: 'indigo', delivered: 'green' }
 const ic = 'size-3.5 shrink-0 text-slate-400'
@@ -159,7 +159,7 @@ export default function CustomsJobsPage() {
   const all = (jobs ?? []).filter(j => STAGES.some(s => s.key === customsStage(j)))
   const q = search.trim().toLowerCase()
   // «Все»: grouped by stage (at customs first), each group under its own header.
-  const order = (j: Job) => CUSTOMS_STAGES.findIndex(s => s.key === customsStage(j))
+  const order = (j: Job) => STAGES.findIndex(s => s.key === customsStage(j))
   const visible = all.filter(j => (stage === 'all' || customsStage(j) === stage) && (!q || [j.container_number, j.recipient?.name, j.client?.name].some(v => v?.toLowerCase().includes(q)))).sort((a, b) => order(a) - order(b))
   const count = (st: CustomsStage) => all.filter(j => customsStage(j) === st).length
   const set = (patch: Partial<typeof emptyDraft>) => setDraft(d => d && { ...d, ...patch })
