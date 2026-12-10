@@ -3,11 +3,12 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Truck, ArrowRight, X, Save, ExternalLink, Camera, Phone, FileText, Upload, User, MapPin, Container, Weight } from 'lucide-react'
+import { Truck, ArrowRight, X, Save, ExternalLink, Camera, Phone, FileText, Upload, User, MapPin, Container, Weight, PackageCheck, Hourglass, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { Chip, type ChipTone } from '@/components/chip'
 import { PhotoViewer } from '@/components/photo-viewer'
+import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { docLabel } from '@/lib/doc-label'
 import { useShipmentModal } from '@/lib/shipment-modal'
@@ -35,11 +36,19 @@ const DOC_TYPES = [['nakladnaya', 'Накладная'], ['snt', 'СНТ'], ['ta
 const gross = (r: Row) => (r.gross_kg ? `Брутто ${Number(r.gross_kg).toLocaleString('ru-RU')} кг` : null)
 const ORDER: AutoStage[] = ['waiting', 'soon', 'truck', 'delivered']
 
+const today = () => new Date().toLocaleDateString('sv-SE')
+// Whole days from a date till today.
+const daysSince = (date: string) => Math.round((Date.parse(today()) - Date.parse(date.slice(0, 10))) / 86400000)
+const maxDays = (dates: (string | null)[]) => Math.max(0, ...dates.map(d => (d ? daysSince(d) : 0)))
+
 // What the row is waiting for right now. Waiting for a truck splits by customs: only a released container can leave.
 function status(r: Row, st: AutoStage): { tone: ChipTone; text: string; date: string | null } {
   if (st === 'waiting' && r.release_date) return { tone: 'green', text: 'Выпущен', date: r.release_date }
   if (st === 'waiting') return { tone: 'amber', text: r.customs_date ? 'На таможне' : 'На границе', date: r.customs_date || r.arrival_date }
-  if (st === 'truck') return { tone: 'indigo', text: 'В пути', date: r.truck_date }
+  if (st === 'truck') {
+    const days = daysSince(r.truck_date!) // a date still ahead is shown as it is
+    return { tone: 'indigo', text: days > 0 ? `В пути ${days} дн.` : days === 0 ? 'Выехал сегодня' : 'В пути', date: days < 0 ? r.truck_date : null }
+  }
   if (st === 'delivered') return { tone: 'green', text: 'Доставлен', date: r.delivery_date }
   return { tone: 'gray', text: 'Скоро на границе', date: null }
 }
@@ -57,6 +66,9 @@ function view(r: Row) {
 const ic = 'size-3.5 shrink-0 text-slate-400'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
 const num = (v: string) => (v.trim() ? Number(v.replace(',', '.').replace(/\s/g, '')) : null)
+const small = 'ml-1.5 text-[12px] font-normal tracking-normal text-slate-500'
+// A count with how long the oldest one has been waiting.
+const withDays = (n: number, days: number) => <>{n}{days > 0 && <span className={small}>до {days} дн.</span>}</>
 const inp = 'h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 
 // «Авто»: the truck leg from the KZ border / customs to the client. Containers and customs-only jobs together:
@@ -157,11 +169,26 @@ export default function AutoPage() {
   const draftPhotos = live ? truckPhotos(live) : []
   const cargo = live ? cargoPhotos(live) : []
   const docs = live?.excel_files ?? []
+  // Waiting splits by customs: released ones can be taken now, the rest are still at the border.
+  const waiting = all.filter(r => autoStage(r) === 'waiting')
+  const ready = waiting.filter(r => r.release_date), held = waiting.filter(r => !r.release_date)
+  const readyDays = maxDays(ready.map(r => r.release_date)), heldDays = maxDays(held.map(r => r.customs_date || r.arrival_date))
+  const roadDays = maxDays(all.filter(r => autoStage(r) === 'truck').map(r => r.truck_date))
+  const month = all.filter(r => autoStage(r) === 'delivered' && r.delivery_date?.startsWith(today().slice(0, 7))).length
   const count = (st: AutoStage) => all.filter(r => autoStage(r) === st).length
 
   return (
     <div className="space-y-5 pb-6">
       <PageHeader title="Авто" subtitle="Доставка машиной от границы до клиента" />
+
+      {rows && (
+        <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
+          <StatCard icon={PackageCheck} label="Выпущены" value={withDays(ready.length, readyDays)} onClick={() => setStage('waiting')} />
+          <StatCard icon={Hourglass} label="Не выпущены" value={withDays(held.length, heldDays)} onClick={() => setStage('waiting')} />
+          <StatCard icon={Truck} label="В пути" value={withDays(count('truck'), roadDays)} onClick={() => setStage('truck')} />
+          <StatCard icon={CheckCircle2} label="Доставлено" value={<>{month}<span className={small}>за месяц</span></>} onClick={() => setStage('delivered')} />
+        </div>
+      )}
 
       <FilterBar>
         <FilterTabs label="Этап" value={stage} onChange={setStage} options={[...ORDER.map(key => ({ key, label: AUTO_STAGES.find(s => s.key === key)!.label, count: count(key) })), { key: 'all' as const, label: 'Все', count: all.length }]} />
