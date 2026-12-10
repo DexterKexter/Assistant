@@ -1,7 +1,7 @@
 // «Авто перевозка» Telegram group: what happened to the truck, sent from the «Авто» page.
 import { fmtDate } from '@/lib/utils'
 import { createServiceClient } from '@/lib/crm'
-import { tg } from '@/lib/telegram'
+import { tg, tgForm } from '@/lib/telegram'
 import { plates } from '@/lib/auto-delivery'
 
 export const AUTO_CHAT = -1006093405548 // «Авто перевозка»
@@ -56,14 +56,21 @@ export async function sendAuto(shipmentId: string, text: string, photos: string[
   return res
 }
 
-// Text with up to 10 photos (Telegram's album limit). Telegram fetches photos by URL and refuses big or odd ones;
-// then the text goes out on its own rather than nothing.
+// Text with up to 10 photos (Telegram's album limit). We download the photos and send the files themselves: given only
+// a link, Telegram sometimes fails to fetch it. If it still refuses, the text goes out on its own rather than nothing.
 async function post(text: string, photos: string[]) {
-  const urls = photos.slice(-10) // the newest
-  if (urls.length) {
-    const res = await (urls.length > 1
-      ? tg('sendMediaGroup', { chat_id: AUTO_CHAT, media: urls.map((media, i) => ({ type: 'photo', media, ...(i === 0 && { caption: text }) })) })
-      : tg('sendPhoto', { chat_id: AUTO_CHAT, photo: urls[0], caption: text }))
+  const files = (await Promise.all(photos.slice(-10).map(async u => { // the newest
+    const res = await fetch(u).catch(() => null)
+    return res?.ok ? res.blob() : null
+  }))).filter(b => b !== null)
+  if (files.length < Math.min(photos.length, 10)) console.error('tg auto photos: some did not download')
+  if (files.length) {
+    const form = new FormData(), many = files.length > 1
+    form.set('chat_id', String(AUTO_CHAT))
+    files.forEach((b, i) => form.set(many ? `p${i}` : 'photo', b, `${i}.jpg`))
+    if (many) form.set('media', JSON.stringify(files.map((_, i) => ({ type: 'photo', media: `attach://p${i}`, ...(i === 0 && { caption: text }) }))))
+    else form.set('caption', text)
+    const res = await tgForm(many ? 'sendMediaGroup' : 'sendPhoto', form)
     if (res.ok) return res
     console.error('tg auto photos', await res.text())
   }

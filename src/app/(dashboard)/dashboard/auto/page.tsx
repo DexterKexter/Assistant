@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Truck, ArrowRight, X, Save, ExternalLink, Camera, Phone, FileText, Upload, User, MapPin, Container, Weight, PackageCheck, Hourglass, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
@@ -103,10 +103,13 @@ export default function AutoPage() {
   }
 
   // Tells the «Авто перевозка» Telegram group. The data is already saved, so a failure is only reported.
-  const notify = (id: string, event: AutoEvent) =>
-    fetch('/api/telegram/auto', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, event }) })
+  // One at a time: each message replaces the container's previous one, so two at once would miss each other.
+  const sending = useRef(Promise.resolve())
+  const notify = (id: string, event: AutoEvent) => {
+    sending.current = sending.current.then(() => fetch('/api/telegram/auto', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, event }) }))
       .then(res => { if (!res.ok) throw new Error() })
       .catch(() => alert('Сохранено, но сообщение в группу «Авто перевозка» не ушло'))
+  }
 
   // Photos and documents are saved at once, in the list and in the window alike. The list is re-read right before the
   // write, so a file added elsewhere meanwhile is not lost.
@@ -405,8 +408,8 @@ export default function AutoPage() {
             {canEdit && tab === 'truck' && (
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 pt-3">
                 <button type="button" onClick={() => setDraft(null)} className="h-9 rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50 max-md:flex-1">Отмена</button>
-                <button type="submit" disabled={saving} className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-50 max-md:flex-1">
-                  <Save className="size-3.5" /> {saving ? 'Сохраняем…' : 'Сохранить'}
+                <button type="submit" disabled={saving || uploading !== null} className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-50 max-md:flex-1">
+                  <Save className="size-3.5" /> {uploading ? 'Файл загружается…' : saving ? 'Сохраняем…' : 'Сохранить'}
                 </button>
               </div>
             )}

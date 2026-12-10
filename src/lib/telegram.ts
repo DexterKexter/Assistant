@@ -10,6 +10,10 @@ export function tg(method: string, body: object) {
   })
 }
 
+// Same, with files attached.
+export const tgForm = (method: string, form: FormData) =>
+  fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', body: form })
+
 export async function tgSend(chatId: number, text: string) {
   // Telegram caps a message at 4096 chars.
   for (let i = 0; i < text.length; i += 4000) await tg('sendMessage', { chat_id: chatId, text: text.slice(i, i + 4000) })
@@ -31,7 +35,7 @@ export async function tgSendFile(chatId: number, name: string, bytes: Uint8Array
   form.set('chat_id', String(chatId))
   form.set('document', new Blob([bytes as BlobPart]), name)
   if (caption) form.set('caption', caption)
-  return fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: form })
+  return tgForm('sendDocument', form)
 }
 
 // Account-link token for t.me/<bot>?start=<token>: user id + expiry, signed, so no table is needed.
