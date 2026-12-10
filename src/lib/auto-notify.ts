@@ -33,11 +33,8 @@ export function autoText(event: AutoEvent, s: AutoShip, by?: string | null) {
   ].join('\n')
 }
 
-// Which of the shipment's photos go with a message: the truck's, or the cargo's while there are none of the truck.
-export const autoPhotos = (photos: string[] | null | undefined) => {
-  const truck = (photos ?? []).filter(u => u.includes('/truck/'))
-  return truck.length ? truck : photos ?? []
-}
+// Only the photos uploaded on the «Авто» page go with a message, never the cargo's.
+export const autoPhotos = (photos: string[] | null | undefined) => (photos ?? []).filter(u => u.includes('/truck/'))
 
 // One message per container: the new one goes out first, then the previous one is deleted. A plain group member can
 // delete its own messages for 48 hours only; as a group admin, at any age.
