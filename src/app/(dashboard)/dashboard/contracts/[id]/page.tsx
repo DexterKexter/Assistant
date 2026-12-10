@@ -249,7 +249,7 @@ export default function ContractPage() {
           </>}
           {stage === 'wait'
             ? <PageAction icon={Send} variant="secondary" className={quiet} disabled={!!busy} onClick={createAndSend} title="Отправить договор клиенту ещё раз">{busy === 'send' ? 'Отправляю…' : 'Отправить ещё раз'}</PageAction>
-            : stage !== 'todo' && <PageAction icon={FileCheck2} variant="secondary" className={quiet} disabled={!!busy} onClick={() => signedInput.current?.click()} title="Договор, подписанный клиентом: PDF или фото">{busy === 'signed' ? 'Загружаю…' : stage === 'signed' ? 'Заменить подписанный' : 'Загрузить подписанный'}</PageAction>}
+            : stage === 'signed' && <PageAction icon={FileCheck2} variant="secondary" className={quiet} disabled={!!busy} onClick={() => signedInput.current?.click()} title="Договор, подписанный клиентом: PDF или фото">{busy === 'signed' ? 'Загружаю…' : 'Заменить подписанный'}</PageAction>}
         </div>
         {stage === 'wait' && <PageAction icon={FileCheck2} className="sm:px-4" disabled={!!busy} onClick={() => signedInput.current?.click()} title="Договор, подписанный клиентом: PDF или фото">{busy === 'signed' ? 'Загружаю…' : 'Загрузить подписанный'}</PageAction>}
         {(stage === 'todo' || stage === 'send') && <PageAction icon={Send} className="sm:px-4" disabled={!!busy} onClick={createAndSend} title="Сделать PDF и отправить клиенту в WhatsApp">{busy === 'pdf' ? 'Готовлю PDF…' : busy === 'send' ? 'Отправляю…' : 'Создать и отправить'}</PageAction>}
