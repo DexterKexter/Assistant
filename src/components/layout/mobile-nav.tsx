@@ -8,39 +8,46 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   LayoutGrid, Ship, Users, CheckSquare, MessageSquare,
   Menu as MenuIcon, X, Truck, Wallet, FileText,
-  Shield, Settings, LogOut, User, Save, ClipboardList, FileSignature, Kanban, Tag, Send, Stamp, Workflow } from 'lucide-react'
+  Shield, Settings, LogOut, User, Save, ClipboardList, FileSignature, Kanban, Tag, Send, Stamp, Workflow, Container } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { cn } from '@/lib/utils'
 import { APP_VERSION, BUILD_DATE } from '@/lib/version'
 import { ROLE_ALLOWED } from '@/components/layout/sidebar'
+import type { UserRole } from '@/types/database'
 import { Chip } from '@/components/chip'
 
-const items = [
+const SECTIONS = [
   { href: '/dashboard', label: 'Обзор', icon: LayoutGrid },
   { href: '/dashboard/shipments', label: 'Перевозки', icon: Ship },
   { href: '/dashboard/tasks', label: 'Задачи', icon: CheckSquare },
-  { href: '/dashboard/documents', label: 'Документы', icon: FileText },
   { href: '/dashboard/messages', label: 'Чат', icon: MessageSquare },
+  { href: '/dashboard/pipeline', label: 'Воронка', icon: Kanban },
+  { href: '/dashboard/packing', label: 'Списки', icon: ClipboardList },
+  { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
+  { href: '/dashboard/auto', label: 'Авто', icon: Truck },
+  { href: '/dashboard/documents', label: 'Документы', icon: FileText },
+  { href: '/dashboard/contracts', label: 'Договоры', icon: FileSignature },
+  { href: '/dashboard/finance', label: 'Финансы', icon: Wallet },
+  { href: '/dashboard/clients', label: 'Клиенты', icon: Users },
+  { href: '/dashboard/carriers', label: 'Перевозчики', icon: Container },
+  { href: '/dashboard/prices', label: 'Цены', icon: Tag },
+  { href: '/dashboard/process', label: 'Процесс', icon: Workflow },
+]
+const ADMIN_SECTIONS = [
+  { href: '/dashboard/admin', label: 'Админка', icon: Shield },
+  { href: '/dashboard/admin/references', label: 'Справочники', icon: Settings },
 ]
 
-const menuSections = [
-  {
-    label: 'Разделы',
-    items: [
-      { href: '/dashboard/process', label: 'Процесс', icon: Workflow },
-      { href: '/dashboard/pipeline', label: 'Воронка', icon: Kanban },
-      { href: '/dashboard/customs', label: 'Таможня', icon: Stamp },
-      { href: '/dashboard/auto', label: 'Авто', icon: Truck },
-      { href: '/dashboard/packing', label: 'Списки', icon: ClipboardList },
-      { href: '/dashboard/contracts', label: 'Договоры', icon: FileSignature },
-      { href: '/dashboard/clients', label: 'Клиенты', icon: Users },
-      { href: '/dashboard/carriers', label: 'Перевозчики', icon: Truck },
-      { href: '/dashboard/prices', label: 'Цены', icon: Tag },
-      { href: '/dashboard/finance', label: 'Финансы', icon: Wallet },
-    ],
-  },
-]
+// Bottom bar per role: what the person works with every day, main section first. The rest they may open is under «Ещё».
+const BAR: Record<UserRole, string[]> = {
+  admin: ['/dashboard', '/dashboard/shipments', '/dashboard/tasks', '/dashboard/finance'],
+  manager: ['/dashboard', '/dashboard/shipments', '/dashboard/messages', '/dashboard/tasks'],
+  accountant: ['/dashboard/finance', '/dashboard/contracts', '/dashboard/shipments', '/dashboard/tasks'],
+  declarant: ['/dashboard/customs', '/dashboard/packing', '/dashboard/documents', '/dashboard/tasks'],
+  auto: ['/dashboard/auto', '/dashboard/customs', '/dashboard/documents', '/dashboard/tasks'],
+  client: ['/dashboard/documents', '/dashboard/messages'],
+}
 
 export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; taskCount: number }) {
   const pathname = usePathname()
@@ -92,15 +99,22 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
 
   // Same as the sidebar: staff open the WhatsApp CRM; other roles keep the team chat.
   const linkFor = (href: string) => href === '/dashboard/messages' && hasRole('admin', 'manager') ? '/dashboard/crm' : href
-  // Brokers (declarant), «Авто» and the accountant see only their sections, as in the sidebar. ponytail: other roles keep the full phone menu.
-  const narrow = profile?.role === 'declarant' || profile?.role === 'auto' || profile?.role === 'accountant' ? ROLE_ALLOWED[profile.role] : null
-  const canSee = (href: string) => !narrow || narrow.includes(href)
+  // Same rights as the sidebar; until the profile loads only «Ещё» is shown, so nobody sees a flash of another role's menu.
+  const role = profile?.role
+  const allowed = role && ROLE_ALLOWED[role]
+  const sections = !role ? [] : [...SECTIONS.filter(i => !allowed || allowed.includes(i.href)), ...(role === 'admin' ? ADMIN_SECTIONS : [])]
+    .map(i => i.href === '/dashboard/messages' && !hasRole('admin', 'manager') ? { ...i, label: 'Команда' } : i)
+  const bar = role ? BAR[role].flatMap(href => sections.filter(i => i.href === href)) : []
+  const more = sections.filter(i => !bar.includes(i))
+  const badgeFor = (href: string) => href === '/dashboard/messages' ? unreadCount : href === '/dashboard/tasks' ? taskCount : 0
   const isActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard'
+    if (href === '/dashboard/admin') return pathname === href // «Справочники» live under it
     if (href === '/dashboard/messages' && pathname.startsWith('/dashboard/crm')) return true
     if (href === '/dashboard/pipeline' && pathname.startsWith('/dashboard/next')) return true
     return pathname.startsWith(href)
   }
+  const moreActive = menuOpen || more.some(i => isActive(i.href))
 
   const handleLogout = async () => {
     setMenuOpen(false)
@@ -123,160 +137,64 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
         }}
         className="md:hidden fixed left-3 right-3 z-50 rounded-[28px] bg-gradient-to-br from-indigo-50/40 via-white/30 to-violet-50/40 backdrop-blur-[24px] backdrop-saturate-200 border border-white/50 shadow-[0_12px_40px_-4px_rgba(79,70,229,0.18),0_4px_12px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_0_rgba(255,255,255,0.7),inset_0_-1px_0_0_rgba(255,255,255,0.2)]"
       >
-        <div className="flex items-center justify-around px-1.5 py-2">
-          {items.filter(i => canSee(i.href)).map((item) => {
+        <div className="flex items-stretch px-1.5 py-1.5">
+          {bar.map((item) => {
             const active = isActive(item.href)
             return (
-              <Link
-                key={item.href}
-                href={linkFor(item.href)}
-                aria-label={item.href === '/dashboard/messages' && !hasRole('admin', 'manager') ? 'Команда' : item.label}
-                className="group flex items-center justify-center px-1.5 py-0.5 transition-all min-w-[44px]"
-              >
-                <div className={cn(
-                  'w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 relative',
-                  active
-                    ? 'bg-indigo-600 shadow-md shadow-indigo-500/25'
-                    : 'group-active:bg-slate-100 group-active:scale-95'
-                )}>
-                  <item.icon
-                    className={cn('w-[19px] h-[19px] transition-colors', active ? 'text-white' : 'text-slate-500')}
-                    strokeWidth={active ? 2.4 : 1.8}
-                  />
-                  {item.href === '/dashboard/messages' && unreadCount > 0 && (
-                    <span className={cn(
-                      'absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold flex items-center justify-center ring-2 ring-white',
-                      active ? 'bg-rose-500' : 'bg-indigo-500'
-                    )}>{unreadCount > 9 ? '9+' : unreadCount}</span>
-                  )}
-                  {item.href === '/dashboard/tasks' && taskCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center ring-2 ring-white">{taskCount > 9 ? '9+' : taskCount}</span>
-                  )}
-                </div>
+              <Link key={item.href} href={linkFor(item.href)} aria-current={active ? 'page' : undefined} className={tabCls(active)}>
+                <span className="relative">
+                  <item.icon className="h-5 w-5" strokeWidth={active ? 2.3 : 1.8} />
+                  <Badge count={badgeFor(item.href)} />
+                </span>
+                <span className="max-w-full truncate">{item.label}</span>
               </Link>
             )
           })}
-
-          {/* Menu button */}
-          <button
-            onClick={() => setMenuOpen(true)}
-            aria-label="Меню"
-            className="group flex items-center justify-center px-1.5 py-0.5 transition-all min-w-[44px]"
-          >
-            <div className={cn(
-              'w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200',
-              menuOpen
-                ? 'bg-indigo-600 shadow-md shadow-indigo-500/25'
-                : 'group-active:bg-slate-100 group-active:scale-95'
-            )}>
-              <MenuIcon
-                className={cn('w-[19px] h-[19px] transition-colors', menuOpen ? 'text-white' : 'text-slate-500')}
-                strokeWidth={menuOpen ? 2.4 : 1.8}
-              />
-            </div>
+          <button type="button" onClick={() => setMenuOpen(true)} aria-label="Меню" className={tabCls(moreActive)}>
+            <span className="relative">
+              {more.length || !role ? <MenuIcon className="h-5 w-5" strokeWidth={moreActive ? 2.3 : 1.8} /> : <User className="h-5 w-5" strokeWidth={moreActive ? 2.3 : 1.8} />}
+              <Badge count={more.reduce((n, i) => n + badgeFor(i.href), 0)} />
+            </span>
+            <span>{more.length || !role ? 'Ещё' : 'Профиль'}</span>
           </button>
         </div>
       </nav>
 
-      {/* Bottom sheet menu */}
+      {/* Bottom sheet: the remaining sections as tiles, profile and logout in one row */}
       {menuOpen && (
         <div data-overlay className="md:hidden fixed inset-0 z-[60]" onClick={() => setMenuOpen(false)}>
-          <div className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-in fade-in duration-150" />
+          <div className="absolute inset-0 bg-black/30 animate-in fade-in duration-150" />
           <div
-            className="absolute bottom-3 left-3 right-3 rounded-[28px] bg-gradient-to-br from-indigo-50/70 via-white/60 to-violet-50/70 backdrop-blur-[24px] backdrop-saturate-200 border border-white/60 shadow-[0_12px_40px_-4px_rgba(79,70,229,0.25),0_4px_12px_-2px_rgba(15,23,42,0.08),inset_0_1px_0_0_rgba(255,255,255,0.8),inset_0_-1px_0_0_rgba(255,255,255,0.2)] animate-in slide-in-from-bottom duration-200 pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-hidden"
+            className="absolute bottom-3 left-3 right-3 max-h-[85dvh] overflow-y-auto rounded-[28px] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl animate-in slide-in-from-bottom duration-200"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-center pt-2.5 pb-1">
-              <div className="w-10 h-1 rounded-full bg-slate-300/70" />
-            </div>
-            <div className="flex items-center justify-between px-5 pb-3 pt-1">
-              <h3 className="text-[15px] font-bold text-slate-900 font-heading">Меню</h3>
-              <button onClick={() => setMenuOpen(false)} className="w-8 h-8 rounded-full bg-white/50 active:bg-white/80 flex items-center justify-center transition-colors">
-                <X className="w-4 h-4 text-slate-500" />
+            {more.length > 0 && (
+              <div className="mb-3 grid grid-cols-4 gap-y-1">
+                {more.map((item) => {
+                  const active = isActive(item.href)
+                  return (
+                    <Link key={item.href} href={linkFor(item.href)} onClick={() => setMenuOpen(false)} aria-current={active ? 'page' : undefined}
+                      className={cn('flex min-w-0 flex-col items-center gap-1.5 rounded-2xl py-2 text-[11px] font-medium active:bg-slate-50', active ? 'text-indigo-600' : 'text-slate-700')}>
+                      <span className={cn('relative flex h-11 w-11 items-center justify-center rounded-2xl', active ? 'bg-indigo-50' : 'bg-slate-100')}>
+                        <item.icon className="h-5 w-5" strokeWidth={1.8} />
+                        <Badge count={badgeFor(item.href)} />
+                      </span>
+                      <span className="max-w-full truncate">{item.label}</span>
+                    </Link>
+                  )
+                })}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <button type="button" onClick={openProfile} className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl bg-slate-100 px-3.5 text-[13px] font-medium text-slate-700 active:bg-slate-200">
+                <User className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
+                <span className="truncate">{profile?.full_name || 'Профиль'}</span>
+              </button>
+              <button type="button" onClick={handleLogout} className="flex h-11 shrink-0 items-center gap-2 rounded-2xl bg-slate-100 px-3.5 text-[13px] font-medium text-red-500 active:bg-red-50">
+                <LogOut className="h-[18px] w-[18px]" strokeWidth={1.8} />Выйти
               </button>
             </div>
-
-            <div className="px-3 pb-2">
-              {menuSections.map((section) => (
-                <div key={section.label} className="mb-2">
-                  <p className="px-3 py-1.5 text-[11px] uppercase tracking-[0.1em] text-slate-400 font-semibold">{section.label}</p>
-                  <div className="space-y-0.5">
-                    {section.items.filter(item => canSee(item.href) && (item.href !== '/dashboard/packing' || hasRole('admin', 'manager', 'declarant'))).map((item) => {
-                      const active = isActive(item.href)
-                      return (
-                        <Link
-                          key={item.href}
-                          href={linkFor(item.href)}
-                          onClick={() => setMenuOpen(false)}
-                          className={cn(
-                            'flex items-center gap-3 px-3 py-2.5 rounded-2xl text-[14px] transition-colors',
-                            active
-                              ? 'bg-indigo-500/15 text-indigo-600 font-semibold shadow-sm shadow-indigo-500/10'
-                              : 'text-slate-700 active:bg-white/60 font-medium'
-                          )}
-                        >
-                          <item.icon className="w-[18px] h-[18px] shrink-0" strokeWidth={active ? 2.2 : 1.8} />
-                          <span>{item.label}</span>
-                        </Link>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-
-              {hasRole('admin') && (
-                <div className="mb-2">
-                  <p className="px-3 py-1.5 text-[11px] uppercase tracking-[0.1em] text-slate-400 font-semibold">Управление</p>
-                  <div className="space-y-0.5">
-                    <Link
-                      href="/dashboard/admin"
-                      onClick={() => setMenuOpen(false)}
-                      className={cn(
-                        'flex items-center gap-3 px-3 py-2.5 rounded-xl text-[14px] transition-colors',
-                        isActive('/dashboard/admin')
-                          ? 'bg-indigo-50 text-indigo-600 font-semibold'
-                          : 'text-slate-700 active:bg-slate-100 font-medium'
-                      )}
-                    >
-                      <Shield className="w-[18px] h-[18px] shrink-0" strokeWidth={isActive('/dashboard/admin') ? 2.2 : 1.8} />
-                      <span>Админка</span>
-                    </Link>
-                    <Link
-                      href="/dashboard/admin/references"
-                      onClick={() => setMenuOpen(false)}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-2xl text-[14px] text-slate-700 active:bg-white/60 font-medium"
-                    >
-                      <Settings className="w-[18px] h-[18px] shrink-0" strokeWidth={1.8} />
-                      <span>Справочники</span>
-                    </Link>
-                  </div>
-                </div>
-              )}
-
-              <div className="border-t border-white/60 pt-2 mt-2 space-y-0.5">
-                <button
-                  onClick={openProfile}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-[14px] text-slate-700 active:bg-white/60 font-medium"
-                >
-                  <User className="w-[18px] h-[18px] shrink-0" strokeWidth={1.8} />
-                  <span>Профиль</span>
-                  {profile?.full_name && (
-                    <span className="ml-auto text-[11px] text-slate-400 truncate max-w-[140px]">{profile.full_name}</span>
-                  )}
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-[14px] text-red-500 active:bg-red-500/10 font-medium"
-                >
-                  <LogOut className="w-[18px] h-[18px] shrink-0" strokeWidth={1.8} />
-                  <span>Выйти</span>
-                </button>
-              </div>
-
-              <p className="text-center text-[10px] text-slate-400 mt-3 mb-1">
-                v{APP_VERSION} · {BUILD_DATE}
-              </p>
-            </div>
+            <p className="mt-2 text-center text-[10px] text-slate-400">v{APP_VERSION} · {BUILD_DATE}</p>
           </div>
         </div>
       )}
@@ -372,4 +290,12 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
       )}
     </>
   )
+}
+
+const tabCls = (active: boolean) => cn('flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-[10px] font-medium transition-colors active:bg-slate-100',
+  active ? 'text-indigo-600' : 'text-slate-500')
+
+function Badge({ count }: { count: number }) {
+  if (count <= 0) return null
+  return <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">{count > 9 ? '9+' : count}</span>
 }
