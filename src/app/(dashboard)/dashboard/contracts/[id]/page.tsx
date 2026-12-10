@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, Save, Upload, ExternalLink, Plus, X, Sparkles, Send } from 'lucide-react'
+import { ArrowLeft, Printer, Save, Upload, ExternalLink, Plus, X, Sparkles, Send, Stamp } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { cn, fmtDate } from '@/lib/utils'
@@ -34,6 +34,8 @@ const isPdf = (url: string | null | undefined) => !!url && /\.pdf$/i.test(url.sp
 type Buyer = Party & { id: string; name: string; address: string | null }
 type Seller = Party & Bank & { id: string; name: string }
 
+type Seal = { seal: string; sign: string } // image URLs: the supplier's stamp and the director's signature
+
 export default function ContractPage() {
   const { id } = useParams<{ id: string }>()
   const [ship, setShip] = useState<Ship | null>(null)
@@ -48,6 +50,20 @@ export default function ContractPage() {
   const [note, setNote] = useState('')
   const [numbered, setNumbered] = useState<Numbered[]>([])
   const [sellers, setSellers] = useState<Seller[]>([])
+  const [seal, setSeal] = useState<Seal | null>(null)
+  const [stamped, setStamped] = useState(false)
+  // The supplier's stamp and signature: private bucket, staff only, <BIN>/seal.png and <BIN>/sign.png.
+  useEffect(() => {
+    let off = false
+    const load = async () => {
+      if (!bank.bin) return setSeal(null)
+      const { data } = await createClient().storage.from('stamps').createSignedUrls([`${bank.bin}/seal.png`, `${bank.bin}/sign.png`], 3600)
+      const [seal, sign] = (data ?? []).map(d => d.error ? null : d.signedUrl)
+      if (!off) setSeal(seal && sign ? { seal, sign } : null)
+    }
+    load()
+    return () => { off = true }
+  }, [bank.bin])
   const [refs, setRefs] = useState<Record<string, string[]>>({})
   useEffect(() => {
     createClient().from('reference_items').select('category, name').in('category', ['city', 'station', 'cargo']).order('name')
@@ -169,6 +185,7 @@ export default function ContractPage() {
         <PageAction icon={Send} variant="secondary" onClick={sendToClient} disabled={!!busy || !ship.contract_pdf}
           title={ship.contract_pdf ? 'Отправить PDF договора клиенту в WhatsApp' : 'Сначала загрузите PDF договора'}>{busy === 'send' ? 'Отправка…' : 'Клиенту'}</PageAction>
         <PageAction icon={Save} variant="secondary" onClick={save} disabled={!!busy}>{busy === 'save' ? 'Сохранение…' : 'Сохранить'}</PageAction>
+        {seal && <PageAction icon={Stamp} variant={stamped ? 'primary' : 'secondary'} onClick={() => { setStamped(!stamped); setView('doc') }}>{stamped ? 'Убрать печать' : 'С печатью'}</PageAction>}
         <PageAction icon={Printer} onClick={async () => { await save(); setView('doc'); setTimeout(() => window.print(), 50) }}>Печать / PDF</PageAction>
       </PageHeader>
 
@@ -238,7 +255,7 @@ export default function ContractPage() {
           )}
           {view === 'pdf' && ship.contract_pdf
             ? <iframe src={ship.contract_pdf} title="Загруженный договор" className="h-[80vh] w-full rounded-xl border border-slate-200 bg-white" />
-            : <Doc c={c} buyer={buyer} seller={seller} bank={bank} />}
+            : <Doc c={c} buyer={buyer} seller={seller} bank={bank} seal={stamped ? seal : null} />}
         </div>
       </div>
     </div>
@@ -274,7 +291,17 @@ function PartyForm<T extends Party & { id: string; name: string }>({ title, p, o
 }
 
 // Text follows the company's standard supply contract (договор поставки), sections 1–13 + specification.
-function Doc({ c, buyer, seller, bank }: { c: ContractData; buyer: Party; seller: Party; bank: Bank }) {
+// Stamp and signature laid over the supplier's signature line; the parent is position: relative.
+const Sealed = ({ seal, className }: { seal: Seal | null; className: string }) => seal && (
+  <span className={cn('pointer-events-none absolute block size-[34mm]', className)}>
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src={seal.sign} alt="" className="absolute left-[4mm] top-[2mm] h-[16mm] w-[24mm] object-contain" />
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src={seal.seal} alt="" className="absolute inset-0 size-full object-contain mix-blend-multiply" />
+  </span>
+)
+
+function Doc({ c, buyer, seller, bank, seal }: { c: ContractData; buyer: Party; seller: Party; bank: Bank; seal: Seal | null }) {
   const amount = contractTotal(c)
   const total = `${fmtMoney(amount)} (${amountInWords(amount, c.currency)})`
   const lead = (s: string | null) => s ? ` ${s},` : ','
@@ -349,7 +376,7 @@ function Doc({ c, buyer, seller, bank }: { c: ContractData; buyer: Party; seller
             <p className="font-bold">{role}:<br />{p.legal_name}</p>
             <p className="mt-2 whitespace-pre-line text-left">{p.requisites}</p>
             <p className="mt-6 font-bold">{p.legal_name}</p>
-            <p className="mt-4">_____________ / {p.signer_short}</p>
+            <p className="relative mt-4">_____________ / {p.signer_short}{p === seller && <Sealed seal={seal} className="-top-[12mm] left-0" />}</p>
             <p className="mt-2 font-bold">М.П.</p>
           </div>
         ))}
@@ -369,7 +396,7 @@ function Doc({ c, buyer, seller, bank }: { c: ContractData; buyer: Party; seller
         <p>4. Настоящая спецификация составлена в двух экземплярах, имеющих равную юридическую силу, по одному для каждой из сторон и является неотъемлемой частью договора.</p>
         {c.with_delivery && <p>5. Цена указана с учётом доставки Покупателю.</p>}
         <p>{c.with_delivery ? 6 : 5}. Пункт назначения: {c.address}</p>
-        <div className="mt-10 flex justify-between"><span>_____________ Покупатель</span><span>Поставщик _____________</span></div>
+        <div className={cn('mt-10 flex justify-between', seal && 'mb-[22mm]')}><span>_____________ Покупатель</span><span className="relative">Поставщик _____________<Sealed seal={seal} className="-top-[13mm] right-0" /></span></div>
       </div>
 
       {/* Счет на оплату — last page of every contract */}
@@ -392,7 +419,7 @@ function Doc({ c, buyer, seller, bank }: { c: ContractData; buyer: Party; seller
         </table>
         <p className="mt-2 text-right font-bold">Итого: {fmtMoney(amount)}<br />В том числе НДС: -</p>
         <p className="mt-2">Всего наименований {c.items.length}, на сумму {fmtMoney(amount)} {c.currency}<br /><b>Всего к оплате: {fmtMoney(amount)}</b></p>
-        <p className="mt-6 border-t-2 border-black pt-3"><b>Исполнитель</b> _______________________________ /{seller.signer_short?.toUpperCase()}/</p>
+        <p className={cn('relative mt-6 border-t-2 border-black pt-3', seal && 'mb-[20mm]')}><Sealed seal={seal} className="-top-[10mm] left-[24mm]" /><b>Исполнитель</b> _______________________________ /{seller.signer_short?.toUpperCase()}/</p>
       </div>
     </div>
   )
