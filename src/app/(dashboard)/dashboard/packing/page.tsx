@@ -76,8 +76,8 @@ export default function PackingPage() {
   // Quick look on top: the freshest containers of each step (not sent yet, then the last ones sent).
   const fresh = [...all].sort((a, b) => (b.departure_date ?? '9').localeCompare(a.departure_date ?? '9'))
   const quick = [
-    { key: 'list' as const, title: 'Нет листа', Icon: ClipboardList, empty: 'Все листы есть' },
-    { key: 'invoice' as const, title: 'Лист есть, нет инвойса', Icon: FileText, empty: 'Все инвойсы есть' },
+    { key: 'list' as const, title: 'Нужен упаковочный лист', Icon: ClipboardList, empty: 'Все листы есть' },
+    { key: 'invoice' as const, title: 'Нужен инвойс', Icon: FileText, empty: 'Все инвойсы есть' },
   ]
 
   // When the container left and how long the papers are overdue.

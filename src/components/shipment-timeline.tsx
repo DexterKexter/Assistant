@@ -1,7 +1,7 @@
 'use client'
 
 import { Fragment, useRef } from 'react'
-import { ClipboardList, Package, Truck, Anchor, MapPin, Flag, Stamp, CircleCheck } from 'lucide-react'
+import { ClipboardList, Clock, Package, Truck, Anchor, MapPin, Flag, Stamp, CircleCheck } from 'lucide-react'
 import { cn, fmtDate } from '@/lib/utils'
 import type { Shipment } from '@/types/database'
 
@@ -38,10 +38,20 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
   const done = !!(s.delivery_date || s.is_completed)
   const last = done ? steps.length - 1 : steps.reduce((acc, st, i) => (st.date ? i : acc), 0)
   const now = new Date()
+  // Door to door: from the first real date to delivery, or so far. Delivered without a date — unknown.
+  const start = steps.find(st => st.field && st.date)?.date
+  const end = s.delivery_date ?? (done ? null : now)
+  const total = start && end ? Math.max(0, Math.floor((new Date(end).getTime() - new Date(start).getTime()) / DAY)) : null
 
   return (
-    <div className="overflow-x-auto rounded-2xl bg-white px-4 pb-3 pt-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
-      <div className="flex min-w-[700px] items-start">
+    <div className="rounded-2xl bg-white px-4 pb-3 pt-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/[0.04]">
+      {total !== null && (
+        <p className="mb-3 flex items-center gap-1.5 text-[12.5px] text-slate-500">
+          <Clock className="size-4 shrink-0 text-slate-400" aria-hidden="true" />Общее время перевозки: <b className="font-semibold tabular-nums text-slate-900">{total} дн.</b>
+        </p>
+      )}
+      {/* The negative margins give the current step's ring room inside the scroller. */}
+      <div className="-m-1 overflow-x-auto p-1"><div className="flex min-w-[700px] items-start">
         {steps.map((st, i) => {
           const reached = i === 0 || (i <= last && (!!st.date || i === last))
           const skipped = i > 0 && i < last && !st.date
@@ -96,7 +106,7 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
             </Fragment>
           )
         })}
-      </div>
+      </div></div>
     </div>
   )
 }
