@@ -8,6 +8,7 @@ import { useProfile } from '@/lib/useProfile'
 import { Ship, ArrowRight, MapPin, Truck, Clock, CheckCircle2, Sparkles } from 'lucide-react'
 import { type Shipment } from '@/types/database'
 import { StatCard } from '@/components/stat-card'
+import { Office } from '@/components/office'
 import { ReportsSection } from './reports-section'
 
 const FleetMap = dynamic(() => import('@/components/fleet-map').then(m => ({ default: m.FleetMap })), {
@@ -44,6 +45,8 @@ export function DashboardView({ data }: { data: DashboardData }) {
 
   return (
     <div className="space-y-4 md:space-y-5">
+      <Office />
+
       <FleetMap />
 
       {hasRole('admin', 'manager') && (

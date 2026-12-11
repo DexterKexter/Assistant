@@ -1,0 +1,192 @@
+'use client'
+
+import { Fragment, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { Anchor, Factory, Flag, Package, Scale, Ship, Stamp, Truck, Users, Wallet, Warehouse } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { autoStage } from '@/lib/auto-delivery'
+import { contractStage, NOT_RF, plural, type ContractData } from '@/lib/contract'
+import { customsStage } from '@/lib/customs-job'
+import { packingNeeds } from '@/lib/packing-status'
+import { stageOf } from '@/lib/pipeline-stage'
+import { cn } from '@/lib/utils'
+
+type Ship = {
+  id: string; kind: string; client_id: string | null; sender_id: string | null; sender_name: string | null; manager_id: string | null; destination_city: string | null; is_completed: boolean | null
+  departure_date: string | null; export_date: string | null; via_date: string | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null
+  pre_border_at: string | null; bl_at: string | null; weight_tons: number | null; packing_list: unknown[] | null; packing_at: string | null; invoice_at: string | null; invoice_amount: number | null
+  declarant_request_at: string | null; declaration_at: string | null; contract_pdf: string | null; contract: ContractData | null; contract_at: string | null; paid_at: string | null; client_payment: number | null
+}
+type Person = { name: string; busy: string }
+// tone: act = our move now, wait = waiting on someone else, ok = fine.
+type Work = { label: string; n: number; href: string; tone: 'act' | 'wait' | 'ok' }
+type Room = { key: string; title: string; does: string; icon: typeof Ship; color: string; people: Person[]; work: Work[] }
+type Stop = { label: string; n: number; href?: string; icon: typeof Ship; outside?: boolean }
+type Office = { stops: Stop[]; rooms: Room[]; bosses: string[] }
+
+const COLS = 'id, kind, client_id, sender_id, sender_name, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment'
+const DOT = { act: 'bg-red-500', wait: 'bg-amber-500', ok: 'bg-emerald-500' }
+
+// Every number follows the same rule as the page it links to.
+async function load(): Promise<Office | null> {
+  const db = createClient()
+  const [ships, people, tasks, requests, links, paid] = await Promise.all([
+    db.from('shipments').select(COLS).is('delivery_date', null).limit(1000),
+    db.from('profiles').select('id, full_name, role').neq('role', 'client').order('created_at'),
+    db.from('tasks').select('assigned_to, assignees:task_assignees(user_id)').neq('status', 'done'),
+    db.from('cargo_requests').select('id', { count: 'exact', head: true }).eq('is_demo', false).is('shipment_id', null),
+    db.from('loading_links').select('shipment_id, submitted_at, expires_at').not('submitted_at', 'is', null),
+    db.from('transactions').select('shipment_id').eq('type', 'income').not('shipment_id', 'is', null),
+  ])
+  if (ships.error || people.error) return null
+  const open = ships.data as unknown as Ship[], active = open.filter(s => !s.is_completed), cargo = active.filter(s => s.kind === 'shipment')
+  const count = (list: Ship[], f: (s: Ship) => unknown) => list.filter(f).length
+  const different = (list: (string | null)[]) => new Set(list.filter(Boolean)).size
+
+  const byLink = new Set((links.data ?? []).map(l => l.shipment_id)), byTx = new Set((paid.data ?? []).map(t => t.shipment_id))
+  const needs = new Map(open.map(s => [s.id, packingNeeds(byLink.has(s.id) ? { ...s, packing_at: s.packing_at ?? 'link' } : s, [])]))
+  const listed = open.filter(s => s.kind === 'shipment' && (Number(s.weight_tons) > 0 || needs.get(s.id)!.list === 'have')) // «Списки»
+  const toRussia = cargo.filter(s => s.destination_city && !NOT_RF.includes(`"${s.destination_city}"`) && (!s.departure_date || s.departure_date >= '2026-01-01')) // «Договоры»
+  const atBorder = active.filter(s => s.arrival_date || s.customs_date), isPaid = (s: Ship) => s.paid_at || (s.client_payment ?? 0) > 0 || byTx.has(s.id)
+
+  const staff = (people.data ?? []) as { id: string; full_name: string | null; role: string }[]
+  const todo = new Map<string, number>()
+  for (const t of (tasks.data ?? []) as unknown as { assigned_to: string | null; assignees: { user_id: string }[] }[])
+    for (const id of new Set([t.assigned_to, ...t.assignees.map(a => a.user_id)])) if (id) todo.set(id, (todo.get(id) ?? 0) + 1)
+  const leads = (id: string) => count(active, s => s.manager_id === id)
+  // One desk per name: some people have two accounts.
+  const desks = (f: (p: (typeof staff)[number]) => boolean): Person[] => [...Map.groupBy(staff.filter(p => p.full_name && f(p)), p => p.full_name!)].map(([name, same]) => {
+    const sum = (n: (id: string) => number) => same.reduce((t, p) => t + n(p.id), 0)
+    const boxes = sum(leads), jobs = sum(id => todo.get(id) ?? 0)
+    return { name, busy: boxes ? `${boxes} конт.` : jobs ? `${jobs} ${plural(jobs, ['задача', 'задачи', 'задач'])}` : '' }
+  })
+  const road = active.filter(s => s.truck_date), onWay = cargo.filter(s => !s.truck_date)
+
+  return {
+    bosses: desks(p => p.role === 'admin').map(p => p.name),
+    stops: [
+      { label: 'Отправители', n: different(active.map(s => s.sender_id ?? s.sender_name)), icon: Factory, outside: true },
+      { label: 'Загрузка', n: count(onWay, s => stageOf(s) === 'loading'), href: '/dashboard/pipeline', icon: Package },
+      { label: 'Экспорт', n: count(onWay, s => stageOf(s) === 'export'), href: '/dashboard/pipeline', icon: Ship },
+      { label: 'Погранпереход', n: count(onWay, s => stageOf(s) === 'transit'), href: '/dashboard/pipeline', icon: Anchor },
+      { label: 'Граница РК', n: count(onWay, s => stageOf(s) === 'border'), href: '/dashboard/pipeline', icon: Flag },
+      { label: 'Таможня', n: count(active, s => !s.truck_date && stageOf(s) === 'customs'), href: '/dashboard/customs', icon: Stamp },
+      { label: 'Авто', n: road.length, href: '/dashboard/auto', icon: Truck },
+      { label: 'Клиенты', n: different(active.map(s => s.client_id)), href: '/dashboard/clients', icon: Users, outside: true },
+    ],
+    rooms: [
+      { key: 'logist', title: 'Логисты', does: 'Ведут контейнер от заявки до границы', icon: Warehouse, color: '#6366f1',
+        people: desks(p => p.role === 'manager' || (p.role === 'admin' && leads(p.id) > 0)), work: [
+          { label: 'Заявки у перевозчика', n: requests.count ?? 0, href: '/dashboard/pipeline', tone: 'wait' },
+          { label: 'Взять упаковочный лист', n: count(listed, s => needs.get(s.id)!.list !== 'have'), href: '/dashboard/packing', tone: 'act' },
+          { label: 'Перевозки в работе', n: cargo.length, href: '/dashboard/shipments', tone: 'ok' },
+        ] },
+      { key: 'declarant', title: 'Декларанты', does: 'Инвойсы, декларации, таможня', icon: Scale, color: '#f59e0b',
+        people: desks(p => p.role === 'declarant'), work: [
+          { label: 'Сделать инвойс', n: count(listed, s => needs.get(s.id)!.list === 'have' && !needs.get(s.id)!.invoice), href: '/dashboard/packing', tone: 'act' },
+          { label: 'Сделать декларацию', n: count(open, s => s.declarant_request_at && !s.declaration_at), href: '/dashboard/customs', tone: 'act' },
+          { label: 'На таможне', n: count(active, s => (s.kind === 'customs' || s.arrival_date || s.pre_border_at || s.bl_at) && customsStage(s) === 'customs'), href: '/dashboard/customs', tone: 'wait' },
+        ] },
+      { key: 'auto', title: 'Автоперевозка', does: 'Везут с границы до клиента', icon: Truck, color: '#14b8a6',
+        people: desks(p => p.role === 'auto'), work: [
+          { label: 'Найти машину', n: count(active, s => autoStage(s) === 'waiting' && s.release_date), href: '/dashboard/auto', tone: 'act' },
+          { label: 'Ещё на таможне', n: count(active, s => autoStage(s) === 'waiting' && !s.release_date), href: '/dashboard/auto', tone: 'wait' },
+          { label: 'Машины в пути', n: road.length, href: '/dashboard/auto', tone: 'ok' },
+        ] },
+      { key: 'accountant', title: 'Бухгалтерия', does: 'Договоры и оплата', icon: Wallet, color: '#8b5cf6',
+        people: desks(p => p.role === 'accountant'), work: [
+          { label: 'Сделать договор', n: count(toRussia, s => contractStage(s) === 'todo' && !s.contract && !s.contract_at && needs.get(s.id)!.done), href: '/dashboard/contracts', tone: 'act' },
+          { label: 'Ждём подпись клиента', n: count(toRussia, s => contractStage(s) === 'wait'), href: '/dashboard/contracts', tone: 'wait' },
+          { label: 'Груз пришёл, нет оплаты', n: count(atBorder, s => !isPaid(s)), href: '/dashboard/finance/shipments', tone: 'act' },
+        ] },
+    ],
+  }
+}
+
+// One person at a desk; the pile of paper on it grows with what the room still has to do.
+function Desk({ person, color, paper }: { person: Person; color: string; paper: number }) {
+  return (
+    <div className="min-w-[70px] max-w-[88px] flex-1 text-center">
+      <svg viewBox="0 0 84 76" className="w-full" aria-hidden="true">
+        <rect x="24" y="30" width="36" height="32" rx="10" fill="#cbd5e1" />
+        <path d="M20 66c0-17 9-25 22-25s22 8 22 25z" fill={color} />
+        <circle cx="42" cy="24" r="15" fill="#fff" stroke={color} strokeWidth="2.5" />
+        <text x="42" y="29.5" textAnchor="middle" fontSize="15" fontWeight="700" fill="#334155">{person.name[0].toUpperCase()}</text>
+        <rect x="29" y="46" width="26" height="17" rx="2.5" fill="#475569" /><circle cx="42" cy="54.5" r="2" fill="#94a3b8" />
+        {Array.from({ length: paper }, (_, i) => <rect key={i} x={63 + (i % 2)} y={60 - i * 3} width="15" height="2.4" rx=".8" fill="#fff" stroke="#94a3b8" strokeWidth=".6" />)}
+        <rect x="2" y="63" width="80" height="5" rx="2" fill="#94a3b8" /><path d="M9 68v8M75 68v8" stroke="#94a3b8" strokeWidth="3" />
+      </svg>
+      <p className="truncate text-[12px] font-medium leading-4 text-slate-800" title={person.name}>{person.name.split(' ')[0]}</p>
+      <p className="h-4 truncate text-[11px] leading-4 tabular-nums text-slate-500">{person.busy}</p>
+    </div>
+  )
+}
+
+// «Офис» on the overview: the cargo's way on top, under it the departments — who sits there and what is on their desks.
+export function Office() {
+  const [office, setOffice] = useState<Office | null | undefined>()
+  useEffect(() => { load().then(setOffice) }, [])
+  if (office === null) return null
+  if (!office) return <div className="skeleton h-[420px] w-full rounded-2xl" />
+
+  return (
+    <section className="rounded-2xl bg-slate-100 p-2" aria-label="Офис">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-2 pb-2 pt-1.5">
+        <h2 className="font-heading text-[14px] font-semibold text-slate-900">Как работает компания</h2>
+        {office.bosses.length > 0 && <p className="text-[12px] text-slate-500">Руководство: <span className="font-medium text-slate-700">{office.bosses.join(', ')}</span></p>}
+      </div>
+
+      <div className="overflow-x-auto rounded-xl bg-white shadow-sm">
+        <div className="relative flex min-w-[720px] px-2 py-4">
+          <style>{'@keyframes office-road{from{left:6%}to{left:94%}}'}</style>
+          <div className="absolute inset-x-[6%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
+          <div className="absolute top-[31px] h-2.5 w-5 -translate-x-1/2 animate-[office-road_14s_linear_infinite] rounded-[3px] bg-indigo-500 motion-reduce:hidden" aria-hidden="true" />
+          {office.stops.map(s => {
+            const body = <>
+              <span className={cn('relative flex size-10 items-center justify-center rounded-full', s.outside ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 ring-4 ring-white')}><s.icon className="size-[18px]" aria-hidden="true" /></span>
+              <span className="mt-1.5 text-[17px] font-bold leading-5 tabular-nums text-slate-900 font-heading">{s.n}</span>
+              <span className="text-[12px] text-slate-500">{s.label}</span>
+            </>
+            const cls = 'flex flex-1 flex-col items-center rounded-xl'
+            return <Fragment key={s.label}>{s.href ? <Link href={s.href} className={cn(cls, 'hover:[&>span:last-child]:text-slate-900')}>{body}</Link> : <div className={cls}>{body}</div>}</Fragment>
+          })}
+        </div>
+      </div>
+
+      <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {office.rooms.map(r => {
+          const act = r.work.reduce((t, w) => t + (w.tone === 'act' ? w.n : 0), 0)
+          return (
+            <div key={r.key} className="flex min-w-0 flex-col rounded-xl bg-white p-2 shadow-sm">
+              <div className="flex items-center gap-2.5 px-1.5 pb-2 pt-1">
+                <r.icon className="size-[18px] shrink-0 text-slate-500" aria-hidden="true" />
+                <div className="min-w-0">
+                  <h3 className="truncate text-[14px] font-semibold leading-5 text-slate-900">{r.title}</h3>
+                  <p className="truncate text-[12px] leading-4 text-slate-500">{r.does}</p>
+                </div>
+              </div>
+              <div className="flex justify-center gap-1 overflow-x-auto rounded-lg bg-slate-100 px-2 pb-1.5 pt-3">
+                {r.people.length ? r.people.map(p => <Desk key={p.name} person={p} color={r.color} paper={Math.min(8, Math.ceil(act / 3))} />)
+                  : <p className="py-10 text-[13px] text-slate-500">Никого нет</p>}
+              </div>
+              <ul className="mt-1.5">
+                {r.work.map(w => (
+                  <li key={w.label}>
+                    <Link href={w.href} className="flex h-9 items-center gap-2 rounded-lg px-1.5 text-[13px] hover:bg-slate-100">
+                      <span className={cn('size-2 shrink-0 rounded-full', w.n ? DOT[w.tone] : 'bg-slate-300')} aria-hidden="true" />
+                      <span className={cn('min-w-0 flex-1 truncate', w.n ? 'text-slate-800' : 'text-slate-500')}>{w.label}</span>
+                      <b className={cn('tabular-nums', w.n ? 'text-slate-900' : 'font-medium text-slate-400')}>{w.n}</b>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        })}
+      </div>
+      <p className="flex flex-wrap gap-x-4 gap-y-1 px-2 pb-1 pt-2.5 text-[12px] text-slate-500">
+        {([['act', 'надо сделать'], ['wait', 'ждём'], ['ok', 'в работе']] as const).map(([tone, text]) => <span key={tone} className="flex items-center gap-1.5"><span className={cn('size-2 rounded-full', DOT[tone])} aria-hidden="true" />{text}</span>)}
+      </p>
+    </section>
+  )
+}
