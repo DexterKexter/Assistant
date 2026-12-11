@@ -19,15 +19,17 @@ export async function toDeclarants(db: SupabaseClient, shipmentId: string, items
   const chats = [...(people ?? []).sort((a, b) => Number(b.id === manager) - Number(a.id === manager)).map(p => p.telegram_id), RASTAMOZHKA_CHAT]
   const t = itemsTotal(items)
   const text = [
-    `${items.length || files || !invoices ? `📋 Загрузочный лист ${again ? 'обновлён' : 'пришёл'}` : '🧾 Инвойс пришёл'} — ${s.container_number || 'без номера'}${s.container_size ? ` (${s.container_size}')` : ''}`,
-    `Клиент: ${client?.name ?? '—'}`,
-    `Маршрут: ${[s.origin, s.destination_station, s.destination_city].filter(Boolean).join(' → ') || '—'}`,
-    ...(s.cargo_description ? [`Груз: ${s.cargo_description}`] : []),
-    ...(items.length ? [`Позиций: ${t.rows} · мест: ${t.qty.toLocaleString('ru-RU')}${t.weight ? ` · ${t.weight.toLocaleString('ru-RU')} кг` : ''}`] : []),
-    ...(files ? [`Файлов: ${files}`] : []),
-    ...(invoices ? [`Инвойс: ${invoices} файл.`] : []),
+    items.length || files || !invoices ? `📋 ${again ? 'Обновлён' : 'Пришёл'} загрузочный лист` : '🧾 Пришёл инвойс',
     '',
-    'Нужно подготовить декларацию · карточка на сайте → Таможня',
+    `📦 ${s.container_number || 'без номера'}${s.container_size ? ` · ${s.container_size}'` : ''}`,
+    `👤 ${client?.name ?? '—'}`,
+    `📍 ${[s.origin, s.destination_station, s.destination_city].filter(Boolean).join(' → ') || '—'}`,
+    ...(s.cargo_description ? [`🏷 Груз: ${s.cargo_description}`] : []),
+    ...(items.length ? [`⚖️ Позиций: ${t.rows} · мест: ${t.qty.toLocaleString('ru-RU')}${t.weight ? ` · ${t.weight.toLocaleString('ru-RU')} кг` : ''}`] : []),
+    ...(files ? [`📎 Файлов: ${files}`] : []),
+    ...(invoices ? [`🧾 Файлов инвойса: ${invoices}`] : []),
+    '',
+    '📝 Подготовьте декларацию: на сайте, раздел «Таможня»',
   ].join('\n')
   for (const chat_id of chats) await tg('sendMessage', { chat_id, text }).catch(() => {})
 }
