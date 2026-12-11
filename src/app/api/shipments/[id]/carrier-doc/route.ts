@@ -1,7 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
+import { toEnglish } from '@/lib/english-doc'
 import { tgSendFile } from '@/lib/telegram'
 
-// An invoice or packing list attached to a shipment is posted to its carrier's Telegram group as «Упаковочный лист».
+export const maxDuration = 120 // the translation
+
+// An invoice or packing list attached to a shipment is posted to its carrier's Telegram group as «Packing list», translated to English.
 // User session: RLS decides who may read the shipment and carrier.
 export async function POST(req: Request, ctx: RouteContext<'/api/shipments/[id]/carrier-doc'>) {
   const { id } = await ctx.params
@@ -15,8 +18,10 @@ export async function POST(req: Request, ctx: RouteContext<'/api/shipments/[id]/
 
   const file = await fetch(url)
   if (!file.ok) return new Response('file not found', { status: 502 })
-  const ext = new URL(url).pathname.match(/\.\w+$/)?.[0] ?? ''
-  const name = `Упаковочный лист ${s.container_number ?? ''}`.trim()
-  const res = await tgSendFile(chat, name + ext, new Uint8Array(await file.arrayBuffer()), `📦 ${name}`)
+  const original = { ext: new URL(url).pathname.match(/\.\w+$/)?.[0].toLowerCase() ?? '', bytes: new Uint8Array(await file.arrayBuffer()) }
+  // Not translated (an old .xls, the model is down): the carrier still gets the paper, as it is.
+  const doc = (await toEnglish(original.bytes, original.ext).catch(e => { console.error('carrier doc in English', e); return null })) ?? original
+  const name = `Packing list ${s.container_number ?? ''}`.trim()
+  const res = await tgSendFile(chat, name + doc.ext, doc.bytes, `📦 ${name}`)
   return Response.json({ sent: res.ok })
 }
