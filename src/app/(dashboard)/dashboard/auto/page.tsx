@@ -180,7 +180,7 @@ export default function AutoPage() {
   const left = all.filter(r => autoStage(r) === 'truck').sort((a, b) => b.truck_date!.localeCompare(a.truck_date!) || b.updated_at.localeCompare(a.updated_at))
   const longest = [...ready].sort((a, b) => a.release_date!.localeCompare(b.release_date!))
   const quick = [
-    { title: 'Уехали последними', Icon: Truck, key: 'truck' as const, items: left, empty: 'В пути никого нет' },
+    { title: 'Недавно отправленные', Icon: Truck, key: 'truck' as const, items: left, empty: 'В пути никого нет' },
     { title: 'Уже ждут машину', Icon: Hourglass, key: 'waiting' as const, items: longest, empty: 'Все выпущенные уехали' },
   ]
   const roadDays = maxDays(left.map(r => r.truck_date))
