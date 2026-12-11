@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Anchor, CircleCheck, FileSignature, Hourglass, Package, Scale, Ship, Stamp, Truck, Wallet, Warehouse } from 'lucide-react'
+import { Anchor, CircleCheck, ClipboardList, FileSignature, Hourglass, Package, Scale, Ship, Stamp, Truck, Wallet, Warehouse } from 'lucide-react'
 import { StopDialog, type Box, type Stop } from '@/components/office-stop'
 import { createClient } from '@/lib/supabase/client'
 import { autoStage } from '@/lib/auto-delivery'
@@ -19,6 +19,10 @@ type Ship = {
   declarant_request_at: string | null; declaration_at: string | null; contract_pdf: string | null; contract: ContractData | null; contract_at: string | null; paid_at: string | null; client_payment: number | null
   container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; port: string | null; via: string | null; tracking_status: string | null; loading_date: string | null; delivery_date: string | null; truck_number: string | null
   client: { name: string } | null; carrier: { name: string } | null
+}
+type Request = {
+  id: string; request_number: number; created_at: string; client_name: string | null; origin: string | null; destination: string | null; container_size: number | null; container_number: string | null
+  carrier_message_id: number | null; carrier_accepted_at: string | null; carrier_provided_at: string | null; carrier: { name: string } | null
 }
 type Person = { name: string; busy: string }
 // tone: act = our move now, wait = waiting on someone else, ok = fine.
@@ -40,7 +44,7 @@ async function load(): Promise<Office | null> {
     db.from('shipments').select(COLS).is('delivery_date', null).limit(1000),
     db.from('profiles').select('id, full_name, role').neq('role', 'client').order('created_at'),
     db.from('tasks').select('assigned_to, assignees:task_assignees(user_id)').neq('status', 'done'),
-    db.from('cargo_requests').select('id', { count: 'exact', head: true }).eq('is_demo', false).is('shipment_id', null),
+    db.from('cargo_requests').select('id, request_number, created_at, client_name, origin, destination, container_size, loading_date, container_number, carrier_message_id, carrier_accepted_at, carrier_provided_at, carrier:carriers(name)').eq('is_demo', false).is('shipment_id', null).limit(200),
     db.from('loading_links').select('shipment_id, submitted_at, expires_at').not('submitted_at', 'is', null),
     db.from('transactions').select('shipment_id').eq('type', 'income').not('shipment_id', 'is', null),
     db.from('shipments').select(COLS).gte('delivery_date', month).limit(1000),
@@ -69,9 +73,16 @@ async function load(): Promise<Office | null> {
   const road = active.filter(s => s.truck_date), waiting = active.filter(s => autoStage(s) === 'waiting' && s.release_date)
   const customs = active.filter(s => (s.kind === 'customs' || s.arrival_date || s.customs_date || s.pre_border_at || s.bl_at) && customsStage(s) === 'customs') // at the border or in customs, like «Таможня»
   // Each container stands at one stop only: released ones wait for a truck, they are no longer at the border.
+  const asked = ((requests.data ?? []) as unknown as Request[]).map((r): Box => {
+    const date = new Date(r.created_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }), age = between(date, today)
+    return {
+      id: r.id, number: r.container_number || `Заявка №${String(r.request_number).padStart(4, '0')}`, size: r.container_size, client: r.client_name || 'Клиент не указан', carrier: r.carrier?.name ?? 'Перевозчик не выбран',
+      route: [r.origin, r.destination].filter(Boolean).join(' → ') || 'Маршрут не указан', date, days: age, age,
+      where: r.carrier_provided_at ? 'Контейнер предоставлен' : r.carrier_accepted_at ? 'Перевозчик принял' : r.carrier_message_id ? 'Ждём ответа перевозчика' : 'Не отправлена перевозчику',
+    }
+  })
   const onWay = cargo.filter(s => !s.truck_date && !waiting.includes(s))
 
-  const between = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000))
   const box = (s: Ship, date: string | null, where: string): Box => ({
     id: s.id, number: s.container_number || 'Без номера', size: s.container_size, client: s.client?.name ?? 'Клиент не указан', carrier: s.carrier?.name ?? '',
     route: [s.origin, s.destination_city ?? s.destination_station].filter(Boolean).join(' → ') || 'Маршрут не указан', where, date, days: date ? between(date, today) : null, age: date ? between(date, today) : null,
@@ -79,6 +90,7 @@ async function load(): Promise<Office | null> {
 
   return {
     stops: [
+      { label: 'Заявки', href: '/dashboard/pipeline', icon: ClipboardList, since: 'От', spent: 'ждут', late: 'Долго ждут', boxes: asked, requests: true },
       { label: 'Загружаются', href: '/dashboard/pipeline', icon: Package, since: 'С', spent: 'на загрузке', limit: LOADING_DAYS,
         boxes: onWay.filter(s => stageOf(s) === 'loading').map(s => box(s, s.loading_date, '')) },
       { label: 'Экспортированы', href: '/dashboard/pipeline', icon: Ship, since: 'Выехал', spent: 'в пути',
@@ -97,7 +109,7 @@ async function load(): Promise<Office | null> {
     rooms: [
       { key: 'logist', title: 'Логисты', does: 'От заявки до границы', icon: Warehouse, color: '#6366f1',
         people: desks(p => (p.role === 'manager' && !p.id.startsWith('7cb1c00f')) || /* not a logist: a second account */ (p.role === 'admin' && leads(p.id) > 0)), work: [
-          { label: 'Заявки у перевозчика', n: requests.count ?? 0, href: '/dashboard/pipeline', tone: 'wait' },
+          { label: 'Заявки у перевозчика', n: asked.length, href: '/dashboard/pipeline', tone: 'wait' },
           { label: 'Взять упак. лист', n: count(listed, s => needs.get(s.id)!.list !== 'have'), href: '/dashboard/packing', tone: 'act' },
           { label: 'Перевозки в работе', n: cargo.length, href: '/dashboard/shipments', tone: 'ok' },
         ] },
@@ -129,6 +141,8 @@ async function load(): Promise<Office | null> {
   }
 }
 
+const between = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000)) // days
+
 // First name; a surname written first (…ов, …ева) is skipped.
 const short = (name: string) => name.split(' ').find(w => !/(ов|ев|ин)а?$/i.test(w)) ?? name
 
@@ -155,7 +169,8 @@ function Desk({ person, color, paper }: { person: Person; color: string; paper: 
 export function Office() {
   const [office, setOffice] = useState<Office | null | undefined>()
   const [stop, setStop] = useState<Stop | null>(null)
-  useEffect(() => { load().then(setOffice) }, [])
+  const reload = () => { load().then(setOffice) }
+  useEffect(reload, [])
   if (office === null) return null
   if (!office) return <div className="skeleton h-[420px] w-full rounded-2xl" />
 
@@ -164,9 +179,9 @@ export function Office() {
       <h2 className="px-2 pb-2 pt-1.5 font-heading text-[14px] font-semibold text-slate-900">Как работает компания</h2>
 
       <div className="overflow-x-auto rounded-xl bg-white shadow-sm">
-        <div className="relative flex min-w-[680px] px-2 py-4">
-          <style>{'@keyframes office-road{from{left:7%}to{left:93%}}'}</style>
-          <div className="absolute inset-x-[7%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
+        <div className="relative flex min-w-[760px] px-2 py-4">
+          <style>{'@keyframes office-road{from{left:6%}to{left:94%}}'}</style>
+          <div className="absolute inset-x-[6%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
           <div className="absolute top-[31px] h-2.5 w-5 -translate-x-1/2 animate-[office-road_14s_linear_infinite] rounded-[3px] bg-indigo-500 motion-reduce:hidden" aria-hidden="true" />
           {office.stops.map(s => (
             <button key={s.label} type="button" onClick={() => setStop(s)} className="flex flex-1 flex-col items-center rounded-xl hover:[&>span:last-child]:text-slate-900">
@@ -213,7 +228,7 @@ export function Office() {
         {([['act', 'надо сделать'], ['wait', 'ждём'], ['ok', 'в работе']] as const).map(([tone, text]) => <span key={tone} className="flex items-center gap-1.5"><span className={cn('size-2 rounded-full', DOT[tone])} aria-hidden="true" />{text}</span>)}
       </p>
 
-      {stop && <StopDialog stop={stop} onClose={() => setStop(null)} />}
+      {stop && <StopDialog stop={stop} onClose={() => setStop(null)} onChanged={() => { setStop(null); reload() }} />}
     </section>
   )
 }

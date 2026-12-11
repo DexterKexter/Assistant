@@ -3,24 +3,33 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, CalendarDays, ChevronRight, Clock, Package, type LucideIcon } from 'lucide-react'
+import { CargoRequestDialog } from '@/components/cargo-request-dialog'
 import { Chip } from '@/components/chip'
 import { FilterTabs, SearchInput } from '@/components/filter-bar'
 import { StatCard } from '@/components/stat-card'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { CARGO_REQUEST_SELECT, type CargoRequest } from '@/lib/cargo-requests'
 import { useShipmentModal } from '@/lib/shipment-modal'
+import { createClient } from '@/lib/supabase/client'
 import { cn, fmtDate } from '@/lib/utils'
 
 export type Box = { id: string; number: string; size: number | null; client: string; route: string; carrier: string; where: string; date: string | null; days: number | null; age: number | null }
-// limit: days allowed here, when there is a set norm; late: name of the «too long» tab.
+// requests: the boxes are cargo requests, not shipments yet; limit: days allowed here, when there is a set norm; late: name of the «too long» tab.
 // since: what the date means; spent: what the days mean.
 // age = days since `date`; days = the number shown (the whole trip for delivered ones, otherwise the same).
-export type Stop = { label: string; href: string; icon: LucideIcon; since: string; spent: string; limit?: number; late?: string; boxes: Box[] }
+export type Stop = { label: string; href: string; icon: LucideIcon; since: string; spent: string; limit?: number; late?: string; boxes: Box[]; requests?: boolean }
 
 const FRESH = 7
 
 // Containers standing at one stop of the «Офис» strip. A row opens the shipment; closing it brings this list back.
-export function StopDialog({ stop, onClose }: { stop: Stop; onClose: () => void }) {
+export function StopDialog({ stop, onClose, onChanged }: { stop: Stop; onClose: () => void; onChanged: () => void }) {
   const { openShipment, selectedId } = useShipmentModal()
+  const [request, setRequest] = useState<CargoRequest | null>(null)
+  const open = async (id: string) => {
+    if (!stop.requests) return openShipment(id)
+    const { data } = await createClient().from('cargo_requests').select(CARGO_REQUEST_SELECT).eq('id', id).single()
+    if (data) setRequest(data as CargoRequest)
+  }
   const [find, setFind] = useState('')
   const [tab, setTab] = useState<'all' | 'late' | 'fresh'>('all')
   const boxes = [...stop.boxes].sort((a, b) => (b.days ?? -1) - (a.days ?? -1))
@@ -34,7 +43,7 @@ export function StopDialog({ stop, onClose }: { stop: Stop; onClose: () => void 
   const shown = picked.filter(b => `${b.number} ${b.client} ${b.route} ${b.carrier} ${b.where}`.toLowerCase().includes(q))
 
   return (
-    <Dialog open={!selectedId} onOpenChange={open => { if (!open) onClose() }}>
+    <><Dialog open={!selectedId && !request} onOpenChange={on => { if (!on) onClose() }}>
       <DialogContent className="flex max-h-[88dvh] flex-col gap-3 p-3 sm:max-w-3xl sm:p-4">
         <div className="flex items-center gap-3 pr-9">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600"><stop.icon className="size-[18px]" aria-hidden="true" /></span>
@@ -68,7 +77,7 @@ export function StopDialog({ stop, onClose }: { stop: Stop; onClose: () => void 
             <ul className="space-y-1">
               {shown.map(b => (
                 <li key={b.id}>
-                  <button type="button" onClick={() => openShipment(b.id)} className="flex w-full items-center gap-3 rounded-xl bg-white px-3 py-2.5 text-left transition-shadow hover:shadow-sm">
+                  <button type="button" onClick={() => open(b.id)} className="flex w-full items-center gap-3 rounded-xl bg-white px-3 py-2.5 text-left transition-shadow hover:shadow-sm">
                     <span className="grid min-w-0 flex-1 gap-x-4 gap-y-1 sm:grid-cols-[1.15fr_1.3fr_1fr]">
                       <span className="min-w-0">
                         <span className="flex items-center gap-1.5"><span className="truncate font-mono text-[13px] font-semibold text-slate-900">{b.number}</span>{b.size && <Chip>{b.size}</Chip>}</span>
@@ -90,9 +99,10 @@ export function StopDialog({ stop, onClose }: { stop: Stop; onClose: () => void 
                 </li>
               ))}
             </ul>
-          ) : <p className="py-10 text-center text-[13px] text-slate-500">{q ? 'Ничего не нашли' : tab === 'late' ? 'Никто не опаздывает' : 'Здесь пока нет контейнеров'}</p>}
+          ) : <p className="py-10 text-center text-[13px] text-slate-500">{q ? 'Ничего не нашли' : tab === 'late' ? 'Никто не опаздывает' : stop.requests ? 'Новых заявок нет' : 'Здесь пока нет контейнеров'}</p>}
         </div>
       </DialogContent>
     </Dialog>
+    <CargoRequestDialog request={request} onClose={() => setRequest(null)} onChanged={onChanged} /></>
   )
 }

@@ -47,7 +47,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
     <div className="space-y-4 md:space-y-5">
       <Office />
 
-      <FleetMap />
+      <div className="isolate"><FleetMap /></div> {/* keep the map under windows opened over the page */}
 
       {hasRole('admin', 'manager') && (
         <Link href="/dashboard/agent"
