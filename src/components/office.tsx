@@ -71,13 +71,13 @@ async function load(): Promise<Office | null> {
 
   return {
     stops: [
-      { label: 'Загрузка', n: count(onWay, s => stageOf(s) === 'loading'), href: '/dashboard/pipeline', icon: Package },
-      { label: 'Экспорт', n: count(onWay, s => stageOf(s) === 'export'), href: '/dashboard/pipeline', icon: Ship },
-      { label: 'Погранпереход', n: count(onWay, s => stageOf(s) === 'transit'), href: '/dashboard/pipeline', icon: Anchor },
-      { label: 'Граница и таможня', n: customs.length, href: '/dashboard/customs', icon: Stamp },
+      { label: 'Загружаются', n: count(onWay, s => stageOf(s) === 'loading'), href: '/dashboard/pipeline', icon: Package },
+      { label: 'Экспортированы', n: count(onWay, s => stageOf(s) === 'export'), href: '/dashboard/pipeline', icon: Ship },
+      { label: 'На погранпереходе', n: count(onWay, s => stageOf(s) === 'transit'), href: '/dashboard/pipeline', icon: Anchor },
+      { label: 'На границе и таможне', n: customs.length, href: '/dashboard/customs', icon: Stamp },
       { label: 'Ждут авто', n: waiting.length, href: '/dashboard/auto', icon: Hourglass },
-      { label: 'Авто в пути', n: road.length, href: '/dashboard/auto', icon: Truck },
-      { label: 'Доставлено за месяц', n: delivered.count ?? 0, href: '/dashboard/shipments?status=delivered', icon: CircleCheck },
+      { label: 'Едут на авто', n: road.length, href: '/dashboard/auto', icon: Truck },
+      { label: 'Доставлены за месяц', n: delivered.count ?? 0, href: '/dashboard/shipments?status=delivered', icon: CircleCheck },
     ],
     rooms: [
       { key: 'logist', title: 'Логисты', does: 'От заявки до границы', icon: Warehouse, color: '#6366f1',
