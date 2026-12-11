@@ -1,25 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope, Inter, JetBrains_Mono } from "next/font/google";
+import { preload } from "react-dom";
+import "./fonts/fonts.css";
 import "./globals.css";
 import { PWARegister } from "@/components/pwa-register";
-
-const manrope = Manrope({
-  variable: "--font-heading",
-  subsets: ["latin", "cyrillic"],
-  weight: ["500", "600", "700", "800"],
-});
-
-const inter = Inter({
-  variable: "--font-sans",
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const mono = JetBrains_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-});
+import inter from "./fonts/inter-latin.woff2";
+import interCyrillic from "./fonts/inter-cyrillic.woff2";
+import manrope from "./fonts/manrope-latin.woff2";
+import manropeCyrillic from "./fonts/manrope-cyrillic.woff2";
+import mono from "./fonts/jetbrains-mono-latin.woff2";
 
 export const metadata: Metadata = {
   title: "Logistics — Панель управления",
@@ -62,11 +50,11 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  for (const font of [inter, interCyrillic, manrope, manropeCyrillic, mono]) {
+    preload(font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
+  }
   return (
-    <html
-      lang="ru"
-      className={`${manrope.variable} ${inter.variable} ${mono.variable} h-full antialiased`}
-    >
+    <html lang="ru" className="h-full antialiased">
       <body className="min-h-full flex flex-col font-sans">
         <PWARegister />
         {children}

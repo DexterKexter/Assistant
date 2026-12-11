@@ -1,7 +1,3 @@
-import { Roboto_Condensed } from 'next/font/google'
-
-const containerMarkingFont = Roboto_Condensed({ subsets: ['latin'], weight: '700' })
-
 const TYPE_COLORS: Record<string, string> = {
   'Выкупной': '#6366f1',
   'Возвратный': '#f59e0b',
@@ -80,7 +76,7 @@ export function ContainerArt({ size, color, number }: { size: string; color: str
         </g>
       ))}
       <text x="38" y="116" fill="#fff" fontFamily="monospace" fontSize="10" fontWeight="700">{size} FT</text>
-      {containerNumber && numberParts && <g fill="#fff" className={containerMarkingFont.className} fontWeight="700" fontSize="12">
+      {containerNumber && numberParts && <g fill="#fff" fontFamily='"Roboto Condensed", "Roboto Condensed Fallback"' fontWeight="700" fontSize="12">
         <text x="137" y="86">{numberParts[1]}</text>
         <text x="182" y="86">{numberParts[2]}</text>
         {numberParts[3] && <>
