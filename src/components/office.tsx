@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Anchor, FileSignature, Flag, Package, Scale, Ship, Stamp, Truck, Users, Wallet, Warehouse } from 'lucide-react'
+import { Anchor, CircleCheck, FileSignature, Flag, Hourglass, Package, Scale, Ship, Stamp, Truck, Users, Wallet, Warehouse } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { autoStage } from '@/lib/auto-delivery'
 import { contractStage, NOT_RF, plural, type ContractData } from '@/lib/contract'
@@ -33,13 +33,15 @@ const DOT = { act: 'bg-red-500', wait: 'bg-amber-500', ok: 'bg-emerald-500' }
 // Every number follows the same rule as the page it links to.
 async function load(): Promise<Office | null> {
   const db = createClient()
-  const [ships, people, tasks, requests, links, paid] = await Promise.all([
+  const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }).slice(0, 8) + '01'
+  const [ships, people, tasks, requests, links, paid, delivered] = await Promise.all([
     db.from('shipments').select(COLS).is('delivery_date', null).limit(1000),
     db.from('profiles').select('id, full_name, role').neq('role', 'client').order('created_at'),
     db.from('tasks').select('assigned_to, assignees:task_assignees(user_id)').neq('status', 'done'),
     db.from('cargo_requests').select('id', { count: 'exact', head: true }).eq('is_demo', false).is('shipment_id', null),
     db.from('loading_links').select('shipment_id, submitted_at, expires_at').not('submitted_at', 'is', null),
     db.from('transactions').select('shipment_id').eq('type', 'income').not('shipment_id', 'is', null),
+    db.from('shipments').select('id', { count: 'exact', head: true }).gte('delivery_date', month),
   ])
   if (ships.error || people.error) return null
   const open = ships.data as unknown as Ship[], active = open.filter(s => !s.is_completed), cargo = active.filter(s => s.kind === 'shipment')
@@ -63,7 +65,9 @@ async function load(): Promise<Office | null> {
     const boxes = sum(leads), jobs = sum(id => todo.get(id) ?? 0)
     return { name, busy: boxes ? `${boxes} конт.` : jobs ? `${jobs} ${plural(jobs, ['задача', 'задачи', 'задач'])}` : '' }
   })
-  const road = active.filter(s => s.truck_date), onWay = cargo.filter(s => !s.truck_date)
+  const road = active.filter(s => s.truck_date), waiting = active.filter(s => autoStage(s) === 'waiting' && s.release_date)
+  // Each container stands at one stop only: released ones wait for a truck, they are no longer at the border.
+  const onWay = cargo.filter(s => !s.truck_date && !waiting.includes(s))
 
   return {
     stops: [
@@ -71,8 +75,10 @@ async function load(): Promise<Office | null> {
       { label: 'Экспорт', n: count(onWay, s => stageOf(s) === 'export'), href: '/dashboard/pipeline', icon: Ship },
       { label: 'Погранпереход', n: count(onWay, s => stageOf(s) === 'transit'), href: '/dashboard/pipeline', icon: Anchor },
       { label: 'Граница РК', n: count(onWay, s => stageOf(s) === 'border'), href: '/dashboard/pipeline', icon: Flag },
-      { label: 'Таможня', n: count(active, s => !s.truck_date && stageOf(s) === 'customs'), href: '/dashboard/customs', icon: Stamp },
-      { label: 'Авто', n: road.length, href: '/dashboard/auto', icon: Truck },
+      { label: 'Таможня', n: count(active, s => !s.truck_date && !waiting.includes(s) && stageOf(s) === 'customs'), href: '/dashboard/customs', icon: Stamp },
+      { label: 'Ждут авто', n: waiting.length, href: '/dashboard/auto', icon: Hourglass },
+      { label: 'Авто в пути', n: road.length, href: '/dashboard/auto', icon: Truck },
+      { label: 'Доставлено за месяц', n: delivered.count ?? 0, href: '/dashboard/shipments?status=delivered', icon: CircleCheck },
       { label: 'Клиенты', n: different(active.map(s => s.client_id)), href: '/dashboard/clients', icon: Users, outside: true },
     ],
     rooms: [
@@ -102,7 +108,7 @@ async function load(): Promise<Office | null> {
         ] },
       { key: 'auto', title: 'Автоперевозка', does: 'От границы до клиента', icon: Truck, color: '#14b8a6',
         people: desks(p => p.role === 'auto'), work: [
-          { label: 'Найти машину', n: count(active, s => autoStage(s) === 'waiting' && s.release_date), href: '/dashboard/auto', tone: 'act' },
+          { label: 'Найти машину', n: waiting.length, href: '/dashboard/auto', tone: 'act' },
           { label: 'Ещё на таможне', n: count(active, s => autoStage(s) === 'waiting' && !s.release_date), href: '/dashboard/auto', tone: 'wait' },
           { label: 'Машины в пути', n: road.length, href: '/dashboard/auto', tone: 'ok' },
         ] },
@@ -144,15 +150,15 @@ export function Office() {
       <h2 className="px-2 pb-2 pt-1.5 font-heading text-[14px] font-semibold text-slate-900">Как работает компания</h2>
 
       <div className="overflow-x-auto rounded-xl bg-white shadow-sm">
-        <div className="relative flex min-w-[720px] px-2 py-4">
-          <style>{'@keyframes office-road{from{left:7%}to{left:93%}}'}</style>
-          <div className="absolute inset-x-[7%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
+        <div className="relative flex min-w-[820px] px-2 py-4">
+          <style>{'@keyframes office-road{from{left:5.5%}to{left:94.5%}}'}</style>
+          <div className="absolute inset-x-[5.5%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
           <div className="absolute top-[31px] h-2.5 w-5 -translate-x-1/2 animate-[office-road_14s_linear_infinite] rounded-[3px] bg-indigo-500 motion-reduce:hidden" aria-hidden="true" />
           {office.stops.map(s => {
             const body = <>
               <span className={cn('relative flex size-10 items-center justify-center rounded-full', s.outside ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 ring-4 ring-white')}><s.icon className="size-[18px]" aria-hidden="true" /></span>
               <span className="mt-1.5 text-[17px] font-bold leading-5 tabular-nums text-slate-900 font-heading">{s.n}</span>
-              <span className="text-[12px] text-slate-500">{s.label}</span>
+              <span className="px-1 text-center text-[12px] leading-4 text-slate-500">{s.label}</span>
             </>
             const cls = 'flex flex-1 flex-col items-center rounded-xl'
             return <Fragment key={s.label}>{s.href ? <Link href={s.href} className={cn(cls, 'hover:[&>span:last-child]:text-slate-900')}>{body}</Link> : <div className={cls}>{body}</div>}</Fragment>
