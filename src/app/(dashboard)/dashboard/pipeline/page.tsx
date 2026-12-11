@@ -26,7 +26,8 @@ type Column = { key: string; title: string; hint?: string; icon: typeof Ship; ca
 
 const LIMIT = 15
 const DELIVERED_DAYS = 14
-const SLOW_TRANSIT_DAYS = 25 // ponytail: fixed threshold set by the owner; per-route norms if it gets noisy
+// Days a card may stay in the column before its strip turns red; set by the owner.
+const MAX_DAYS: Partial<Record<Stage, number>> = { export: 25, transit: 10 }
 const DAY = 86400000
 
 // The later it is, the louder the icon.
@@ -149,12 +150,13 @@ export default function PipelinePage() {
           customs: [Building2, 'Получатель', recipient],
           delivered: [Building2, 'Получатель', recipient],
         }
-        // Bottom strip: when the stage began and how long it has lasted. Only loading and transit have a norm to colour by.
+        // Bottom strip: when the stage began and how long it has lasted. Only loading, export and transit have a norm to colour by.
         const since = { loading: s.loading_date || s.created_at.slice(0, 10), export: s.export_date || s.departure_date, transit: s.via_date, border: s.arrival_date, customs: s.customs_date, delivered: s.delivery_date }[stage]
         const spent = days(since, now)
+        const max = MAX_DAYS[stage]
         const due: Card['due'] = !since ? undefined
           : stage === 'loading' ? { date: fmtDate(since), ...loadingProgress(since, today) }
-          : { date: fmtDate(since), days: SLOW_TRANSIT_DAYS - spent, text: `${spent} дн.`, tone: stage !== 'export' ? 'plain' : spent > SLOW_TRANSIT_DAYS ? 'late' : 'ok' }
+          : { date: fmtDate(since), days: (max ?? 0) - spent, text: `${spent} дн.`, tone: max === undefined ? 'plain' : spent > max ? 'late' : 'ok' }
         return {
           id: s.id, stage, href: `/dashboard/shipments/${s.id}`, title: client?.name || 'Без клиента', mono: s.container_number || undefined, kind: s.container_type || undefined,
           // At the border the card reads "where it stands → where it goes next".
