@@ -33,6 +33,8 @@ export function ShipmentTimeline({ shipment: s, requestDate, canEdit, onDate, on
     { title: 'Транзит', place: s.via, placeField: 'via', icon: MapPin, date: s.via_date ?? null, field: 'via_date' },
     { title: 'Граница', place: s.destination_station, icon: Flag, date: s.arrival_date, field: 'arrival_date' },
     { title: 'Таможня', icon: Stamp, date: s.customs_date, field: 'customs_date' },
+    // Shown once the truck has left; its date is edited on the «Авто» tab.
+    ...(s.truck_date ? [{ title: 'Авто', icon: Truck, date: s.truck_date }] : []),
     { title: 'Доставлен', place: s.destination_city, icon: CircleCheck, date: s.delivery_date, field: 'delivery_date' },
   ]
   const done = !!(s.delivery_date || s.is_completed)

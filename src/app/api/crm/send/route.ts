@@ -23,7 +23,7 @@ export async function POST(req: Request) {
         chat.client_id ? supabase.from('clients').select('name, is_russia').eq('id', chat.client_id).maybeSingle() : { data: null },
         shipmentId && chat.client_id
           ? supabase.from('shipments')
-              .select('container_number, origin, destination_city, destination_station, departure_date, arrival_date, delivery_date, is_completed')
+              .select('container_number, origin, destination_city, destination_station, departure_date, arrival_date, truck_date, delivery_date, is_completed')
               .eq('id', shipmentId).eq('client_id', chat.client_id).maybeSingle()
           : { data: null },
       ])

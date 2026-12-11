@@ -57,7 +57,7 @@ export default function DocumentsPage() {
       })
 
     supabase.from('shipments')
-      .select('id, container_number, contract_pdf, photos, departure_date, arrival_date, delivery_date, is_completed, client:clients(name, is_russia), recipient:recipients(name)')
+      .select('id, container_number, contract_pdf, photos, loading_date, departure_date, export_date, via_date, port, via, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, client:clients(name, is_russia), recipient:recipients(name)')
       .not('departure_date', 'is', null)
       .order('departure_date', { ascending: false })
       .limit(2000)

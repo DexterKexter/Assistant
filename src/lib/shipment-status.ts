@@ -8,6 +8,7 @@ export type StatusShipment = {
   delivery_date: string | null
   is_completed: boolean | null
   weight_tons?: number | null
+  truck_date?: string | null
 }
 
 export const ruDate = (d: string) => d.split('-').reverse().join('.')
@@ -16,6 +17,7 @@ const ru = ruDate
 // Same rules as CLAUDE.md "Логика статусов". One line, so it also fits a WhatsApp template parameter.
 export function shipmentStatusLabel(s: StatusShipment, isRussia: boolean) {
   if (s.delivery_date || s.is_completed) return `Доставлен${s.delivery_date ? ` ${ru(s.delivery_date)}` : ''}`
+  if (s.truck_date) return `Едет на авто${s.destination_city ? `, ${s.destination_city}` : ''} с ${ru(s.truck_date)}`
   if (s.arrival_date) return `${isRussia ? 'Транзит КЗ' : 'На границе КЗ'}${s.destination_station ? `, ${s.destination_station}` : ''} с ${ru(s.arrival_date)}`
   if (s.departure_date) return `В пути с ${ru(s.departure_date)}`
   return 'Загрузка'

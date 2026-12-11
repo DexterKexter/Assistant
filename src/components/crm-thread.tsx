@@ -82,7 +82,7 @@ export function CrmThread({ chat, clients, onBack, side = true, onClientCreated 
   useEffect(() => {
     if (!chat.client_id) return
     supabase.from('shipments')
-      .select('id, container_number, origin, destination_city, destination_station, departure_date, arrival_date, delivery_date, is_completed')
+      .select('id, container_number, origin, destination_city, destination_station, departure_date, arrival_date, truck_date, delivery_date, is_completed')
       .eq('client_id', chat.client_id).order('departure_date', { ascending: false, nullsFirst: true }).limit(20)
       .then(({ data }) => setShipments(data || []))
   }, [chat.client_id])

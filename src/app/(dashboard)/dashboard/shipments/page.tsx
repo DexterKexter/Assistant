@@ -63,7 +63,7 @@ function GroupTitle({ title, count }: { title: string; count: number }) {
 const GROUP = '[&_td]:bg-slate-100 [&_td:first-child]:rounded-l-xl [&_td:last-child]:rounded-r-xl [&_span.bg-slate-100]:bg-white'
 const ROW = 'cursor-pointer hover:[&>td]:bg-slate-200/70!'
 const statusDate = (s: Shipment, key: string) =>
-  key === 'delivered' ? s.delivery_date : key === 'customs' ? s.customs_date : key === 'border' || key === 'transit_kz' ? s.arrival_date
+  key === 'delivered' ? s.delivery_date : key === 'truck' ? s.truck_date ?? null : key === 'customs' ? s.customs_date : key === 'border' || key === 'transit_kz' ? s.arrival_date
     : key === 'via' ? s.via_date : key === 'export' ? s.export_date : key === 'loading' ? s.loading_date : s.departure_date
 
 const CITY_FLAGS: Record<string, string> = {
@@ -200,7 +200,7 @@ export default function ShipmentsPage() {
     try {
       let query = supabase
         .from('shipments')
-        .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, departure_date, arrival_date, delivery_date, is_completed, tracking_status, tracking_at, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients(), search_request:cargo_requests()', { count: 'exact' })
+        .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, loading_date, departure_date, export_date, via_date, port, via, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, tracking_status, tracking_at, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients(), search_request:cargo_requests()', { count: 'exact' })
 
       if (search.trim()) {
         // «TCNU 732962-6» is the same number as «TCNU7329626».
@@ -461,7 +461,7 @@ export default function ShipmentsPage() {
               {g.rows.map(s => {
                 const isRussia = (s.client as unknown as { is_russia?: boolean })?.is_russia || false
                 const status = getShipmentStatus(s, isRussia)
-                const StatusIcon = status.key === 'delivered' ? Check : ['in_transit', 'export', 'via', 'transit_kz'].includes(status.key) ? Truck : status.key === 'border' ? MapPin : Container
+                const StatusIcon = status.key === 'delivered' ? Check : ['in_transit', 'export', 'via', 'transit_kz', 'truck'].includes(status.key) ? Truck : status.key === 'border' ? MapPin : Container
                 const days = s.departure_date && status.key !== 'delivered' ? Math.floor((Date.now() - new Date(s.departure_date).getTime()) / 86400000) : null
                 return (
                     <tr key={s.id} className={ROW} onClick={() => openShipment(s.id)}>
@@ -503,7 +503,7 @@ export default function ShipmentsPage() {
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex min-w-0 items-center gap-2">
-                          <p title={status.label} className={`flex min-w-0 items-center gap-1.5 text-[12px] font-medium leading-5 ${status.key === 'delivered' ? 'text-emerald-700' : status.key === 'border' || status.key === 'transit_kz' ? 'text-amber-700' : ['in_transit', 'export', 'via'].includes(status.key) ? 'text-indigo-600' : 'text-slate-700'}`}>
+                          <p title={status.label} className={`flex min-w-0 items-center gap-1.5 text-[12px] font-medium leading-5 ${status.key === 'delivered' ? 'text-emerald-700' : status.key === 'border' || status.key === 'transit_kz' ? 'text-amber-700' : ['in_transit', 'export', 'via', 'truck'].includes(status.key) ? 'text-indigo-600' : 'text-slate-700'}`}>
                             <StatusIcon aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{status.label}</span>
                           </p>

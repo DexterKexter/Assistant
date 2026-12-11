@@ -153,8 +153,9 @@ export interface Document {
 }
 
 export function getShipmentStatus(s: Shipment, isRussia?: boolean): { key: string; label: string; color: string; tone: ChipTone } {
-  // Same six stages as the pipeline and the timeline, latest filled date wins.
+  // Same stages as the pipeline and the timeline, plus the truck; latest filled date wins.
   if (s.delivery_date || s.is_completed) return { key: 'delivered', label: 'Доставлен', color: '#22c55e', tone: 'green' }
+  if (s.truck_date) return { key: 'truck', label: 'Авто в пути', color: '#6366f1', tone: 'indigo' }
   if (s.customs_date) return { key: 'customs', label: 'Таможня', color: '#f59e0b', tone: 'amber' }
   if (s.arrival_date) {
     if (isRussia) return { key: 'transit_kz', label: 'Транзит КЗ', color: '#f59e0b', tone: 'amber' }
@@ -169,7 +170,7 @@ export function getShipmentStatus(s: Shipment, isRussia?: boolean): { key: strin
 
 export function getShipmentProgress(s: Shipment): number {
   if (s.is_completed || s.delivery_date) return 100
-  if (s.release_date) return 90
+  if (s.release_date || s.truck_date) return 90
   if (s.customs_date) return 70
   if (s.arrival_date) return 50
   if (s.departure_date) return 25
