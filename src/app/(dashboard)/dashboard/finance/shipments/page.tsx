@@ -10,6 +10,8 @@ import { FinanceTabs } from '@/components/finance-tabs'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
+import { hidesCosts } from '@/lib/hidden-costs'
+import { useProfile } from '@/lib/useProfile'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { shipmentMargin, type MarginRow } from '@/lib/shipment-margin'
 import { cn } from '@/lib/utils'
@@ -24,7 +26,8 @@ type Show = 'all' | 'priced' | 'unpriced'
 
 const COLS = 'id, container_number, delivery_date, client:clients(name), origin, port, via, destination_station, destination_city, delivery_cost, customs_cost, truck_cost, additional_cost, price'
 type MoneyKey = 'delivery_cost' | 'customs_cost' | 'truck_cost' | 'additional_cost' | 'price' | 'left'
-const MONEY: [MoneyKey, string, typeof Ship][] = [['delivery_cost', 'Перевозка', Ship], ['customs_cost', 'Растаможка', Stamp], ['truck_cost', 'Авто', Truck], ['additional_cost', 'Доп.', CirclePlus], ['price', 'Цена', Wallet], ['left', 'Остаётся', TrendingUp]]
+const CLOSED: MoneyKey[] = ['customs_cost', 'truck_cost', 'left'] // not for managers; «Остаётся» would give the costs away
+const ALL_MONEY: [MoneyKey, string, typeof Ship][] = [['delivery_cost', 'Перевозка', Ship], ['customs_cost', 'Растаможка', Stamp], ['truck_cost', 'Авто', Truck], ['additional_cost', 'Доп.', CirclePlus], ['price', 'Цена', Wallet], ['left', 'Остаётся', TrendingUp]]
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
 // First day of this month / last month / this year as YYYY-MM-DD.
 const since = (p: Period) => {
@@ -34,10 +37,10 @@ const since = (p: Period) => {
 }
 
 // The database returns at most 1000 rows per request: read page by page.
-async function loadDelivered(period: Period): Promise<Row[]> {
+async function loadDelivered(period: Period, costs: boolean): Promise<Row[]> {
   const out: Row[] = []
   for (let from = 0; ; from += 1000) {
-    let q = createClient().from('shipments').select(COLS).not('delivery_date', 'is', null)
+    let q = createClient().from('shipments').select(costs ? COLS : COLS.replace('customs_cost, truck_cost, ', '')).not('delivery_date', 'is', null)
       .order('delivery_date', { ascending: false }).order('id').range(from, from + 999)
     if (period !== 'all') q = q.gte('delivery_date', since(period))
     if (period === 'prev') q = q.lt('delivery_date', since('month'))
@@ -46,6 +49,7 @@ async function loadDelivered(period: Period): Promise<Row[]> {
     if (!data || data.length < 1000) break
   }
   // Customs not typed in: take it from the grid by the shipment card and net weight (computed in the database).
+  if (!costs) return out
   const missing = out.filter(s => s.customs_cost == null).map(s => s.id)
   if (!missing.length) return out
   const { data: est } = await createClient().rpc('customs_estimates', { ids: missing })
@@ -61,7 +65,11 @@ export default function FinanceShipmentsPage() {
   const [search, setSearch] = useState('')
   const { openShipment, selectedId } = useShipmentModal()
 
-  useEffect(() => { loadDelivered(period).then(setRows) }, [period, selectedId]) // selectedId: costs may change in the shipment window
+  const { profile } = useProfile()
+  const role = profile?.role, costs = !!role && !hidesCosts(role)
+  const MONEY = ALL_MONEY.filter(([k]) => costs || !CLOSED.includes(k))
+
+  useEffect(() => { if (role) loadDelivered(period, !hidesCosts(role)).then(setRows) }, [period, selectedId, role]) // selectedId: costs may change in the shipment window
 
   const q = search.trim().toLowerCase()
   const found = (rows ?? []).filter(s => !q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q)))
@@ -72,13 +80,13 @@ export default function FinanceShipmentsPage() {
   return (
     <div className="space-y-5 pb-6">
       <FinanceTabs />
-      <PageHeader title="Перевозки" subtitle="Доставленные: себестоимость и что остаётся от цены клиенту" />
+      <PageHeader title="Перевозки" subtitle={costs ? 'Доставленные: себестоимость и что остаётся от цены клиенту' : 'Доставленные: цена клиенту и перевозка'} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard icon={Container} label="Доставлено" value={found.length} />
         <StatCard icon={Wallet} label="Цена клиентам" value={usd(sum(priced, s => s.price!))} hint={`${priced.length} с ценой`} />
-        <StatCard icon={Receipt} label="Себестоимость" value={usd(sum(found, s => shipmentMargin(s).cost))} />
-        <StatCard icon={TrendingUp} label="Остаётся" value={usd(sum(priced, s => shipmentMargin(s).revenue!))} hint="по перевозкам с ценой" />
+        {costs && <><StatCard icon={Receipt} label="Себестоимость" value={usd(sum(found, s => shipmentMargin(s).cost))} />
+        <StatCard icon={TrendingUp} label="Остаётся" value={usd(sum(priced, s => shipmentMargin(s).revenue!))} hint="по перевозкам с ценой" /></>}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">

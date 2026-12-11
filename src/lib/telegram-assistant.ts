@@ -1,3 +1,4 @@
+import { asksCosts, COSTS_CLOSED, dropCosts, hidesCosts } from '@/lib/hidden-costs'
 import { generateText, stepCountIs, tool, type ModelMessage } from 'ai'
 import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -88,10 +89,19 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
   const d = (dict[0] ?? {}) as Record<string, string | null>
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date())
 
+  // Managers: customs and truck costs are closed.
+  const closed = hidesCosts(asker.role)
+  const read = async (query: string) => {
+    if (!closed) return run(db, query)
+    if (asksCosts(query)) throw new Error(COSTS_CLOSED)
+    return dropCosts(await run(db, query))
+  }
+
   const system = [
     `Ты ассистент логистической компании STI Logistics (контейнерные перевозки из Дубая и Китая в Казахстан и Россию). Сегодня ${today}, часовой пояс Asia/Almaty.`,
     `Спрашивает ${asker.full_name ?? 'сотрудник'}, роль ${asker.role}.`,
     'Отвечай на языке вопроса: спросили по-английски — отвечай по-английски (для директора тогда «Okay, boss 👌»).',
+    ...(closed ? [`${COSTS_CLOSED} Не запрашивай эти данные и на вопросы о них отвечай этой фразой.`] : []),
     ...(asker.boss ? ['Это директор. Когда он поручает что-то сделать или отправить и ты это сделал — первая строка ответа «Окей, босс 👌».'] : []),
     'У тебя есть инструмент sql — доступ на чтение ко всей базе: перевозки (shipments), клиенты, перевозчики, отправители, получатели,',
     'заявки на груз, финансы (transactions, prices), задачи, документы, переписка. Данные бери только запросами, ничего не выдумывай.',
@@ -140,7 +150,7 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
         inputSchema: z.object({ query: z.string().describe('один SELECT или WITH … SELECT, без ;') }),
         execute: async ({ query }) => {
           try {
-            return JSON.stringify(await run(db, query)).slice(0, 60000)
+            return JSON.stringify(await read(query)).slice(0, 60000)
           } catch (e) {
             return `Ошибка: ${(e as Error).message}`
           }
@@ -163,7 +173,7 @@ export async function ask(db: SupabaseClient, asker: { full_name: string | null;
         }),
         execute: async ({ title, query }) => {
           try {
-            const rows = (await run(db, query)).slice(0, 5000)
+            const rows = (await read(query)).slice(0, 5000)
             if (!rows.length) return 'Запрос вернул 0 строк — файл не создан.'
             files.push({ name: `${title.replace(/[\\/:*?"<>|]/g, ' ').trim()}.csv`, bytes: new TextEncoder().encode(csv(rows)) })
             return `Файл готов: ${rows.length} строк. Он придёт под ответом сам — не пиши на него ссылок.`

@@ -1,3 +1,4 @@
+import { asksCosts, COSTS_CLOSED, dropCosts } from '@/lib/hidden-costs'
 import { tool, embed } from 'ai'
 import { createOpenRouter } from '@openrouter/ai-sdk-provider'
 import { z } from 'zod'
@@ -106,7 +107,8 @@ recipients(id uuid, name text)
 - Не используй INSERT/UPDATE/DELETE/DDL — функция их блокирует.`
 
 // Shared by the web chat (/api/agent) and the Telegram bot.
-export function agentTools(supabase: SupabaseClient) {
+// closed: the asker is a manager, customs and truck costs are not for them.
+export function agentTools(supabase: SupabaseClient, closed = false) {
   return {
     get_stats: tool({
       description: 'Получить общую статистику по перевозкам: всего, в пути, на границе, доставлено, активных',
@@ -482,6 +484,7 @@ export function agentTools(supabase: SupabaseClient) {
         to_date: z.string().optional().describe('YYYY-MM-DD'),
       }),
       execute: async ({ from_date, to_date }) => {
+        if (closed) return { error: COSTS_CLOSED }
         const { data, error } = await supabase.rpc('agent_finance_summary', {
           from_date: from_date ?? null,
           to_date: to_date ?? null,
@@ -724,11 +727,13 @@ export function agentTools(supabase: SupabaseClient) {
         purpose: z.string().optional().describe('Краткое описание что считаешь — для логов и пользователя'),
       }),
       execute: async ({ query }) => {
+        if (closed && asksCosts(query)) return { error: COSTS_CLOSED }
         const { data, error } = await supabase.rpc('execute_readonly_sql', { query })
         if (error) {
           return { error: error.message, hint: 'Перепиши запрос или используй другой tool' }
         }
-        const rows = Array.isArray(data) ? data : []
+        const found = Array.isArray(data) ? data : []
+        const rows = closed ? dropCosts(found) : found
         const MAX_ROWS = 200
         return {
           count: rows.length,

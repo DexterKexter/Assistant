@@ -410,8 +410,8 @@ export default function CustomsJobsPage() {
               </div>
               <div className="grid grid-cols-3 gap-3 rounded-2xl bg-white/60 p-4 ring-1 ring-white/80">
                 <label><span className={label}>Цена клиенту, $</span><input inputMode="decimal" className={inp} placeholder="—" value={draft.price} onChange={e => set({ price: e.target.value })} /></label>
-                <label><span className={label}>Растаможка, $</span><input inputMode="decimal" className={inp} placeholder="—" value={draft.customs_cost} onChange={e => set({ customs_cost: e.target.value })} /></label>
-                <label><span className={label}>Авто, $</span><input inputMode="decimal" className={inp} placeholder="—" value={draft.truck_cost} onChange={e => set({ truck_cost: e.target.value })} /></label>
+                {!hasRole('manager') && <><label><span className={label}>Растаможка, $</span><input inputMode="decimal" className={inp} placeholder="—" value={draft.customs_cost} onChange={e => set({ customs_cost: e.target.value })} /></label>
+                <label><span className={label}>Авто, $</span><input inputMode="decimal" className={inp} placeholder="—" value={draft.truck_cost} onChange={e => set({ truck_cost: e.target.value })} /></label></>}
               </div>
               {error && <p role="alert" className="px-1 text-[13px] text-red-600">{error}</p>}
             </div>

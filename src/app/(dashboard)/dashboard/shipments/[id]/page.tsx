@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
+import { hidesCosts } from '@/lib/hidden-costs'
 import {
   ArrowLeft, MapPin, Calendar, Ship, Package, User, Building2,
   FileText, Image as ImageIcon, Download, Truck, Clock, CheckCircle2, Circle,
@@ -351,7 +352,7 @@ export default function ShipmentDetailPage() {
                 {shipment.price && <FinanceCard label="Цена" value={shipment.price} />}
                 {shipment.invoice_amount && <FinanceCard label="Счёт" value={shipment.invoice_amount} />}
                 {shipment.client_payment && <FinanceCard label="Оплата клиента" value={shipment.client_payment} />}
-                {shipment.customs_cost && <FinanceCard label="Таможня" value={shipment.customs_cost} />}
+                {shipment.customs_cost && profile && !hidesCosts(profile.role) && <FinanceCard label="Таможня" value={shipment.customs_cost} />}
                 {shipment.additional_cost && <FinanceCard label="Допол. расходы" value={shipment.additional_cost} />}
               </div>
               {shipment.weight_tons && (

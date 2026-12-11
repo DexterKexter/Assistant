@@ -21,6 +21,7 @@ function safeName(name: string) {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_')
 }
 import { SearchableSelect } from '@/components/searchable-select'
+import { hidesCosts } from '@/lib/hidden-costs'
 import { shipmentMargin } from '@/lib/shipment-margin'
 import { Chip } from '@/components/chip'
 
@@ -171,6 +172,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const { hasRole, profile: currentProfile } = useProfile()
   const canEdit = hasRole('admin', 'manager')
   const seesFinance = !!currentProfile && !hasRole('declarant', 'auto')
+  const seesCosts = !!currentProfile && !hidesCosts(currentProfile.role) // customs and truck costs
   const canUploadDocs = hasRole('admin', 'manager', 'accountant', 'declarant', 'auto')
   const [editing, setEditing] = useState(isCreateMode)
   const [draft, setDraft] = useState<Record<string, unknown>>(isCreateMode ? { container_size: '40', container_type: 'Выкупной', is_completed: false } : {})
@@ -716,7 +718,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
             {hasRole('admin', 'declarant') ? <EditField icon={<Check className="w-3.5 h-3.5" />} label="Выпуск с таможни" field="release_date" type="date" displayValue={fmtDate(shipment.release_date)} /> : <DetailIcon icon={<Check className="w-3.5 h-3.5" />} label="Выпуск с таможни" value={fmtDate(shipment.release_date) || '—'} />}
             <EditField icon={<Truck className="w-3.5 h-3.5" />} label="Авто отправлено" field="truck_date" type="date" displayValue={fmtDate(shipment.truck_date)} />
             <EditField icon={<Check className="w-3.5 h-3.5" />} label="Доставлен клиенту" field="delivery_date" type="date" displayValue={fmtDate(shipment.delivery_date)} />
-            <EditField icon={<Wallet className="w-3.5 h-3.5" />} label="Стоимость авто, $" field="truck_cost" type="number" displayValue={shipment.truck_cost == null ? '—' : `$${shipment.truck_cost.toLocaleString('ru-RU')}`} />
+            {seesCosts && <EditField icon={<Wallet className="w-3.5 h-3.5" />} label="Стоимость авто, $" field="truck_cost" type="number" displayValue={shipment.truck_cost == null ? '—' : `$${shipment.truck_cost.toLocaleString('ru-RU')}`} />}
           </div>
         </div>
       )}
@@ -759,11 +761,11 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
         const usd = (n: number | null | undefined) => n == null ? null : `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
         const tiles: { field?: string; label: string; Icon: typeof Ship; value: string | null; hint?: string }[] = [
           { field: 'delivery_cost', label: 'Перевозка', Icon: Ship, value: usd(shipment.delivery_cost) },
-          { field: 'customs_cost', label: 'Растаможка', Icon: Stamp, value: usd(customs), hint: shipment.customs_cost != null ? undefined : customsEst != null ? 'по сетке' : 'нет строки в сетке' },
-          { field: 'truck_cost', label: 'Авто', Icon: Truck, value: usd(shipment.truck_cost) },
+          ...(seesCosts ? [{ field: 'customs_cost', label: 'Растаможка', Icon: Stamp, value: usd(customs), hint: shipment.customs_cost != null ? undefined : customsEst != null ? 'по сетке' : 'нет строки в сетке' },
+          { field: 'truck_cost', label: 'Авто', Icon: Truck, value: usd(shipment.truck_cost) }] : []),
           { field: 'additional_cost', label: 'Доп. расходы', Icon: Plus, value: usd(shipment.additional_cost) },
           { field: 'price', label: 'Цена клиенту', Icon: Wallet, value: usd(shipment.price) },
-          { label: 'Остаётся', Icon: TrendingUp, value: usd(m.revenue) },
+          ...(seesCosts ? [{ label: 'Остаётся', Icon: TrendingUp, value: usd(m.revenue) }] : []), // it would give the closed costs away
         ]
         return (
           <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] md:!shrink md:flex-1 px-5 py-4">
@@ -797,8 +799,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               { field: 'price', label: 'Цена' },
               { field: 'invoice_amount', label: 'Счёт' },
               { field: 'client_payment', label: 'Оплата клиента' },
-              { field: 'customs_cost', label: 'Таможня' },
-              { field: 'truck_cost', label: 'Авто доставка' },
+              ...(seesCosts ? [{ field: 'customs_cost', label: 'Таможня' }, { field: 'truck_cost', label: 'Авто доставка' }] : []),
               { field: 'weight_tons', label: 'Вес нетто, кг' },
               { field: 'additional_cost', label: 'Доп. расходы' },
             ].map(f => (

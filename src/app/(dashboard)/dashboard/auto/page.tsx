@@ -416,7 +416,7 @@ export default function AutoPage() {
                   <label><span className={label}>Прицеп</span><input className={cn(inp, 'w-full uppercase placeholder:normal-case')} placeholder="Номер прицепа" value={draft.trailer} onChange={e => set({ trailer: e.target.value })} /></label>
                 </div>
                 <label><span className={label}>Водитель, телефон</span><input className={cn(inp, 'w-full')} placeholder="Имя, +7…" value={draft.truck_driver} onChange={e => set({ truck_driver: e.target.value })} /></label>
-                <label><span className={label}>Стоимость авто, $</span><input inputMode="decimal" className={cn(inp, 'w-full')} placeholder="—" value={draft.truck_cost} onChange={e => set({ truck_cost: e.target.value })} /></label>
+                {!hasRole('manager') && <label><span className={label}>Стоимость авто, $</span><input inputMode="decimal" className={cn(inp, 'w-full')} placeholder="—" value={draft.truck_cost} onChange={e => set({ truck_cost: e.target.value })} /></label>}
               </div>
               <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                 <label><span className={label}>Авто отправлено</span><input type="date" className={cn(inp, 'w-full')} value={draft.truck_date} onChange={e => set({ truck_date: e.target.value })} /></label>
