@@ -78,7 +78,7 @@ async function load(): Promise<Office | null> {
     ],
     rooms: [
       { key: 'logist', title: 'Логисты', does: 'От заявки до границы', icon: Warehouse, color: '#6366f1',
-        people: desks(p => p.role === 'manager' || (p.role === 'admin' && leads(p.id) > 0)), work: [
+        people: desks(p => (p.role === 'manager' && !p.id.startsWith('7cb1c00f')) || /* not a logist: a second account */ (p.role === 'admin' && leads(p.id) > 0)), work: [
           { label: 'Заявки у перевозчика', n: requests.count ?? 0, href: '/dashboard/pipeline', tone: 'wait' },
           { label: 'Взять упак. лист', n: count(listed, s => needs.get(s.id)!.list !== 'have'), href: '/dashboard/packing', tone: 'act' },
           { label: 'Перевозки в работе', n: cargo.length, href: '/dashboard/shipments', tone: 'ok' },
