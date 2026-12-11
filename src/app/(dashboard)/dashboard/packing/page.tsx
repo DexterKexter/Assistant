@@ -29,11 +29,12 @@ type Tab = 'need' | 'no_list' | 'no_invoice' | 'done'
 const COLS = 'id, container_number, container_size, origin, destination_city, weight_tons, departure_date, cargo_description, packing_list, packing_at, invoice_at, invoice_amount, client:clients(name)'
 const shipName = (s: { container_number: string | null; client: { name: string } | null }) => [s.container_number || 'без номера', s.client?.name].filter(Boolean).join(' · ')
 
-// Containers that left the warehouse — weighed, not delivered yet — and what the client still owes for each: packing list, invoice.
-// ponytail: up to 1000 active weighed containers in one request; page it if there are ever more
+// Containers not delivered yet that are weighed or already have the packing list, and what is still owed for each.
+// ponytail: up to 1000 such containers in one request; page it if there are ever more
 async function load(): Promise<Row[]> {
   const db = createClient()
-  const { data } = await db.from('shipments').select(COLS).eq('kind', 'shipment').is('delivery_date', null).gt('weight_tons', 0)
+  const { data } = await db.from('shipments').select(COLS).eq('kind', 'shipment').is('delivery_date', null)
+    .or('weight_tons.gt.0,packing_list.not.is.null,packing_at.not.is.null,declarant_request_at.not.is.null') // the last: the client sent files without rows
     .order('departure_date', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false }).limit(1000)
   const ships = (data as unknown as Ship[] | null) ?? []
   if (!ships.length) return []
@@ -42,10 +43,11 @@ async function load(): Promise<Row[]> {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   // Late ones first, the longest overdue on top.
   return ships.map(s => { const n = packingNeeds(s, byShip.get(s.id) ?? []); return { ...s, ...n, late: lateDays(s.departure_date, n.done, today) } })
+    .filter(r => Number(r.weight_tons) > 0 || r.list === 'have')
     .sort((a, b) => b.late - a.late)
 }
 
-// «Списки»: weighed containers without the client's papers. Ask for the packing list by link; the row leaves «Ждут» once both are in.
+// «Списки»: containers without all of the client's papers. Ask for the packing list by link; the row leaves «Ждут» once both are in.
 export default function PackingPage() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [tab, setTab] = useState<Tab>('need')
@@ -112,7 +114,7 @@ export default function PackingPage() {
         ) : visible.length === 0 ? (
           <div className="rounded-2xl bg-slate-100 px-6 py-14 text-center">
             <p className="text-[14px] font-medium text-slate-600">{q ? 'Ничего не найдено' : tab === 'done' ? 'Пока ни по одному контейнеру не собрано' : 'Все документы собраны'}</p>
-            {!q && tab !== 'done' && <p className="mt-1 text-[13px] text-slate-500">Сюда попадает контейнер, когда у него появляется вес, а листа или инвойса ещё нет.</p>}
+            {!q && tab !== 'done' && <p className="mt-1 text-[13px] text-slate-500">Сюда попадает контейнер, когда появляется вес или упаковочный лист, а остального ещё нет.</p>}
           </div>
         ) : (<>
           <ul className="space-y-2 lg:hidden">
@@ -168,7 +170,7 @@ export default function PackingPage() {
                     </td>
                     <td className="hidden px-3 py-2 min-[1100px]:table-cell">
                       <p className="truncate text-slate-800">{[s.origin, s.destination_city].filter(Boolean).join(' → ') || '—'}</p>
-                      <p className="truncate text-[11.5px] tabular-nums text-slate-500">{Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг</p>
+                      <p className="truncate text-[11.5px] tabular-nums text-slate-500">{s.weight_tons ? `${Math.round(Number(s.weight_tons) * 1000).toLocaleString('ru-RU')} кг` : 'Веса ещё нет'}</p>
                     </td>
                     <td className="px-3 py-2"><div className="flex flex-col items-start gap-1">{due(s)}</div></td>
                     <td className="px-4 py-2" onClick={e => e.stopPropagation()}><div className="flex gap-2">{papers(s)}</div></td>
