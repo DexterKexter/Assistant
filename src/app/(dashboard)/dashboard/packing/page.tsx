@@ -81,10 +81,15 @@ export default function PackingPage() {
       : <Chip className={bg}>{s.departure_date === today ? 'Сегодня' : `Через ${Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.`}</Chip>}
     {s.departure_date && <span className="text-[11.5px] tabular-nums text-slate-500" title="Дата отправки">{fmtDate(s.departure_date)}</span>}
   </>
-  const missing = (s: Row) => <>
-    <p className="text-[13px] font-medium text-slate-800">{s.done ? 'Всё есть' : s.step === 'invoice' ? 'Нет инвойса' : s.invoice ? 'Нет листа' : 'Нет листа и инвойса'}</p>
-    {s.list === 'asked' && <p className="flex items-center gap-1 text-[11.5px] text-slate-500"><Clock className="size-3 shrink-0 text-amber-500" aria-hidden="true" />Ссылка у клиента</p>}
-  </>
+  // Both papers at a glance: a green tick = in, a red cross = missing, an amber clock = the client has the link.
+  const paper = (label: string, ok: boolean, wait?: boolean) => {
+    const Icon = ok ? Check : wait ? Clock : X
+    return <p className={cn('flex items-center gap-2 whitespace-nowrap text-[13px] font-medium', ok ? 'text-slate-500' : 'text-slate-900')}>
+      <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-full text-white', ok ? 'bg-emerald-500' : wait ? 'bg-amber-500' : 'bg-red-500')}><Icon className="size-3" strokeWidth={3} aria-hidden="true" /></span>
+      {label}<span className="sr-only">: {ok ? 'есть' : 'нет'}</span>{wait && !ok && <span title="Ссылка у клиента" className="text-[11.5px] font-normal text-slate-500">ждём</span>}
+    </p>
+  }
+  const missing = (s: Row) => <div className="space-y-1">{paper('Лист', s.list === 'have', s.list === 'asked')}{paper('Инвойс', s.invoice)}</div>
   // The one thing to do with this container now.
   const btn = 'flex whitespace-nowrap h-9 items-center justify-center gap-2 rounded-lg bg-white px-3 text-[13px] font-medium text-slate-800 shadow-sm hover:text-slate-900 xl:bg-slate-100 xl:shadow-none xl:hover:bg-slate-200'
   const action = (s: Row) => s.done ? null : s.step === 'list' ? <>
@@ -146,7 +151,7 @@ export default function PackingPage() {
                   <th className="px-3 py-2.5 font-medium">Клиент</th>
                   <th className="hidden px-3 py-2.5 font-medium min-[1360px]:table-cell">Маршрут</th>
                   <th className="px-3 py-2.5 font-medium">Отправлен</th>
-                  <th className="px-3 py-2.5 font-medium">Чего не хватает</th>
+                  <th className="px-3 py-2.5 font-medium">Документы</th>
                   {(tab !== 'done' || q) && <th className="px-4 py-2.5 font-medium">Что сделать</th>}
                 </tr>
               </thead>
