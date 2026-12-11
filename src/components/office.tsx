@@ -81,6 +81,12 @@ async function load(): Promise<Office | null> {
           { label: 'Взять упаковочный лист', n: count(listed, s => needs.get(s.id)!.list !== 'have'), href: '/dashboard/packing', tone: 'act' },
           { label: 'Перевозки в работе', n: cargo.length, href: '/dashboard/shipments', tone: 'ok' },
         ] },
+      { key: 'accountant', title: 'Бухгалтерия', does: 'Договоры и оплата', icon: Wallet, color: '#8b5cf6',
+        people: desks(p => p.role === 'accountant'), work: [
+          { label: 'Сделать договор', n: count(toRussia, s => contractStage(s) === 'todo' && !s.contract && !s.contract_at && needs.get(s.id)!.done), href: '/dashboard/contracts', tone: 'act' },
+          { label: 'Ждём подпись клиента', n: count(toRussia, s => contractStage(s) === 'wait'), href: '/dashboard/contracts', tone: 'wait' },
+          { label: 'Груз пришёл, нет оплаты', n: count(atBorder, s => !isPaid(s)), href: '/dashboard/finance/shipments', tone: 'act' },
+        ] },
       { key: 'declarant', title: 'Декларанты', does: 'Инвойсы, декларации, таможня', icon: Scale, color: '#f59e0b',
         people: desks(p => p.role === 'declarant'), work: [
           { label: 'Сделать инвойс', n: count(listed, s => needs.get(s.id)!.list === 'have' && !needs.get(s.id)!.invoice), href: '/dashboard/packing', tone: 'act' },
@@ -92,12 +98,6 @@ async function load(): Promise<Office | null> {
           { label: 'Найти машину', n: count(active, s => autoStage(s) === 'waiting' && s.release_date), href: '/dashboard/auto', tone: 'act' },
           { label: 'Ещё на таможне', n: count(active, s => autoStage(s) === 'waiting' && !s.release_date), href: '/dashboard/auto', tone: 'wait' },
           { label: 'Машины в пути', n: road.length, href: '/dashboard/auto', tone: 'ok' },
-        ] },
-      { key: 'accountant', title: 'Бухгалтерия', does: 'Договоры и оплата', icon: Wallet, color: '#8b5cf6',
-        people: desks(p => p.role === 'accountant'), work: [
-          { label: 'Сделать договор', n: count(toRussia, s => contractStage(s) === 'todo' && !s.contract && !s.contract_at && needs.get(s.id)!.done), href: '/dashboard/contracts', tone: 'act' },
-          { label: 'Ждём подпись клиента', n: count(toRussia, s => contractStage(s) === 'wait'), href: '/dashboard/contracts', tone: 'wait' },
-          { label: 'Груз пришёл, нет оплаты', n: count(atBorder, s => !isPaid(s)), href: '/dashboard/finance/shipments', tone: 'act' },
         ] },
     ],
   }
