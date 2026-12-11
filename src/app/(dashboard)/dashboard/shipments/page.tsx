@@ -42,7 +42,7 @@ const STAGE: Record<string, { step: number; dot: string; text: string; since: st
   delivered: { step: 3, dot: 'bg-emerald-500', text: 'text-emerald-700', since: '' },
 }
 // The list is split into blocks: requests, not sent yet, then a block per month of departure (the rows come sorted that way).
-const WAITING = 'Ждут отправки', REQUESTS = 'Заявки'
+const WAITING = 'Идёт загрузка', REQUESTS = 'Заявки'
 const groupByMonth = (rows: Shipment[]) => rows.reduce<{ title: string; rows: Shipment[] }[]>((groups, s) => {
   const title = s.departure_date ? new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }) : WAITING
   if (groups.at(-1)?.title === title) groups.at(-1)!.rows.push(s)
