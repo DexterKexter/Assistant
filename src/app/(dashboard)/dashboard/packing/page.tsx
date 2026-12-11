@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
-import { Clock, Check, FileText, Plus, Copy, Container, Send, X, Upload, ScanLine, Trash2 } from 'lucide-react'
+import { ClipboardList, Clock, Check, FileText, Plus, Copy, Container, Send, X, Upload, ScanLine, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
@@ -73,12 +73,20 @@ export default function PackingPage() {
   // A search looks through all three steps.
   const visible = all.filter(r => q ? [r.container_number, r.client?.name].some(v => v?.toLowerCase().includes(q)) : r.step === tab)
 
+  // Quick look on top: the freshest containers of each step (not sent yet, then the last ones sent).
+  const fresh = [...all].sort((a, b) => (b.departure_date ?? '9').localeCompare(a.departure_date ?? '9'))
+  const quick = [
+    { key: 'list' as const, title: 'Нет листа', Icon: ClipboardList, empty: 'Все листы есть' },
+    { key: 'invoice' as const, title: 'Лист есть, нет инвойса', Icon: FileText, empty: 'Все инвойсы есть' },
+  ]
+
   // When the container left and how long the papers are overdue.
-  const sentOn = (s: Row, bg?: string) => <>
-    {!s.departure_date ? <Chip className={bg}>Ещё не отправлен</Chip>
+  const sentChip = (s: Row, bg?: string) => !s.departure_date ? <Chip className={bg}>Ещё не отправлен</Chip>
       : s.done ? <Chip tone="green" className={bg}>Собрано{collected(s.departure_date, s.packing_at, s.invoice_at)}</Chip>
       : s.late > 0 ? <Chip tone="red" className={bg}>{s.late} дн. назад</Chip>
-      : <Chip className={bg}>{s.departure_date === today ? 'Сегодня' : `Через ${Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.`}</Chip>}
+      : <Chip className={bg}>{s.departure_date === today ? 'Сегодня' : `Через ${Math.round((Date.parse(s.departure_date) - Date.parse(today)) / 86400000)} дн.`}</Chip>
+  const sentOn = (s: Row, bg?: string) => <>
+    {sentChip(s, bg)}
     {s.departure_date && <span className="text-[11.5px] tabular-nums text-slate-500" title="Дата отправки">{fmtDate(s.departure_date)}</span>}
   </>
   // Both papers at a glance: a green tick = in, a red cross = missing, an amber clock = the client has the link.
@@ -103,6 +111,37 @@ export default function PackingPage() {
         {canUpload && <PageAction icon={Upload} variant="secondary" onClick={() => setUploading({ id: '', kind: 'list' })}>Загрузить</PageAction>}
         {canAsk && <PageAction icon={Plus} onClick={() => setAsking('')}>Запросить лист</PageAction>}
       </PageHeader>
+
+      {rows && !q && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {quick.map(({ key, title, Icon, empty }) => {
+            const items = fresh.filter(r => r.step === key)
+            return (
+              <section key={key} className="flex min-w-0 flex-col rounded-2xl bg-slate-100 p-2">
+                <div className="flex h-9 items-center gap-2 px-2">
+                  <Icon className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
+                  <h2 className="font-heading text-[14px] font-semibold text-slate-900">{title}</h2>
+                  {items.length > 3 && <button type="button" onClick={() => setTab(key)} className="ml-auto h-7 rounded-md px-2 text-[12px] font-medium text-slate-600 hover:bg-slate-200/70 hover:text-slate-900">Все {items.length}</button>}
+                </div>
+                {items.length === 0 ? <p className="flex flex-1 items-center justify-center py-6 text-[13px] text-slate-500">{empty}</p> : (
+                  <div className="mt-1 space-y-1.5">
+                    {items.slice(0, 3).map(r => (
+                      <button key={r.id} type="button" onClick={() => openShipment(r.id)} className="flex w-full items-center gap-3 rounded-xl bg-white p-2 pr-3 text-left shadow-sm transition-shadow hover:shadow-md">
+                        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400"><Container className="size-4" aria-hidden="true" /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</span>
+                          <span className="block truncate text-[12px] text-slate-500">{r.client?.name || 'Без клиента'}{r.destination_city && ` → ${r.destination_city}`}</span>
+                        </span>
+                        {sentChip(r)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      )}
 
       <div className="space-y-3">
         <FilterBar>
