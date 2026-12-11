@@ -1,8 +1,8 @@
 'use client'
 
-import { Fragment, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Anchor, CircleCheck, FileSignature, Flag, Hourglass, Package, Scale, Ship, Stamp, Truck, Users, Wallet, Warehouse } from 'lucide-react'
+import { Anchor, CircleCheck, FileSignature, Hourglass, Package, Scale, Ship, Stamp, Truck, Wallet, Warehouse } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { autoStage } from '@/lib/auto-delivery'
 import { contractStage, NOT_RF, plural, type ContractData } from '@/lib/contract'
@@ -12,7 +12,7 @@ import { stageOf } from '@/lib/pipeline-stage'
 import { cn } from '@/lib/utils'
 
 type Ship = {
-  id: string; kind: string; client_id: string | null; manager_id: string | null; destination_city: string | null; is_completed: boolean | null
+  id: string; kind: string; manager_id: string | null; destination_city: string | null; is_completed: boolean | null
   departure_date: string | null; export_date: string | null; via_date: string | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null
   pre_border_at: string | null; bl_at: string | null; weight_tons: number | null; packing_list: unknown[] | null; packing_at: string | null; invoice_at: string | null; invoice_amount: number | null
   declarant_request_at: string | null; declaration_at: string | null; contract_pdf: string | null; contract: ContractData | null; contract_at: string | null; paid_at: string | null; client_payment: number | null
@@ -21,10 +21,10 @@ type Person = { name: string; busy: string }
 // tone: act = our move now, wait = waiting on someone else, ok = fine.
 type Work = { label: string; n: number; href: string; tone: 'act' | 'wait' | 'ok' }
 type Room = { key: string; title: string; does: string; icon: typeof Ship; color: string; people: Person[]; work: Work[] }
-type Stop = { label: string; n: number; href?: string; icon: typeof Ship; outside?: boolean }
+type Stop = { label: string; n: number; href: string; icon: typeof Ship }
 type Office = { stops: Stop[]; rooms: Room[] }
 
-const COLS = 'id, kind, client_id, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment'
+const COLS = 'id, kind, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment'
 // Who sits in «Бухгалтерия» and «Оплата»: chosen by the owner, start of profiles.id.
 // ponytail: a fixed list; a department field on the profile when it changes often
 const PAY = ['5e170c78', 'f14f61b8', '03cbc25c']
@@ -46,7 +46,6 @@ async function load(): Promise<Office | null> {
   if (ships.error || people.error) return null
   const open = ships.data as unknown as Ship[], active = open.filter(s => !s.is_completed), cargo = active.filter(s => s.kind === 'shipment')
   const count = (list: Ship[], f: (s: Ship) => unknown) => list.filter(f).length
-  const different = (list: (string | null)[]) => new Set(list.filter(Boolean)).size
 
   const byLink = new Set((links.data ?? []).map(l => l.shipment_id)), byTx = new Set((paid.data ?? []).map(t => t.shipment_id))
   const needs = new Map(open.map(s => [s.id, packingNeeds(byLink.has(s.id) ? { ...s, packing_at: s.packing_at ?? 'link' } : s, [])]))
@@ -66,6 +65,7 @@ async function load(): Promise<Office | null> {
     return { name, busy: boxes ? `${boxes} конт.` : jobs ? `${jobs} ${plural(jobs, ['задача', 'задачи', 'задач'])}` : '' }
   })
   const road = active.filter(s => s.truck_date), waiting = active.filter(s => autoStage(s) === 'waiting' && s.release_date)
+  const customs = active.filter(s => (s.kind === 'customs' || s.arrival_date || s.customs_date || s.pre_border_at || s.bl_at) && customsStage(s) === 'customs') // at the border or in customs, like «Таможня»
   // Each container stands at one stop only: released ones wait for a truck, they are no longer at the border.
   const onWay = cargo.filter(s => !s.truck_date && !waiting.includes(s))
 
@@ -74,12 +74,10 @@ async function load(): Promise<Office | null> {
       { label: 'Загрузка', n: count(onWay, s => stageOf(s) === 'loading'), href: '/dashboard/pipeline', icon: Package },
       { label: 'Экспорт', n: count(onWay, s => stageOf(s) === 'export'), href: '/dashboard/pipeline', icon: Ship },
       { label: 'Погранпереход', n: count(onWay, s => stageOf(s) === 'transit'), href: '/dashboard/pipeline', icon: Anchor },
-      { label: 'Граница РК', n: count(onWay, s => stageOf(s) === 'border'), href: '/dashboard/pipeline', icon: Flag },
-      { label: 'Таможня', n: count(active, s => !s.truck_date && !waiting.includes(s) && stageOf(s) === 'customs'), href: '/dashboard/customs', icon: Stamp },
+      { label: 'Граница и таможня', n: customs.length, href: '/dashboard/customs', icon: Stamp },
       { label: 'Ждут авто', n: waiting.length, href: '/dashboard/auto', icon: Hourglass },
       { label: 'Авто в пути', n: road.length, href: '/dashboard/auto', icon: Truck },
       { label: 'Доставлено за месяц', n: delivered.count ?? 0, href: '/dashboard/shipments?status=delivered', icon: CircleCheck },
-      { label: 'Клиенты', n: different(active.map(s => s.client_id)), href: '/dashboard/clients', icon: Users, outside: true },
     ],
     rooms: [
       { key: 'logist', title: 'Логисты', does: 'От заявки до границы', icon: Warehouse, color: '#6366f1',
@@ -98,7 +96,7 @@ async function load(): Promise<Office | null> {
         people: desks(p => p.role === 'declarant'), work: [
           { label: 'Сделать инвойс', n: count(listed, s => needs.get(s.id)!.list === 'have' && !needs.get(s.id)!.invoice), href: '/dashboard/packing', tone: 'act' },
           { label: 'Сделать декларацию', n: count(open, s => s.declarant_request_at && !s.declaration_at), href: '/dashboard/customs', tone: 'act' },
-          { label: 'На таможне', n: count(active, s => (s.kind === 'customs' || s.arrival_date || s.customs_date || s.pre_border_at || s.bl_at) && customsStage(s) === 'customs'), href: '/dashboard/customs', tone: 'wait' },
+          { label: 'На таможне', n: customs.length, href: '/dashboard/customs', tone: 'wait' },
         ] },
       { key: 'pay', title: 'Оплата', does: 'Деньги от клиентов', icon: Wallet, color: '#0ea5e9',
         people: desks(p => PAY.some(id => p.id.startsWith(id))), work: [
@@ -150,19 +148,17 @@ export function Office() {
       <h2 className="px-2 pb-2 pt-1.5 font-heading text-[14px] font-semibold text-slate-900">Как работает компания</h2>
 
       <div className="overflow-x-auto rounded-xl bg-white shadow-sm">
-        <div className="relative flex min-w-[820px] px-2 py-4">
-          <style>{'@keyframes office-road{from{left:5.5%}to{left:94.5%}}'}</style>
-          <div className="absolute inset-x-[5.5%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
+        <div className="relative flex min-w-[680px] px-2 py-4">
+          <style>{'@keyframes office-road{from{left:7%}to{left:93%}}'}</style>
+          <div className="absolute inset-x-[7%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
           <div className="absolute top-[31px] h-2.5 w-5 -translate-x-1/2 animate-[office-road_14s_linear_infinite] rounded-[3px] bg-indigo-500 motion-reduce:hidden" aria-hidden="true" />
-          {office.stops.map(s => {
-            const body = <>
-              <span className={cn('relative flex size-10 items-center justify-center rounded-full', s.outside ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 ring-4 ring-white')}><s.icon className="size-[18px]" aria-hidden="true" /></span>
+          {office.stops.map(s => (
+            <Link key={s.label} href={s.href} className="flex flex-1 flex-col items-center rounded-xl hover:[&>span:last-child]:text-slate-900">
+              <span className="relative flex size-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 ring-4 ring-white"><s.icon className="size-[18px]" aria-hidden="true" /></span>
               <span className="mt-1.5 text-[17px] font-bold leading-5 tabular-nums text-slate-900 font-heading">{s.n}</span>
               <span className="px-1 text-center text-[12px] leading-4 text-slate-500">{s.label}</span>
-            </>
-            const cls = 'flex flex-1 flex-col items-center rounded-xl'
-            return <Fragment key={s.label}>{s.href ? <Link href={s.href} className={cn(cls, 'hover:[&>span:last-child]:text-slate-900')}>{body}</Link> : <div className={cls}>{body}</div>}</Fragment>
-          })}
+            </Link>
+          ))}
         </div>
       </div>
 
