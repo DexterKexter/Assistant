@@ -6,7 +6,7 @@ export type NotifyEvent = 'created' | 'weighed' | 'packing_list' | 'departed' | 
 
 // created = the carrier provided the container (the Telegram bot creates the shipment then).
 const EVENT_TEMPLATE: Partial<Record<NotifyEvent, TemplateName>> = {
-  created: 'container_provided', weighed: 'shipment_weighed_v2', packing_list: 'packing_list_request', departed: 'shipment_departed', border: 'shipment_at_border', delivered: 'shipment_delivered_v2',
+  created: 'container_provided_v2', weighed: 'shipment_weighed_v3', packing_list: 'packing_list_request_v2', departed: 'shipment_departed_v2', border: 'shipment_at_border_v2', delivered: 'shipment_delivered_v3',
 }
 
 export const EVENT_LABELS: Record<NotifyEvent, string> = {
@@ -38,7 +38,7 @@ export function buildNotification(event: NotifyEvent, s: StatusShipment, clientN
   if (event === 'created' && !s.container_number) {
     const route = [s.origin, s.destination_city].filter(Boolean).join(' → ')
     return {
-      text: `📋 *Перевозка оформлена*\n\nЗдравствуйте, ${clientName}!\n\n`
+      text: `📋 *Перевозка оформлена*\n\nЗдравствуйте!\n\n`
         + (route ? `🗺 Маршрут: *${route}*\n` : '')
         + (s.container_number ? `📦 Контейнер: *${s.container_number}*\n` : '')
         + `\nСообщим, когда контейнер будет отправлен 🚢`,

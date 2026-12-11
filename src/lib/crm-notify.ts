@@ -51,10 +51,10 @@ export async function deliverNotification(shipmentId: string, event: NotifyEvent
     if (event === 'packing_list') {
       if (!force && await packingListReceivedAt(shipmentId)) return fail('упаковочный лист уже получен', 'cancelled')
       if (!s.container_number) return fail('у перевозки нет номера контейнера')
-      const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'packing_list_request')!.text)
-      const values: Record<string, string> = { client_name: client.name, container: s.container_number, link: await loadingLink(shipmentId) }
+      const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'packing_list_request_v2')!.text)
+      const values: Record<string, string> = { container: s.container_number, link: await loadingLink(shipmentId) }
       const params = fields.map(f => values[f])
-      return await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'packing_list_request', params } }, shipmentId)
+      return await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'packing_list_request_v2', params } }, shipmentId)
     }
     const built = buildNotification(event, s, client.name, !!client.is_russia, Date.now())
     if ('error' in built) return fail(built.error)
@@ -111,10 +111,10 @@ export async function deliverContract(shipmentId: string, phone: string): Promis
     if (waNumber(phone).length < 10) return fail('неверный номер телефона')
     const { data: client } = await supabase.from('clients').select('name, phone').eq('id', s.client_id).maybeSingle()
     if (!client) return fail('клиент не найден')
-    const values: Record<string, string> = { client_name: client.name, container: s.container_number || '—', link }
-    const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'contract_send')!.text)
+    const values: Record<string, string> = { container: s.container_number || '—', link }
+    const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'contract_send_v2')!.text)
     const params = fields.map(f => values[f])
-    const r = await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'contract_send', params } }, shipmentId, phone)
+    const r = await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'contract_send_v2', params } }, shipmentId, phone)
     if (r.ok && s.contract) {
       const { error } = await supabase.from('shipments').update({ contract: { ...s.contract, sent_at: new Date().toISOString() } }).eq('id', shipmentId)
       if (error) console.error('contract sent_at', error)
@@ -137,14 +137,13 @@ export async function deliverRequestNotification(requestId: string): Promise<Res
     if (!client) return fail('клиент не найден', 'cancelled')
     if (!client.wa_notify) return fail('уведомления для клиента выключены', 'cancelled')
     const values: Record<string, string> = {
-      client_name: client.name,
       loading_date: r.loading_date ? ruDate(r.loading_date) : 'уточняется',
       container_kind: [r.container_size && `${r.container_size} футов`, r.container_type].filter(Boolean).join(', ') || 'уточняется',
       route: [r.origin, r.destination].filter(Boolean).join(' → ') || 'уточняется',
     }
-    const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'request_created')!.text)
+    const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'request_created_v2')!.text)
     const params = fields.map(f => values[f])
-    return await sendToClient(r.client_id, client, { text: fillTemplate(body, params), template: { name: 'request_created', params } }, r.shipment_id)
+    return await sendToClient(r.client_id, client, { text: fillTemplate(body, params), template: { name: 'request_created_v2', params } }, r.shipment_id)
   } catch (e) {
     return fail((e as Error).message.slice(0, 300))
   }
