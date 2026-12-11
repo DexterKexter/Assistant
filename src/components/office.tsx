@@ -9,7 +9,7 @@ import { autoStage } from '@/lib/auto-delivery'
 import { contractStage, NOT_RF, plural, type ContractData } from '@/lib/contract'
 import { customsStage } from '@/lib/customs-job'
 import { packingNeeds } from '@/lib/packing-status'
-import { stageOf } from '@/lib/pipeline-stage'
+import { LOADING_DAYS, stageOf } from '@/lib/pipeline-stage'
 import { cn } from '@/lib/utils'
 
 type Ship = {
@@ -74,24 +74,24 @@ async function load(): Promise<Office | null> {
   const between = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000))
   const box = (s: Ship, date: string | null, where: string): Box => ({
     id: s.id, number: s.container_number || 'Без номера', size: s.container_size, client: s.client?.name ?? 'Клиент не указан', carrier: s.carrier?.name ?? '',
-    route: [s.origin, s.destination_city ?? s.destination_station].filter(Boolean).join(' → ') || 'Маршрут не указан', where, date, days: date ? between(date, today) : null,
+    route: [s.origin, s.destination_city ?? s.destination_station].filter(Boolean).join(' → ') || 'Маршрут не указан', where, date, days: date ? between(date, today) : null, age: date ? between(date, today) : null,
   })
 
   return {
     stops: [
-      { label: 'Загружаются', href: '/dashboard/pipeline', icon: Package, since: 'С', spent: 'на загрузке',
+      { label: 'Загружаются', href: '/dashboard/pipeline', icon: Package, since: 'С', spent: 'на загрузке', limit: LOADING_DAYS,
         boxes: onWay.filter(s => stageOf(s) === 'loading').map(s => box(s, s.loading_date, '')) },
       { label: 'Экспортированы', href: '/dashboard/pipeline', icon: Ship, since: 'Выехал', spent: 'в пути',
         boxes: onWay.filter(s => stageOf(s) === 'export').map(s => box(s, s.departure_date ?? s.export_date, s.tracking_status ?? (s.export_date ? `Порт ${s.port ?? ''}` : `Едет в порт ${s.port ?? ''}`))) },
-      { label: 'На погранпереходе', href: '/dashboard/pipeline', icon: Anchor, since: 'С', spent: 'там',
+      { label: 'На погранпереходе', href: '/dashboard/pipeline', icon: Anchor, since: 'С', spent: 'на месте',
         boxes: onWay.filter(s => stageOf(s) === 'transit').map(s => box(s, s.via_date, s.tracking_status ?? s.via ?? '')) },
-      { label: 'На границе и таможне', href: '/dashboard/customs', icon: Stamp, since: 'С', spent: 'там',
+      { label: 'На границе и таможне', href: '/dashboard/customs', icon: Stamp, since: 'С', spent: 'на месте',
         boxes: customs.map(s => box(s, s.arrival_date ?? s.customs_date, [s.customs_date ? 'На таможне' : 'На границе', s.destination_station].filter(Boolean).join(' · '))) },
       { label: 'Ждут авто', href: '/dashboard/auto', icon: Hourglass, since: 'Выпущен', spent: 'ждут',
         boxes: waiting.map(s => box(s, s.release_date, s.destination_station ?? '')) },
       { label: 'Едут на авто', href: '/dashboard/auto', icon: Truck, since: 'Выехал', spent: 'в дороге',
         boxes: road.map(s => box(s, s.truck_date, s.truck_number ?? 'Номер авто не указан')) },
-      { label: 'Доставлены за месяц', href: '/dashboard/shipments?status=delivered', icon: CircleCheck, since: 'Доставлен', spent: 'весь путь',
+      { label: 'Доставлены за месяц', href: '/dashboard/shipments?status=delivered', icon: CircleCheck, since: 'Доставлен', spent: 'в пути', late: 'Долго ехали',
         boxes: ((delivered.data ?? []) as unknown as Ship[]).map(s => ({ ...box(s, s.delivery_date, s.truck_number ?? ''), days: s.departure_date ? between(s.departure_date, s.delivery_date!) : null })) },
     ],
     rooms: [

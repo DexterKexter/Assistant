@@ -4,24 +4,34 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, CalendarDays, ChevronRight, Clock, Package, type LucideIcon } from 'lucide-react'
 import { Chip } from '@/components/chip'
-import { SearchInput } from '@/components/filter-bar'
+import { FilterTabs, SearchInput } from '@/components/filter-bar'
 import { StatCard } from '@/components/stat-card'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { fmtDate } from '@/lib/utils'
+import { cn, fmtDate } from '@/lib/utils'
 
-export type Box = { id: string; number: string; size: number | null; client: string; route: string; carrier: string; where: string; date: string | null; days: number | null }
+export type Box = { id: string; number: string; size: number | null; client: string; route: string; carrier: string; where: string; date: string | null; days: number | null; age: number | null }
+// limit: days allowed here, when there is a set norm; late: name of the «too long» tab.
 // since: what the date means; spent: what the days mean.
-export type Stop = { label: string; href: string; icon: LucideIcon; since: string; spent: string; boxes: Box[] }
+// age = days since `date`; days = the number shown (the whole trip for delivered ones, otherwise the same).
+export type Stop = { label: string; href: string; icon: LucideIcon; since: string; spent: string; limit?: number; late?: string; boxes: Box[] }
+
+const FRESH = 7
 
 // Containers standing at one stop of the «Офис» strip. A row opens the shipment; closing it brings this list back.
 export function StopDialog({ stop, onClose }: { stop: Stop; onClose: () => void }) {
   const { openShipment, selectedId } = useShipmentModal()
   const [find, setFind] = useState('')
+  const [tab, setTab] = useState<'all' | 'late' | 'fresh'>('all')
   const boxes = [...stop.boxes].sort((a, b) => (b.days ?? -1) - (a.days ?? -1))
   const days = boxes.flatMap(b => b.days ?? [])
+  // Too long = half as long again as the usual (median) time of this list, unless there is a set norm.
+  // ponytail: the norm is taken from the list itself; real norms per route when there are any
+  const limit = stop.limit ?? Math.max(3, Math.round(([...days].sort((a, b) => a - b)[Math.floor(days.length / 2)] ?? 0) * 1.5))
+  const isLate = (b: Box) => b.days !== null && b.days > limit, isFresh = (b: Box) => b.age !== null && b.age <= FRESH
+  const picked = tab === 'late' ? boxes.filter(isLate) : tab === 'fresh' ? boxes.filter(isFresh).sort((a, b) => a.age! - b.age!) : boxes
   const q = find.trim().toLowerCase()
-  const shown = boxes.filter(b => `${b.number} ${b.client} ${b.route} ${b.carrier} ${b.where}`.toLowerCase().includes(q))
+  const shown = picked.filter(b => `${b.number} ${b.client} ${b.route} ${b.carrier} ${b.where}`.toLowerCase().includes(q))
 
   return (
     <Dialog open={!selectedId} onOpenChange={open => { if (!open) onClose() }}>
@@ -39,6 +49,17 @@ export function StopDialog({ stop, onClose }: { stop: Stop; onClose: () => void 
           <StatCard icon={Clock} label="В среднем" value={days.length ? `${Math.round(days.reduce((t, d) => t + d, 0) / days.length)} дн.` : '—'} />
           <StatCard icon={CalendarDays} label="Максимум" value={days.length ? `${Math.max(...days)} дн.` : '—'} />
         </div>
+
+        {boxes.length > 1 && (
+          <div>
+            <FilterTabs label="Какие показать" value={tab} onChange={setTab} options={[
+              { key: 'all', label: 'Все', count: boxes.length },
+              { key: 'late', label: stop.late ?? 'Опаздывают', count: boxes.filter(isLate).length },
+              { key: 'fresh', label: 'Свежие', count: boxes.filter(isFresh).length },
+            ]} />
+            {tab !== 'all' && <p className="px-1 pt-1.5 text-[12px] text-slate-500">{tab === 'late' ? `Дольше ${limit} дн. ${stop.spent}` : `За последние ${FRESH} дней, новые сверху`}</p>}
+          </div>
+        )}
 
         {boxes.length > 8 && <SearchInput value={find} onChange={setFind} placeholder="Контейнер, клиент, город" className="sm:w-full" />}
 
@@ -62,13 +83,14 @@ export function StopDialog({ stop, onClose }: { stop: Stop; onClose: () => void 
                         <span className="block truncate text-[12px] leading-5 text-slate-500" title={b.where}>{b.where}</span>
                       </span>
                     </span>
-                    <b className="w-14 shrink-0 text-right text-[14px] tabular-nums text-slate-900" title={stop.spent}>{b.days === null ? '—' : `${b.days} дн.`}</b>
+                    <b className="flex w-[76px] shrink-0 items-center whitespace-nowrap justify-end gap-1.5 text-[14px] tabular-nums text-slate-900" title={`${stop.spent}${isLate(b) ? `, дольше ${limit} дн.` : ''}`}>
+                      <span className={cn('size-2 shrink-0 rounded-full', isLate(b) && 'bg-red-500')} aria-hidden="true" />{b.days === null ? '—' : `${b.days} дн.`}</b>
                     <ChevronRight className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
                   </button>
                 </li>
               ))}
             </ul>
-          ) : <p className="py-10 text-center text-[13px] text-slate-500">{q ? 'Ничего не нашли' : 'Здесь пока нет контейнеров'}</p>}
+          ) : <p className="py-10 text-center text-[13px] text-slate-500">{q ? 'Ничего не нашли' : tab === 'late' ? 'Никто не опаздывает' : 'Здесь пока нет контейнеров'}</p>}
         </div>
       </DialogContent>
     </Dialog>
