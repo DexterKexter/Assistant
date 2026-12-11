@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Anchor, CircleCheck, FileSignature, Hourglass, Package, Scale, Ship, Stamp, Truck, Wallet, Warehouse } from 'lucide-react'
+import { StopDialog, type Box, type Stop } from '@/components/office-stop'
 import { createClient } from '@/lib/supabase/client'
 import { autoStage } from '@/lib/auto-delivery'
 import { contractStage, NOT_RF, plural, type ContractData } from '@/lib/contract'
@@ -16,15 +17,16 @@ type Ship = {
   departure_date: string | null; export_date: string | null; via_date: string | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null
   pre_border_at: string | null; bl_at: string | null; weight_tons: number | null; packing_list: unknown[] | null; packing_at: string | null; invoice_at: string | null; invoice_amount: number | null
   declarant_request_at: string | null; declaration_at: string | null; contract_pdf: string | null; contract: ContractData | null; contract_at: string | null; paid_at: string | null; client_payment: number | null
+  container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; port: string | null; via: string | null; tracking_status: string | null; loading_date: string | null; delivery_date: string | null; truck_number: string | null
+  client: { name: string } | null; carrier: { name: string } | null
 }
 type Person = { name: string; busy: string }
 // tone: act = our move now, wait = waiting on someone else, ok = fine.
 type Work = { label: string; n: number; href: string; tone: 'act' | 'wait' | 'ok' }
 type Room = { key: string; title: string; does: string; icon: typeof Ship; color: string; people: Person[]; work: Work[] }
-type Stop = { label: string; n: number; href: string; icon: typeof Ship }
 type Office = { stops: Stop[]; rooms: Room[] }
 
-const COLS = 'id, kind, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment'
+const COLS = 'id, kind, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment, container_number, container_size, origin, destination_station, port, via, tracking_status, loading_date, delivery_date, truck_number, client:clients(name), carrier:carriers(name)'
 // Who sits in «Бухгалтерия» and «Оплата»: chosen by the owner, start of profiles.id.
 // ponytail: a fixed list; a department field on the profile when it changes often
 const PAY = ['5e170c78', 'f14f61b8', '03cbc25c']
@@ -33,7 +35,7 @@ const DOT = { act: 'bg-red-500', wait: 'bg-amber-500', ok: 'bg-emerald-500' }
 // Every number follows the same rule as the page it links to.
 async function load(): Promise<Office | null> {
   const db = createClient()
-  const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }).slice(0, 8) + '01'
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }), month = today.slice(0, 8) + '01'
   const [ships, people, tasks, requests, links, paid, delivered] = await Promise.all([
     db.from('shipments').select(COLS).is('delivery_date', null).limit(1000),
     db.from('profiles').select('id, full_name, role').neq('role', 'client').order('created_at'),
@@ -41,7 +43,7 @@ async function load(): Promise<Office | null> {
     db.from('cargo_requests').select('id', { count: 'exact', head: true }).eq('is_demo', false).is('shipment_id', null),
     db.from('loading_links').select('shipment_id, submitted_at, expires_at').not('submitted_at', 'is', null),
     db.from('transactions').select('shipment_id').eq('type', 'income').not('shipment_id', 'is', null),
-    db.from('shipments').select('id', { count: 'exact', head: true }).gte('delivery_date', month),
+    db.from('shipments').select(COLS).gte('delivery_date', month).limit(1000),
   ])
   if (ships.error || people.error) return null
   const open = ships.data as unknown as Ship[], active = open.filter(s => !s.is_completed), cargo = active.filter(s => s.kind === 'shipment')
@@ -69,15 +71,28 @@ async function load(): Promise<Office | null> {
   // Each container stands at one stop only: released ones wait for a truck, they are no longer at the border.
   const onWay = cargo.filter(s => !s.truck_date && !waiting.includes(s))
 
+  const between = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000))
+  const box = (s: Ship, date: string | null, where: string): Box => ({
+    id: s.id, number: s.container_number || 'Без номера', size: s.container_size, client: s.client?.name ?? 'Клиент не указан', carrier: s.carrier?.name ?? '',
+    route: [s.origin, s.destination_city ?? s.destination_station].filter(Boolean).join(' → ') || 'Маршрут не указан', where, date, days: date ? between(date, today) : null,
+  })
+
   return {
     stops: [
-      { label: 'Загружаются', n: count(onWay, s => stageOf(s) === 'loading'), href: '/dashboard/pipeline', icon: Package },
-      { label: 'Экспортированы', n: count(onWay, s => stageOf(s) === 'export'), href: '/dashboard/pipeline', icon: Ship },
-      { label: 'На погранпереходе', n: count(onWay, s => stageOf(s) === 'transit'), href: '/dashboard/pipeline', icon: Anchor },
-      { label: 'На границе и таможне', n: customs.length, href: '/dashboard/customs', icon: Stamp },
-      { label: 'Ждут авто', n: waiting.length, href: '/dashboard/auto', icon: Hourglass },
-      { label: 'Едут на авто', n: road.length, href: '/dashboard/auto', icon: Truck },
-      { label: 'Доставлены за месяц', n: delivered.count ?? 0, href: '/dashboard/shipments?status=delivered', icon: CircleCheck },
+      { label: 'Загружаются', href: '/dashboard/pipeline', icon: Package, since: 'С', spent: 'на загрузке',
+        boxes: onWay.filter(s => stageOf(s) === 'loading').map(s => box(s, s.loading_date, '')) },
+      { label: 'Экспортированы', href: '/dashboard/pipeline', icon: Ship, since: 'Выехал', spent: 'в пути',
+        boxes: onWay.filter(s => stageOf(s) === 'export').map(s => box(s, s.departure_date ?? s.export_date, s.tracking_status ?? (s.export_date ? `Порт ${s.port ?? ''}` : `Едет в порт ${s.port ?? ''}`))) },
+      { label: 'На погранпереходе', href: '/dashboard/pipeline', icon: Anchor, since: 'С', spent: 'там',
+        boxes: onWay.filter(s => stageOf(s) === 'transit').map(s => box(s, s.via_date, s.tracking_status ?? s.via ?? '')) },
+      { label: 'На границе и таможне', href: '/dashboard/customs', icon: Stamp, since: 'С', spent: 'там',
+        boxes: customs.map(s => box(s, s.arrival_date ?? s.customs_date, [s.customs_date ? 'На таможне' : 'На границе', s.destination_station].filter(Boolean).join(' · '))) },
+      { label: 'Ждут авто', href: '/dashboard/auto', icon: Hourglass, since: 'Выпущен', spent: 'ждут',
+        boxes: waiting.map(s => box(s, s.release_date, s.destination_station ?? '')) },
+      { label: 'Едут на авто', href: '/dashboard/auto', icon: Truck, since: 'Выехал', spent: 'в дороге',
+        boxes: road.map(s => box(s, s.truck_date, s.truck_number ?? 'Номер авто не указан')) },
+      { label: 'Доставлены за месяц', href: '/dashboard/shipments?status=delivered', icon: CircleCheck, since: 'Доставлен', spent: 'весь путь',
+        boxes: ((delivered.data ?? []) as unknown as Ship[]).map(s => ({ ...box(s, s.delivery_date, s.truck_number ?? ''), days: s.departure_date ? between(s.departure_date, s.delivery_date!) : null })) },
     ],
     rooms: [
       { key: 'logist', title: 'Логисты', does: 'От заявки до границы', icon: Warehouse, color: '#6366f1',
@@ -139,6 +154,7 @@ function Desk({ person, color, paper }: { person: Person; color: string; paper: 
 // «Офис» on the overview: the cargo's way on top, under it the departments — who sits there and what is on their desks.
 export function Office() {
   const [office, setOffice] = useState<Office | null | undefined>()
+  const [stop, setStop] = useState<Stop | null>(null)
   useEffect(() => { load().then(setOffice) }, [])
   if (office === null) return null
   if (!office) return <div className="skeleton h-[420px] w-full rounded-2xl" />
@@ -153,11 +169,11 @@ export function Office() {
           <div className="absolute inset-x-[7%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
           <div className="absolute top-[31px] h-2.5 w-5 -translate-x-1/2 animate-[office-road_14s_linear_infinite] rounded-[3px] bg-indigo-500 motion-reduce:hidden" aria-hidden="true" />
           {office.stops.map(s => (
-            <Link key={s.label} href={s.href} className="flex flex-1 flex-col items-center rounded-xl hover:[&>span:last-child]:text-slate-900">
+            <button key={s.label} type="button" onClick={() => setStop(s)} className="flex flex-1 flex-col items-center rounded-xl hover:[&>span:last-child]:text-slate-900">
               <span className="relative flex size-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 ring-4 ring-white"><s.icon className="size-[18px]" aria-hidden="true" /></span>
-              <span className="mt-1.5 text-[17px] font-bold leading-5 tabular-nums text-slate-900 font-heading">{s.n}</span>
+              <span className="mt-1.5 text-[17px] font-bold leading-5 tabular-nums text-slate-900 font-heading">{s.boxes.length}</span>
               <span className="px-1 text-center text-[12px] leading-4 text-slate-500">{s.label}</span>
-            </Link>
+            </button>
           ))}
         </div>
       </div>
@@ -196,6 +212,8 @@ export function Office() {
       <p className="flex flex-wrap gap-x-4 gap-y-1 px-2 pb-1 pt-2.5 text-[12px] text-slate-500">
         {([['act', 'надо сделать'], ['wait', 'ждём'], ['ok', 'в работе']] as const).map(([tone, text]) => <span key={tone} className="flex items-center gap-1.5"><span className={cn('size-2 rounded-full', DOT[tone])} aria-hidden="true" />{text}</span>)}
       </p>
+
+      {stop && <StopDialog stop={stop} onClose={() => setStop(null)} />}
     </section>
   )
 }
