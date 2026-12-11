@@ -26,7 +26,7 @@ type Column = { key: string; title: string; hint?: string; icon: typeof Ship; ca
 
 const LIMIT = 15
 const DELIVERED_DAYS = 14
-const SLOW_TRANSIT_DAYS = 50 // ponytail: fixed threshold (median Dubai → border is 36); per-route norms if it gets noisy
+const SLOW_TRANSIT_DAYS = 25 // ponytail: fixed threshold set by the owner; per-route norms if it gets noisy
 const DAY = 86400000
 
 // The later it is, the louder the icon.
@@ -166,7 +166,7 @@ export default function PipelinePage() {
       const meta: Record<Stage, Pick<Column, 'title' | 'hint' | 'icon' | 'more'>> = {
         loading: { title: 'Загрузка', hint: 'Контейнер у отправителя', icon: Package },
         export: { title: 'Экспорт', hint: 'Бандар-Аббас / Циндао / Поти', icon: Anchor, more: '/dashboard/shipments?status=in_transit' },
-        transit: { title: 'Транзит', hint: 'Амирабад / Сарахс / Хоргос', icon: Ship },
+        transit: { title: 'До погранперехода', hint: 'Граница РК', icon: Ship },
         border: { title: 'Граница', hint: 'Актау / Алматы / Сарыагаш', icon: Flag, more: '/dashboard/shipments?status=arrived' },
         customs: { title: 'Таможня', hint: 'Растаможка в Казахстане', icon: Stamp },
         delivered: { title: 'Склад клиента', hint: `Доставлено за ${DELIVERED_DAYS} дней`, icon: Warehouse },
