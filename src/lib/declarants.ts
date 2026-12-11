@@ -18,8 +18,9 @@ export async function toDeclarants(db: SupabaseClient, shipmentId: string, items
   // Manager first, then declarants, then the group.
   const chats = [...(people ?? []).sort((a, b) => Number(b.id === manager) - Number(a.id === manager)).map(p => p.telegram_id), RASTAMOZHKA_CHAT]
   const t = itemsTotal(items)
+  const sheet = items.length || files || !invoices
   const text = [
-    items.length || files || !invoices ? `📋 ${again ? 'Обновлён' : 'Пришёл'} загрузочный лист` : '🧾 Пришёл инвойс',
+    sheet ? `📋 ${again ? 'Обновлён' : 'Пришёл'} загрузочный лист` : '🧾 Пришёл инвойс',
     '',
     `📦 ${s.container_number || 'без номера'}${s.container_size ? ` · ${s.container_size}'` : ''}`,
     `👤 ${client?.name ?? '—'}`,
@@ -29,7 +30,7 @@ export async function toDeclarants(db: SupabaseClient, shipmentId: string, items
     ...(files ? [`📎 Файлов: ${files}`] : []),
     ...(invoices ? [`🧾 Файлов инвойса: ${invoices}`] : []),
     '',
-    '📝 Подготовьте декларацию: на сайте, раздел «Таможня»',
+    `📝 Подготовьте ${sheet && !invoices ? 'инвойс' : 'декларацию'}: на сайте, раздел «Таможня»`, // invoice already here → declaration is next
   ].join('\n')
   for (const chat_id of chats) await tg('sendMessage', { chat_id, text }).catch(() => {})
 }
