@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Anchor, Factory, FileSignature, Flag, Package, Scale, Ship, Stamp, Truck, Users, Wallet, Warehouse } from 'lucide-react'
+import { Anchor, FileSignature, Flag, Package, Scale, Ship, Stamp, Truck, Users, Wallet, Warehouse } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { autoStage } from '@/lib/auto-delivery'
 import { contractStage, NOT_RF, plural, type ContractData } from '@/lib/contract'
@@ -12,7 +12,7 @@ import { stageOf } from '@/lib/pipeline-stage'
 import { cn } from '@/lib/utils'
 
 type Ship = {
-  id: string; kind: string; client_id: string | null; sender_id: string | null; sender_name: string | null; manager_id: string | null; destination_city: string | null; is_completed: boolean | null
+  id: string; kind: string; client_id: string | null; manager_id: string | null; destination_city: string | null; is_completed: boolean | null
   departure_date: string | null; export_date: string | null; via_date: string | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null
   pre_border_at: string | null; bl_at: string | null; weight_tons: number | null; packing_list: unknown[] | null; packing_at: string | null; invoice_at: string | null; invoice_amount: number | null
   declarant_request_at: string | null; declaration_at: string | null; contract_pdf: string | null; contract: ContractData | null; contract_at: string | null; paid_at: string | null; client_payment: number | null
@@ -24,7 +24,7 @@ type Room = { key: string; title: string; does: string; icon: typeof Ship; color
 type Stop = { label: string; n: number; href?: string; icon: typeof Ship; outside?: boolean }
 type Office = { stops: Stop[]; rooms: Room[] }
 
-const COLS = 'id, kind, client_id, sender_id, sender_name, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment'
+const COLS = 'id, kind, client_id, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment'
 // Who sits in «Бухгалтерия» and «Оплата»: chosen by the owner, start of profiles.id.
 // ponytail: a fixed list; a department field on the profile when it changes often
 const PAY = ['5e170c78', 'f14f61b8', '03cbc25c']
@@ -67,7 +67,6 @@ async function load(): Promise<Office | null> {
 
   return {
     stops: [
-      { label: 'Отправители', n: different(active.map(s => s.sender_id ?? s.sender_name)), icon: Factory, outside: true },
       { label: 'Загрузка', n: count(onWay, s => stageOf(s) === 'loading'), href: '/dashboard/pipeline', icon: Package },
       { label: 'Экспорт', n: count(onWay, s => stageOf(s) === 'export'), href: '/dashboard/pipeline', icon: Ship },
       { label: 'Погранпереход', n: count(onWay, s => stageOf(s) === 'transit'), href: '/dashboard/pipeline', icon: Anchor },
@@ -146,8 +145,8 @@ export function Office() {
 
       <div className="overflow-x-auto rounded-xl bg-white shadow-sm">
         <div className="relative flex min-w-[720px] px-2 py-4">
-          <style>{'@keyframes office-road{from{left:6%}to{left:94%}}'}</style>
-          <div className="absolute inset-x-[6%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
+          <style>{'@keyframes office-road{from{left:7%}to{left:93%}}'}</style>
+          <div className="absolute inset-x-[7%] top-[35px] h-0.5 bg-slate-200" aria-hidden="true" />
           <div className="absolute top-[31px] h-2.5 w-5 -translate-x-1/2 animate-[office-road_14s_linear_infinite] rounded-[3px] bg-indigo-500 motion-reduce:hidden" aria-hidden="true" />
           {office.stops.map(s => {
             const body = <>
