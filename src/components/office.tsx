@@ -25,7 +25,7 @@ type Stop = { label: string; n: number; href?: string; icon: typeof Ship; outsid
 type Office = { stops: Stop[]; rooms: Room[] }
 
 const COLS = 'id, kind, client_id, sender_id, sender_name, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment'
-// Who takes payments: chosen by the owner, start of profiles.id.
+// Who sits in «Бухгалтерия» and «Оплата»: chosen by the owner, start of profiles.id.
 // ponytail: a fixed list; a department field on the profile when it changes often
 const PAY = ['5e170c78', 'f14f61b8', '03cbc25c']
 const DOT = { act: 'bg-red-500', wait: 'bg-amber-500', ok: 'bg-emerald-500' }
@@ -84,7 +84,7 @@ async function load(): Promise<Office | null> {
           { label: 'Перевозки в работе', n: cargo.length, href: '/dashboard/shipments', tone: 'ok' },
         ] },
       { key: 'accountant', title: 'Бухгалтерия', does: 'Договоры с клиентами', icon: FileSignature, color: '#8b5cf6',
-        people: desks(p => p.role === 'accountant'), work: [
+        people: desks(p => PAY.some(id => p.id.startsWith(id))), work: [
           { label: 'Сделать договор', n: count(toRussia, s => contractStage(s) === 'todo' && !s.contract && !s.contract_at && needs.get(s.id)!.done), href: '/dashboard/contracts', tone: 'act' },
           { label: 'Ждём подпись', n: count(toRussia, s => contractStage(s) === 'wait'), href: '/dashboard/contracts', tone: 'wait' },
           { label: 'Подписаны', n: count(toRussia, s => contractStage(s) === 'signed'), href: '/dashboard/contracts', tone: 'ok' },
