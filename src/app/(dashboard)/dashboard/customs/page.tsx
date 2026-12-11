@@ -120,7 +120,7 @@ export default function CustomsJobsPage() {
 
   // Customs-only jobs plus our own shipments near or past the border (BL / pre-border tracking / arrival) and not delivered yet.
   useEffect(() => {
-    createClient().from('shipments').select(COLS).or('kind.eq.customs,and(kind.eq.shipment,delivery_date.is.null,is_completed.eq.false,or(arrival_date.not.is.null,pre_border_at.not.is.null,bl_at.not.is.null))').order('customs_date', { ascending: false, nullsFirst: true }).limit(1000)
+    createClient().from('shipments').select(COLS).or('kind.eq.customs,and(kind.eq.shipment,delivery_date.is.null,is_completed.eq.false,or(arrival_date.not.is.null,customs_date.not.is.null,release_date.not.is.null,pre_border_at.not.is.null,bl_at.not.is.null))').order('customs_date', { ascending: false, nullsFirst: true }).limit(1000)
       .then(({ data }) => setJobs((data as unknown as Job[]) ?? []))
   }, [selectedId, version]) // selectedId: dates may change in the shipment window
 

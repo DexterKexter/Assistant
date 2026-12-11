@@ -93,7 +93,7 @@ async function load(): Promise<Office | null> {
         people: desks(p => p.role === 'declarant'), work: [
           { label: 'Сделать инвойс', n: count(listed, s => needs.get(s.id)!.list === 'have' && !needs.get(s.id)!.invoice), href: '/dashboard/packing', tone: 'act' },
           { label: 'Сделать декларацию', n: count(open, s => s.declarant_request_at && !s.declaration_at), href: '/dashboard/customs', tone: 'act' },
-          { label: 'На таможне', n: count(active, s => (s.kind === 'customs' || s.arrival_date || s.pre_border_at || s.bl_at) && customsStage(s) === 'customs'), href: '/dashboard/customs', tone: 'wait' },
+          { label: 'На таможне', n: count(active, s => (s.kind === 'customs' || s.arrival_date || s.customs_date || s.pre_border_at || s.bl_at) && customsStage(s) === 'customs'), href: '/dashboard/customs', tone: 'wait' },
         ] },
       { key: 'pay', title: 'Оплата', does: 'Деньги от клиентов', icon: Wallet, color: '#0ea5e9',
         people: desks(p => PAY.some(id => p.id.startsWith(id))), work: [
