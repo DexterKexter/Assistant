@@ -166,8 +166,8 @@ export default function PipelinePage() {
       const meta: Record<Stage, Pick<Column, 'title' | 'hint' | 'icon' | 'more'>> = {
         loading: { title: 'Загрузка', hint: 'Контейнер у отправителя', icon: Package },
         export: { title: 'Экспорт', hint: 'Бандар-Аббас / Циндао / Поти', icon: Anchor, more: '/dashboard/shipments?status=in_transit' },
-        transit: { title: 'До погранперехода', hint: 'Граница РК', icon: Ship },
-        border: { title: 'Граница', hint: 'Актау / Алматы / Сарыагаш', icon: Flag, more: '/dashboard/shipments?status=arrived' },
+        transit: { title: 'Погранпереход', icon: Ship },
+        border: { title: 'Граница РК', hint: 'Актау / Алматы / Сарыагаш', icon: Flag, more: '/dashboard/shipments?status=arrived' },
         customs: { title: 'Таможня', hint: 'Растаможка в Казахстане', icon: Stamp },
         delivered: { title: 'Склад клиента', hint: `Доставлено за ${DELIVERED_DAYS} дней`, icon: Warehouse },
       }
@@ -229,7 +229,7 @@ export default function PipelinePage() {
               // ponytail: mouse drag only; keyboard users change the dates on the shipment page
               <div key={col.key} onDragOver={e => { if (drag && col.key !== 'request') { e.preventDefault(); setOver(col.key) } }} onDrop={() => drop(col.key)}
                 className={cn('w-[calc(100vw-1.5rem)] shrink-0 snap-start rounded-xl bg-slate-100/70 p-2 md:w-auto md:min-w-0', over === col.key && drag?.stage !== col.key && 'ring-2 ring-indigo-400')}>
-                <div className="flex items-start gap-1.5 px-1 pb-1.5 text-[13px] font-semibold leading-[18px] text-slate-800">
+                <div className="flex min-h-[42px] items-start gap-1.5 px-1 pb-1.5 text-[13px] font-semibold leading-[18px] text-slate-800">
                   <col.icon className="mt-px h-4 w-4 shrink-0 text-slate-400" />
                   <span className="min-w-0">{col.title}{col.hint && <span className="block truncate text-[11px] font-normal text-slate-400">{col.hint}</span>}</span>
                   <span className="ml-auto text-[12px] font-medium tabular-nums text-slate-400">{col.total}</span>
