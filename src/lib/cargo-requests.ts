@@ -78,13 +78,17 @@ export const stationEn = (station: string, nameEn?: string | null) => nameEn || 
 
 // What the bot posts to the carrier's Telegram group; also the live preview in the new-request form.
 // No client name/phone: those stay inside STI Logistics.
+// SOC = shipper owned (we buy it / it is ours), COC = carrier owned (goes back to the line). Unknown types: nothing.
+const OWNER: Record<string, string> = { 'Выкупной': 'SOC', 'Собственный': 'SOC', 'Возвратный': 'COC', 'Sinorail': 'COC' }
+export const ownerCode = (type?: string | null) => (type && OWNER[type]) || null
+
 export function carrierRequestText(r: {
-  request_number?: number; container_size: number; container_owner?: string | null; weight_kg?: number | string | null
+  request_number?: number; container_size: number; container_type?: string | null; container_owner?: string | null; weight_kg?: number | string | null
   yard?: string | null; loading_date?: string | null; via?: string | null; shipper_phone?: string | null; maps_url?: string | null
 }): string {
   return [
     `🚛 STI Logistics${r.request_number ? ` — request #${r.request_number.toString().padStart(4, '0')}` : ''}`,
-    `📦 Pls provide 1x${r.container_size === 20 ? '20DC' : r.container_size === 45 ? '45HQ' : '40HQ'}${r.container_owner ? ` · ${r.container_owner}` : ''}`,
+    `📦 Pls provide 1x${r.container_size === 20 ? '20DC' : r.container_size === 45 ? '45HQ' : '40HQ'}${[r.container_owner, ownerCode(r.container_type)].filter(Boolean).map(x => ` · ${x}`).join('')}`,
     r.weight_kg && `⚖️ ${r.weight_kg} KG`,
     r.yard && `📍 ${r.yard} yard`,
     r.maps_url && `🗺 ${r.maps_url}`,
