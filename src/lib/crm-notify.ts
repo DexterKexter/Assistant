@@ -51,10 +51,11 @@ export async function deliverNotification(shipmentId: string, event: NotifyEvent
     if (event === 'packing_list') {
       if (!force && await packingListReceivedAt(shipmentId)) return fail('упаковочный лист уже получен', 'cancelled')
       if (!s.container_number) return fail('у перевозки нет номера контейнера')
-      const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === 'packing_list_request_v2')!.text)
+      const name = client.is_russia ? 'packing_list_request_ru_v1' : 'packing_list_request_v2'
+      const { body, fields } = compileTemplate(TEMPLATES.find(t => t.name === name)!.text)
       const values: Record<string, string> = { container: s.container_number, link: await loadingLink(shipmentId) }
       const params = fields.map(f => values[f])
-      return await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name: 'packing_list_request_v2', params } }, shipmentId)
+      return await sendToClient(s.client_id, client, { text: fillTemplate(body, params), template: { name, params } }, shipmentId)
     }
     const built = buildNotification(event, s, client.name, !!client.is_russia, Date.now())
     if ('error' in built) return fail(built.error)
