@@ -7,7 +7,8 @@ export function packingNeeds(s: PackingShip, links: { submitted_at: string | nul
   const have = !!s.packing_at || (Array.isArray(s.packing_list) && s.packing_list.length > 0) || links.some(l => l.submitted_at)
   const list: ListState = have ? 'have' : links.some(l => Date.parse(l.expires_at) > now) ? 'asked' : 'none'
   const invoice = !!s.invoice_at || (s.invoice_amount ?? 0) > 0
-  return { list, invoice, done: have && invoice }
+  // The invoice is made from the packing list: with an invoice the list is no longer needed.
+  return { list, invoice, done: invoice }
 }
 
 // Papers are due the day the container leaves: from the next day on a container without them is late by that many days.

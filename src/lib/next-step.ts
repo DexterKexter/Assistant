@@ -47,7 +47,7 @@ export function stepOf(s: Ship, now: number): StepKey {
   if (left) {
     // The weighing is the departure (the bot sets both at once): the client's papers are still due on the way to the port.
     if (s.weight_tons && !s.export_date && !s.via_date && !s.pre_border_at) {
-      if (!s.has_packing) return 'no_packing'
+      if (!s.has_packing && !s.has_invoice) return 'no_packing' // the invoice is made from the list
       if (!s.has_invoice) return 'no_invoice'
     }
     if (s.pre_border_at) return 'pre_border'
@@ -61,7 +61,7 @@ export function stepOf(s: Ship, now: number): StepKey {
   }
   // Container placed → loading ends with the weight → packing list → invoice → send. Cargo photos come during loading (checklist).
   if (!s.weight_tons) return 'loading'
-  if (!s.has_packing) return 'no_packing'
+  if (!s.has_packing && !s.has_invoice) return 'no_packing' // the invoice is made from the list
   return s.has_invoice ? 'ready' : 'no_invoice'
 }
 

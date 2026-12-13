@@ -41,7 +41,7 @@ async function load(): Promise<Row[]> {
   const byShip = Map.groupBy((links as Link[] | null) ?? [], l => l.shipment_id)
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   // Late ones first, the longest overdue on top.
-  return ships.map(s => { const n = packingNeeds(s, byShip.get(s.id) ?? []); return { ...s, ...n, step: (n.list !== 'have' ? 'list' : n.invoice ? 'done' : 'invoice') as Step, late: lateDays(s.departure_date, n.done, today) } })
+  return ships.map(s => { const n = packingNeeds(s, byShip.get(s.id) ?? []); return { ...s, ...n, step: (n.done ? 'done' : n.list !== 'have' ? 'list' : 'invoice') as Step, late: lateDays(s.departure_date, n.done, today) } })
     .filter(r => Number(r.weight_tons) > 0 || r.list === 'have')
     .sort((a, b) => b.late - a.late)
 }
