@@ -104,7 +104,7 @@ export default function PipelinePage() {
     const clientIds = like ? ((await supabase.from('clients').select('id').ilike('name', `%${like}%`).limit(200)).data ?? []).map(c => c.id) : []
     const byClient = clientIds.length ? `client_id.in.(${clientIds.join(',')})` : undefined
     const open = () => filter(supabase.from('shipments')
-      .select('id, container_number, container_size, container_type, sender_name, carrier:carriers(name), recipient:recipients(name), origin, port, via, destination_city, destination_station, loading_date, export_date, departure_date, via_date, arrival_date, customs_date, delivery_date, created_at, client:clients(name, is_russia)', { count: 'exact' }), shipFields, byClient)
+      .select('id, container_number, container_size, container_type, sender_name, carrier:carriers(name), recipient:recipients(name), origin, port, via, destination_city, destination_station, tracking_status, loading_date, export_date, departure_date, via_date, arrival_date, customs_date, delivery_date, created_at, client:clients(name, is_russia)', { count: 'exact' }), shipFields, byClient)
     const today = new Date(now).toLocaleDateString('sv-SE')
     // Customs-only jobs have their own page («Таможня»).
     const active = () => open().eq('kind', 'shipment').is('delivery_date', null).eq('is_completed', false)
@@ -144,8 +144,9 @@ export default function PipelinePage() {
         const chip: Record<Stage, Fact> = {
           loading: [Warehouse, 'Отправитель', s.sender_name],
           // Route columns show the actual point: «Бандар-Аббас», or «→ Бандар-Аббас» while still heading there.
-          export: [Anchor, 'Порт перевалки', s.export_date ? s.port || 'в порту' : s.port ? `→ ${s.port}` : 'в пути к порту'],
-          transit: [MapPin, 'Промежуточный пункт', s.via],
+          // Until the port date is set, the carrier's latest tracking says more than the planned point.
+          export: s.export_date || !s.tracking_status ? [Anchor, 'Порт перевалки', s.export_date ? s.port || 'в порту' : s.port ? `→ ${s.port}` : 'в пути к порту'] : [MapPin, 'Слежение', s.tracking_status],
+          transit: s.tracking_status ? [MapPin, 'Слежение', s.tracking_status] : [MapPin, 'Промежуточный пункт', s.via],
           border: [Building2, 'Получатель', recipient],
           customs: [Building2, 'Получатель', recipient],
           delivered: [Building2, 'Получатель', recipient],
