@@ -9,7 +9,7 @@ import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-re
 import { topValues, type Habit } from '@/lib/client-habits'
 import { nextHints, type RouteRow } from '@/lib/route-suggest'
 
-const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_name: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', container_owner: '', via: '', cargo: '' }
+const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_name: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', container_owner: '', transport: '', via: '', cargo: '' }
 const CONTAINER_TYPES = [
   ['Выкупной', 'bg-indigo-500 text-white border-indigo-500'], ['Возвратный', 'bg-amber-500 text-white border-amber-500'],
   ['Малшы', 'bg-violet-500 text-white border-violet-500'], ['Sinorail', 'bg-indigo-500 text-white border-indigo-500'],
@@ -165,7 +165,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
         ...fields, container_type: draft.container_type || null, client_id: draft.client_id || null, client_name: draft.client_name.trim(), container_number: draft.container_number || null,
         loading_date: draft.loading_date || null, supplier: carrier?.name ?? null, carrier_id: draft.carrier_id || null,
         sender_id: null, sender_name: draft.sender_name || null, shipper_phone, weight_kg: draft.weight_kg ? Number(draft.weight_kg) : null,
-        container_size: Number(draft.container_size), container_owner: draft.container_owner || null,
+        container_size: Number(draft.container_size), container_owner: draft.container_owner || null, transport: draft.transport || null,
         delivery_cost: draft.delivery_cost ? Number(draft.delivery_cost) : null, price: draft.price ? Number(draft.price) : null,
         port: draft.port || null, transit: draft.transit || null, station: draft.station || null, via: via || null,
       }
@@ -249,6 +249,11 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
               <div>
                 <p className={labelCls}>Тип</p>
                 <div className="flex flex-wrap gap-1">{CONTAINER_TYPES.map(([v, cls]) => pill(v, draft.container_type === v, () => set('container_type', v), cls))}</div>
+              </div>
+              <div>
+                <p className={labelCls}>Доставка после таможни</p>
+                {/* From customs to the destination city. A second click clears the choice. */}
+                <div className="flex gap-1" role="group" aria-label="Доставка после таможни">{([['rail', 'ЖД'], ['truck', 'Авто']] as const).map(([v, l]) => pill(l, draft.transport === v, () => set('transport', draft.transport === v ? '' : v)))}</div>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.1fr_1.2fr_0.8fr]">
                 <label><span className={labelCls}>Дата загрузки</span><input type="date" className={inpCls} value={draft.loading_date} onChange={e => set('loading_date', e.target.value)} /></label>

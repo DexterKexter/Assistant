@@ -53,6 +53,7 @@ export interface CargoRequest {
   carrier_provided_by?: string | null
   cargo_request_replies?: { id: string; author: string; text: string; created_at: string }[]
   container_type?: string | null
+  transport?: 'rail' | 'truck' | null // delivery from customs to the destination city
   via?: string | null
   weight_kg?: number | string | null
   sender_name?: string | null
