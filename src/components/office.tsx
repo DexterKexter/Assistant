@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
 import { Anchor, CircleCheck, ClipboardList, FileSignature, Hourglass, Package, Scale, Ship, Stamp, Truck, Wallet, Warehouse } from 'lucide-react'
 import { StopDialog, type Box, type Stop } from '@/components/office-stop'
 import { createClient } from '@/lib/supabase/client'
@@ -26,7 +25,8 @@ type Request = {
 }
 type Person = { name: string; busy: string }
 // tone: act = our move now, wait = waiting on someone else, ok = fine.
-type Work = { label: string; n: number; href: string; tone: 'act' | 'wait' | 'ok' }
+// A line on a desk opens the same window as a stop of the strip: the containers behind the number.
+type Work = Stop & { tone: 'act' | 'wait' | 'ok' }
 type Room = { key: string; title: string; does: string; icon: typeof Ship; color: string; people: Person[]; work: Work[] }
 type Office = { stops: Stop[]; rooms: Room[] }
 
@@ -51,7 +51,6 @@ async function load(): Promise<Office | null> {
   ])
   if (ships.error || people.error) return null
   const open = ships.data as unknown as Ship[], active = open.filter(s => !s.is_completed), cargo = active.filter(s => s.kind === 'shipment')
-  const count = (list: Ship[], f: (s: Ship) => unknown) => list.filter(f).length
 
   const byLink = new Set((links.data ?? []).map(l => l.shipment_id)), byTx = new Set((paid.data ?? []).map(t => t.shipment_id))
   const needs = new Map(open.map(s => [s.id, packingNeeds(byLink.has(s.id) ? { ...s, packing_at: s.packing_at ?? 'link' } : s, [])]))
@@ -63,7 +62,7 @@ async function load(): Promise<Office | null> {
   const todo = new Map<string, number>()
   for (const t of (tasks.data ?? []) as unknown as { assigned_to: string | null; assignees: { user_id: string }[] }[])
     for (const id of new Set([t.assigned_to, ...t.assignees.map(a => a.user_id)])) if (id) todo.set(id, (todo.get(id) ?? 0) + 1)
-  const leads = (id: string) => count(active, s => s.manager_id === id)
+  const leads = (id: string) => active.filter(s => s.manager_id === id).length
   // One desk per name: some people have two accounts.
   const desks = (f: (p: (typeof staff)[number]) => boolean): Person[] => [...Map.groupBy(staff.filter(p => p.full_name && f(p)), p => p.full_name!)].map(([name, same]) => {
     const sum = (n: (id: string) => number) => same.reduce((t, p) => t + n(p.id), 0)
@@ -88,6 +87,10 @@ async function load(): Promise<Office | null> {
     route: [s.origin, s.destination_city ?? s.destination_station].filter(Boolean).join(' → ') || 'Маршрут не указан', where, date, days: date ? between(date, today) : null, age: date ? between(date, today) : null,
   })
 
+  // since/date: what the shown date is for this line; by default the day the container left.
+  const job = (label: string, href: string, tone: Work['tone'], icon: Stop['icon'], list: Ship[], since = 'Выехал', date = (s: Ship) => s.departure_date ?? s.loading_date): Work =>
+    ({ label, href, tone, icon, since, spent: 'прошло', boxes: list.map(s => box(s, date(s)?.slice(0, 10) ?? null, s.tracking_status ?? '')) })
+
   return {
     stops: [
       { label: 'Заявки', href: '/dashboard/pipeline', icon: ClipboardList, since: 'От', spent: 'ждут', late: 'Долго ждут', boxes: asked, requests: true },
@@ -109,33 +112,33 @@ async function load(): Promise<Office | null> {
     rooms: [
       { key: 'logist', title: 'Логисты', does: 'От заявки до границы', icon: Warehouse, color: '#6366f1',
         people: desks(p => (p.role === 'manager' && !p.id.startsWith('7cb1c00f')) || /* not a logist: a second account */ (p.role === 'admin' && leads(p.id) > 0)), work: [
-          { label: 'Заявки у перевозчика', n: asked.length, href: '/dashboard/pipeline', tone: 'wait' },
-          { label: 'Взять упак. лист', n: count(listed, s => needs.get(s.id)!.list !== 'have' && !needs.get(s.id)!.invoice), href: '/dashboard/packing', tone: 'act' },
-          { label: 'Перевозки в работе', n: cargo.length, href: '/dashboard/shipments', tone: 'ok' },
+          { label: 'Заявки у перевозчика', href: '/dashboard/pipeline', tone: 'wait', icon: ClipboardList, since: 'От', spent: 'ждут', boxes: asked, requests: true },
+          job('Взять упак. лист', '/dashboard/packing', 'act', Package, listed.filter(s => needs.get(s.id)!.list !== 'have' && !needs.get(s.id)!.invoice)),
+          job('Перевозки в работе', '/dashboard/shipments', 'ok', Ship, cargo),
         ] },
       { key: 'accountant', title: 'Бухгалтерия', does: 'Договоры с клиентами', icon: FileSignature, color: '#8b5cf6',
         people: desks(p => PAY.some(id => p.id.startsWith(id))), work: [
-          { label: 'Сделать договор', n: count(toRussia, s => contractStage(s) === 'todo' && !s.contract && !s.contract_at && needs.get(s.id)!.done), href: '/dashboard/contracts', tone: 'act' },
-          { label: 'Ждём подпись', n: count(toRussia, s => contractStage(s) === 'wait'), href: '/dashboard/contracts', tone: 'wait' },
-          { label: 'Подписаны', n: count(toRussia, s => contractStage(s) === 'signed'), href: '/dashboard/contracts', tone: 'ok' },
+          job('Сделать договор', '/dashboard/contracts', 'act', FileSignature, toRussia.filter(s => contractStage(s) === 'todo' && !s.contract && !s.contract_at && needs.get(s.id)!.done)),
+          job('Ждём подпись', '/dashboard/contracts', 'wait', FileSignature, toRussia.filter(s => contractStage(s) === 'wait')),
+          job('Подписаны', '/dashboard/contracts', 'ok', FileSignature, toRussia.filter(s => contractStage(s) === 'signed')),
         ] },
       { key: 'declarant', title: 'Декларанты', does: 'Инвойсы, декларации', icon: Scale, color: '#f59e0b',
         people: desks(p => p.role === 'declarant'), work: [
-          { label: 'Сделать инвойс', n: count(listed, s => needs.get(s.id)!.list === 'have' && !needs.get(s.id)!.invoice), href: '/dashboard/packing', tone: 'act' },
-          { label: 'Сделать декларацию', n: count(open, s => s.declarant_request_at && !s.declaration_at), href: '/dashboard/customs', tone: 'act' },
-          { label: 'На таможне', n: customs.length, href: '/dashboard/customs', tone: 'wait' },
+          job('Сделать инвойс', '/dashboard/packing', 'act', Scale, listed.filter(s => needs.get(s.id)!.list === 'have' && !needs.get(s.id)!.invoice)),
+          job('Сделать декларацию', '/dashboard/customs', 'act', Scale, open.filter(s => s.declarant_request_at && !s.declaration_at), 'Запрос', s => s.declarant_request_at),
+          job('На таможне', '/dashboard/customs', 'wait', Stamp, customs, 'С', s => s.arrival_date ?? s.customs_date),
         ] },
       { key: 'pay', title: 'Оплата', does: 'Деньги от клиентов', icon: Wallet, color: '#0ea5e9',
         people: desks(p => PAY.some(id => p.id.startsWith(id))), work: [
-          { label: 'Пришёл, не оплачен', n: count(atBorder, s => !isPaid(s)), href: '/dashboard/finance/shipments', tone: 'act' },
-          { label: 'Едет, не оплачен', n: count(active, s => !atBorder.includes(s) && !isPaid(s)), href: '/dashboard/finance/shipments', tone: 'wait' },
-          { label: 'Оплачены', n: count(active, isPaid), href: '/dashboard/finance/shipments', tone: 'ok' },
+          job('Пришёл, не оплачен', '/dashboard/finance/shipments', 'act', Wallet, atBorder.filter(s => !isPaid(s)), 'Пришёл', s => s.arrival_date ?? s.customs_date),
+          job('Едет, не оплачен', '/dashboard/finance/shipments', 'wait', Wallet, active.filter(s => !atBorder.includes(s) && !isPaid(s))),
+          job('Оплачены', '/dashboard/finance/shipments', 'ok', Wallet, active.filter(isPaid)),
         ] },
       { key: 'auto', title: 'Автоперевозка', does: 'От границы до клиента', icon: Truck, color: '#14b8a6',
         people: desks(p => p.role === 'auto'), work: [
-          { label: 'Найти машину', n: waiting.length, href: '/dashboard/auto', tone: 'act' },
-          { label: 'Ещё на таможне', n: count(active, s => autoStage(s) === 'waiting' && !s.release_date), href: '/dashboard/auto', tone: 'wait' },
-          { label: 'Машины в пути', n: road.length, href: '/dashboard/auto', tone: 'ok' },
+          job('Найти машину', '/dashboard/auto', 'act', Hourglass, waiting, 'Выпущен', s => s.release_date),
+          job('Ещё на таможне', '/dashboard/auto', 'wait', Stamp, active.filter(s => autoStage(s) === 'waiting' && !s.release_date), 'С', s => s.arrival_date ?? s.customs_date),
+          job('Машины в пути', '/dashboard/auto', 'ok', Truck, road, 'Выехал', s => s.truck_date),
         ] },
     ],
   }
@@ -195,7 +198,7 @@ export function Office() {
 
       <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {office.rooms.map(r => {
-          const act = r.work.reduce((t, w) => t + (w.tone === 'act' ? w.n : 0), 0)
+          const act = r.work.reduce((t, w) => t + (w.tone === 'act' ? w.boxes.length : 0), 0)
           return (
             <div key={r.key} className="flex min-w-0 flex-col rounded-xl bg-white p-2 shadow-sm">
               <div className="flex items-center gap-2.5 px-1.5 pb-2 pt-1">
@@ -210,15 +213,15 @@ export function Office() {
                   : <p className="py-10 text-[13px] text-slate-500">Никого нет</p>}
               </div>
               <ul className="mt-1.5">
-                {r.work.map(w => (
+                {r.work.map(w => { const n = w.boxes.length; return (
                   <li key={w.label}>
-                    <Link href={w.href} className="flex min-h-9 items-center gap-2 rounded-lg px-1.5 py-1 text-[13px] leading-4 hover:bg-slate-100">
-                      <span className={cn('size-2 shrink-0 rounded-full', w.n ? DOT[w.tone] : 'bg-slate-300')} aria-hidden="true" />
-                      <span className={cn('min-w-0 flex-1', w.n ? 'text-slate-800' : 'text-slate-500')}>{w.label}</span>
-                      <b className={cn('tabular-nums', w.n ? 'text-slate-900' : 'font-medium text-slate-400')}>{w.n}</b>
-                    </Link>
+                    <button type="button" onClick={() => setStop(w)} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[13px] leading-4 hover:bg-slate-100">
+                      <span className={cn('size-2 shrink-0 rounded-full', n ? DOT[w.tone] : 'bg-slate-300')} aria-hidden="true" />
+                      <span className={cn('min-w-0 flex-1', n ? 'text-slate-800' : 'text-slate-500')}>{w.label}</span>
+                      <b className={cn('tabular-nums', n ? 'text-slate-900' : 'font-medium text-slate-400')}>{n}</b>
+                    </button>
                   </li>
-                ))}
+                ) })}
               </ul>
             </div>
           )
