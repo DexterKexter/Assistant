@@ -168,7 +168,7 @@ export default function PipelinePage() {
       const meta: Record<Stage, Pick<Column, 'title' | 'hint' | 'icon' | 'more'>> = {
         loading: { title: 'Загрузка', hint: 'Контейнер у отправителя', icon: Package },
         export: { title: 'Экспорт', hint: 'Бандар-Аббас / Циндао / Поти', icon: Anchor, more: '/dashboard/shipments?status=in_transit' },
-        transit: { title: 'Погранпереход', icon: Ship },
+        transit: { title: 'Погранпереход', hint: 'Амирабад / Баку / Сарахс / Хоргос', icon: Ship },
         border: { title: 'Граница РК', hint: 'Актау / Алматы / Сарыагаш', icon: Flag, more: '/dashboard/shipments?status=arrived' },
         customs: { title: 'Таможня', hint: 'Растаможка в Казахстане', icon: Stamp },
         delivered: { title: 'Склад клиента', hint: `Доставлено за ${DELIVERED_DAYS} дней`, icon: Warehouse },
