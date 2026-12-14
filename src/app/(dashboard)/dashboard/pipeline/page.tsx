@@ -108,14 +108,16 @@ export default function PipelinePage() {
     const today = new Date(now).toLocaleDateString('sv-SE')
     // Customs-only jobs have their own page («Таможня»).
     const active = () => open().eq('kind', 'shipment').is('delivery_date', null).eq('is_completed', false)
+    // Not yet at the KZ border: no later date at all. A skipped step never keeps a card behind — the furthest date wins (stageOf).
+    const beforeBorder = () => active().is('customs_date', null).is('release_date', null).is('truck_date', null).is('arrival_date', null)
 
     const [requests, ...ships] = await Promise.all([
       filter(supabase.from('cargo_requests').select('id, created_at, client_name, origin, destination, container_size, loading_date, supplier, container_number, carrier_message_id, carrier_accepted_at, carrier_provided_at, carrier:carriers(name), cargo_request_items(name, position)'), reqFields)
         .eq('is_demo', false).is('shipment_id', null).order('loading_date', { nullsFirst: false }).order('created_at', { ascending: false }).limit(200), // most urgent loading first
-      active().is('customs_date', null).is('arrival_date', null).is('via_date', null).is('departure_date', null).is('export_date', null).order('loading_date', { nullsFirst: false }).order('created_at').limit(LIMIT), // longest in loading first
+      beforeBorder().is('via_date', null).is('departure_date', null).is('export_date', null).order('loading_date', { nullsFirst: false }).order('created_at').limit(LIMIT), // longest in loading first
       // Port column: arrived at the port, or left the origin and is heading there (older shipments only have departure_date).
-      active().is('customs_date', null).is('arrival_date', null).is('via_date', null).or('export_date.not.is.null,departure_date.not.is.null').order('export_date', { nullsFirst: false }).order('departure_date').limit(LIMIT),
-      active().is('customs_date', null).is('arrival_date', null).not('via_date', 'is', null).order('via_date').limit(LIMIT),
+      beforeBorder().is('via_date', null).or('export_date.not.is.null,departure_date.not.is.null').order('export_date', { nullsFirst: false }).order('departure_date').limit(LIMIT),
+      beforeBorder().not('via_date', 'is', null).order('via_date').limit(LIMIT),
       // Released without a customs entry date is past the border too: it goes to «Таможня».
       active().is('customs_date', null).is('release_date', null).is('truck_date', null).not('arrival_date', 'is', null).order('arrival_date').limit(LIMIT),
       active().is('truck_date', null).or('customs_date.not.is.null,release_date.not.is.null').order('customs_date', { nullsFirst: false }).order('release_date').limit(LIMIT),
