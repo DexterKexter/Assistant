@@ -19,7 +19,7 @@ import { Chip } from '@/components/chip'
 
 // The board has no data of its own: every card is a cargo request or a shipment,
 // and its column is derived from that record. Dragging a shipment card just edits its dates.
-type Card = { id: string; stage?: Stage; note?: string; href: string; title: string; from: string; to: string; size?: string; mono?: string; kind?: string; line?: string; chip?: Fact; due?: { date: string; days: number; text: string; tone: 'late' | 'soon' | 'ok' | 'plain' } }
+type Card = { id: string; stage?: Stage; note?: string; href: string; title: string; from: string; to: string; size?: string; mono?: string; kind?: string; line?: string; chip?: Fact; due?: { date: string; days: number; text: string; tone: 'late' | 'soon' | 'warn' | 'ok' | 'plain' } }
 // icon, what it means (tooltip), value
 type Fact = [typeof Ship, string, string | null | undefined]
 type Column = { key: string; title: string; hint?: string; icon: typeof Ship; cards: Card[]; total: number; more?: string }
@@ -154,13 +154,14 @@ export default function PipelinePage() {
           truck: [Truck, 'Машина', s.truck_number ?? 'номер не указан'],
           delivered: [Building2, 'Получатель', recipient],
         }
-        // Bottom strip: when the stage began and how long it has lasted. Only loading, export and transit have a norm to colour by.
+        // Bottom strip: when the stage began and how long it has lasted. Loading, export and transit have a norm to colour by;
+        // a truck on the road is yellow after a week and red after 10 days.
         const since = { loading: s.loading_date || s.created_at.slice(0, 10), export: s.export_date || s.departure_date, transit: s.via_date, border: s.arrival_date, customs: s.customs_date ?? s.release_date, truck: s.truck_date, delivered: s.delivery_date }[stage]
         const spent = days(since, now)
         const max = MAX_DAYS[stage]
         const due: Card['due'] = !since ? undefined
           : stage === 'loading' ? { date: fmtDate(since), ...loadingProgress(since, today) }
-          : { date: fmtDate(since), days: (max ?? 0) - spent, text: `${spent} дн.`, tone: max === undefined ? 'plain' : spent > max ? 'late' : 'ok' }
+          : { date: fmtDate(since), days: (max ?? 0) - spent, text: `${spent} дн.`, tone: stage === 'truck' ? (spent > 10 ? 'late' : spent > 7 ? 'warn' : 'plain') : max === undefined ? 'plain' : spent > max ? 'late' : 'ok' }
         return {
           id: s.id, stage, href: `/dashboard/shipments/${s.id}`, title: client?.name || 'Без клиента', mono: s.container_number || undefined, kind: s.container_type || undefined,
           // At the border the card reads "where it stands → where it goes next".
@@ -263,7 +264,7 @@ export default function PipelinePage() {
                           <p className="mt-2"><Chip icon={card.chip[0]} title={card.chip[1]}>{card.chip[2]}</Chip></p>
                         )}
                         {card.due && (
-                          <div className={cn('-mx-3 -mb-3 mt-3 flex items-center gap-1.5 px-3 py-1.5 text-white', { late: 'bg-red-600', soon: 'bg-orange-500', ok: 'bg-emerald-600', plain: 'bg-slate-500' }[card.due.tone])}>
+                          <div className={cn('-mx-3 -mb-3 mt-3 flex items-center gap-1.5 px-3 py-1.5 text-white', { late: 'bg-red-600', soon: 'bg-orange-500', warn: 'bg-amber-500', ok: 'bg-emerald-600', plain: 'bg-slate-500' }[card.due.tone])}>
                             <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
                             <span className="text-[12px] font-bold tabular-nums">{card.due.date.slice(0, 5)}</span>
                             <span className="ml-auto inline-flex min-w-0 items-center gap-1 text-[12px] font-bold">
