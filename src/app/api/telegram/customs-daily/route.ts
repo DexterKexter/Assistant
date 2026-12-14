@@ -2,11 +2,12 @@ import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
 import { customsStage, stageDate } from '@/lib/customs-job'
 import { fmtDate } from '@/lib/utils'
+import { owned } from '@/lib/cargo-requests'
 
 const RASTAMOZHKA_CHAT = -1006035003727
 
 type Job = {
-  container_number: string | null; destination_station: string | null; destination_city: string | null
+  container_number: string | null; container_type: string | null; destination_station: string | null; destination_city: string | null
   arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
   recipient: { name: string } | null
 }
@@ -17,7 +18,7 @@ export async function POST() {
   const db = createServiceClient()
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   const { data } = await db.from('shipments')
-    .select('container_number, destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, recipient:recipients(name)')
+    .select('container_number, container_type, destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, recipient:recipients(name)')
     .or('kind.eq.customs,and(kind.eq.shipment,arrival_date.not.is.null,delivery_date.is.null,is_completed.eq.false)')
     .is('release_date', null).limit(1000)
   const jobs = ((data ?? []) as unknown as Job[]).filter(j => customsStage(j) === 'customs')
@@ -32,7 +33,7 @@ export async function POST() {
   const text = [
     `🛃 Не выпущены — ${jobs.length}\n📅 ${fmtDate(today)}`,
     ...rows.map(({ j, d }) => [
-      `📦 ${j.container_number ?? 'Без номера'}`,
+      `📦 ${j.container_number ?? 'Без номера'}${owned(j.container_type)}`,
       `🛂 ${j.destination_station ?? '—'} → ${j.destination_city ?? '—'}`,
       `🏢 ${j.recipient?.name ?? '—'}`,
       `⏳ ${d != null ? `${d} дн. на таможне` : 'дата не указана'}`,

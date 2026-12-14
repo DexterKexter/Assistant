@@ -3,9 +3,10 @@ import { tg } from '@/lib/telegram'
 import { AUTO_CHAT } from '@/lib/auto-notify'
 import { autoStage } from '@/lib/auto-delivery'
 import { fmtDate } from '@/lib/utils'
+import { owned } from '@/lib/cargo-requests'
 
 type Ship = {
-  kind: string; container_number: string | null; container_size: number | null; destination_station: string | null; destination_city: string | null
+  kind: string; container_number: string | null; container_size: number | null; container_type: string | null; destination_station: string | null; destination_city: string | null
   arrival_date: string | null; customs_date: string | null; release_date: string; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null
   clients: { name: string; is_test: boolean | null } | null
 }
@@ -16,7 +17,7 @@ export async function POST() {
   const db = createServiceClient()
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   const { data, error } = await db.from('shipments')
-    .select('kind, container_number, container_size, destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, bl_at, clients(name, is_test)')
+    .select('kind, container_number, container_size, container_type, destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, bl_at, clients(name, is_test)')
     .not('release_date', 'is', null).is('truck_date', null).is('delivery_date', null).not('is_completed', 'is', true).order('release_date').limit(1000)
   if (error) return Response.json({ error: error.message }, { status: 500 })
   const ships = (data as unknown as Ship[]).filter(s => !s.clients?.is_test && autoStage(s) === 'waiting')
@@ -31,7 +32,7 @@ export async function POST() {
       ...ships.map(s => {
         const days = Math.round((Date.parse(today) - Date.parse(s.release_date)) / 864e5)
         return [
-          `📦 ${s.container_number ?? 'без номера'}${s.container_size ? ` ${s.container_size}'` : ''}${s.clients ? ` · 👤 ${s.clients.name}` : ''}`,
+          `📦 ${s.container_number ?? 'без номера'}${s.container_size ? ` ${s.container_size}'` : ''}${owned(s.container_type)}${s.clients ? ` · 👤 ${s.clients.name}` : ''}`,
           `📍 ${s.destination_station ?? '—'} → ${s.destination_city ?? '—'}`,
           `⏳ ${days > 0 ? `Ждёт ${days} дн.` : 'Выпущен сегодня'}`,
         ].join('\n')

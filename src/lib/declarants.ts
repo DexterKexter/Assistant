@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { tg } from '@/lib/telegram'
 import { itemsTotal } from '@/lib/loading-sheet'
+import { owned } from '@/lib/cargo-requests'
 
 // The packing list is what a customs declaration is made from: open the card on «Таможня» (declarant_request_at)
 // and tell the shipment's manager and every declarant in Telegram (private), then the «Растаможка» group.
@@ -9,7 +10,7 @@ const RASTAMOZHKA_CHAT = -1006035003727
 export async function toDeclarants(db: SupabaseClient, shipmentId: string, items: Parameters<typeof itemsTotal>[0], files: number, again: boolean, invoices = 0) {
   const { data: s } = await db.from('shipments')
     .update({ declarant_request_at: new Date().toISOString(), declaration_at: null })
-    .eq('id', shipmentId).select('container_number, container_size, origin, destination_station, destination_city, cargo_description, manager_id, clients(name, manager_id)').single()
+    .eq('id', shipmentId).select('container_number, container_size, container_type, origin, destination_station, destination_city, cargo_description, manager_id, clients(name, manager_id)').single()
   if (!s) return
   const client = s.clients as unknown as { name: string; manager_id: string | null } | null
   const manager = s.manager_id ?? client?.manager_id
@@ -22,7 +23,7 @@ export async function toDeclarants(db: SupabaseClient, shipmentId: string, items
   const text = [
     sheet ? `📋 ${again ? 'Обновлён' : 'Пришёл'} загрузочный лист` : '🧾 Пришёл инвойс',
     '',
-    `📦 ${s.container_number || 'без номера'}${s.container_size ? ` · ${s.container_size}'` : ''}`,
+    `📦 ${s.container_number || 'без номера'}${s.container_size ? ` · ${s.container_size}'` : ''}${owned(s.container_type)}`,
     `👤 ${client?.name ?? '—'}`,
     `📍 ${[s.origin, s.destination_station, s.destination_city].filter(Boolean).join(' → ') || '—'}`,
     ...(s.cargo_description ? [`🏷 Груз: ${s.cargo_description}`] : []),

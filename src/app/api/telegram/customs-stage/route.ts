@@ -3,6 +3,7 @@ import { tg } from '@/lib/telegram'
 import { CUSTOMS_STAGES } from '@/lib/customs-job'
 import { autoPhotos, autoText, sendAuto, type AutoShip } from '@/lib/auto-notify'
 import { fmtDate } from '@/lib/utils'
+import { owned } from '@/lib/cargo-requests'
 
 // ponytail: group id hardcoded; move to env if the group ever changes.
 const RASTAMOZHKA_CHAT = -1006035003727
@@ -12,7 +13,7 @@ const CORRIDOR: Record<string, string> = { green: '🟢 зелёный', yellow:
 type Row = {
   id: string; shipment_id: string; stage: string; changed_at: string; author: { full_name: string | null; email: string | null } | null
   shipment: {
-    container_number: string | null; container_size: number | null; destination_station: string | null; destination_city: string | null
+    container_number: string | null; container_size: number | null; container_type: string | null; destination_station: string | null; destination_city: string | null
     customs_corridor: string | null; gross_kg: number | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; truck_number: string | null; truck_driver: string | null; delivery_date: string | null; photos: string[] | null
     client: { name: string; is_test: boolean | null } | null; recipient: { name: string } | null
   } | null
@@ -23,7 +24,7 @@ type Row = {
 const stageText = (r: Row) => {
   const s = r.shipment
   const marked = new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
-  const box = `${s?.container_number ?? 'без номера'}${s?.container_size ? ` (${s.container_size}')` : ''}`
+  const box = `${s?.container_number ?? 'без номера'}${s?.container_size ? ` (${s.container_size}'${owned(s.container_type)})` : owned(s?.container_type)}`
   const a = s?.arrival_date, c = s?.customs_date
   // [what happened, its date]; the border date is added in front when the container reached customs on a later day.
   const [what, date] = r.stage === 'released' ? ['выпущен с таможни', s?.release_date ?? marked]
@@ -50,7 +51,7 @@ const stageText = (r: Row) => {
 export async function POST() {
   const db = createServiceClient()
   const { data } = await db.from('tg_stage_queue')
-    .select('id, shipment_id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, container_size, destination_station, destination_city, customs_corridor, gross_kg, arrival_date, customs_date, release_date, truck_date, truck_number, truck_driver, delivery_date, photos, client:clients(name, is_test), recipient:recipients(name))')
+    .select('id, shipment_id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, container_size, container_type, destination_station, destination_city, customs_corridor, gross_kg, arrival_date, customs_date, release_date, truck_date, truck_number, truck_driver, delivery_date, photos, client:clients(name, is_test), recipient:recipients(name))')
     .is('sent_at', null).order('changed_at').limit(20)
 
   let sent = 0

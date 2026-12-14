@@ -4,9 +4,10 @@ import { packingNeeds } from '@/lib/packing-status'
 import { loadingLink } from '@/lib/crm-notify'
 import { FINANCE_CHAT } from '@/lib/finance-notify'
 import { NOT_RF } from '@/lib/contract'
+import { owned } from '@/lib/cargo-requests'
 
 type Ship = {
-  id: string; container_number: string | null; container_size: number | null; departure_date: string | null; manager_id: string | null
+  id: string; container_number: string | null; container_size: number | null; container_type: string | null; departure_date: string | null; manager_id: string | null
   packing_list: unknown[] | null; packing_at: string | null; invoice_at: string | null; invoice_amount: number | null
   clients: { name: string; manager_id: string | null; is_test: boolean | null } | null
 }
@@ -17,7 +18,7 @@ const RASTAMOZHKA_CHAT = -1006035003727
 // accountant in private, until the contract is made on the site, uploaded or marked.
 async function contractsDue(db: ReturnType<typeof createServiceClient>, today: string) {
   const { data } = await db.from('shipments')
-    .select('id, container_number, packing_list, packing_at, invoice_at, invoice_amount, clients(name, is_test)')
+    .select('id, container_number, container_type, packing_list, packing_at, invoice_at, invoice_amount, clients(name, is_test)')
     .not('destination_city', 'is', null).not('destination_city', 'in', NOT_RF) // Russia only, as on «Договоры»
     .eq('kind', 'shipment').is('contract_pdf', null).is('contract_at', null).is('contract->>draft_pdf', null).is('delivery_date', null).eq('is_completed', false).limit(1000)
   const ships = ((data ?? []) as unknown as Ship[]).filter(s => !s.clients?.is_test)
@@ -30,7 +31,7 @@ async function contractsDue(db: ReturnType<typeof createServiceClient>, today: s
   const text = [
     `📝 Нужен договор — ${due.length}`,
     'Упаковочный лист и инвойс есть',
-    ...due.map(s => `\n📦 ${s.container_number ?? 'без номера'} · ${s.clients?.name ?? '—'}\n🔗 https://assistant-gamma-one.vercel.app/dashboard/contracts/${s.id}`),
+    ...due.map(s => `\n📦 ${s.container_number ?? 'без номера'}${owned(s.container_type)} · ${s.clients?.name ?? '—'}\n🔗 https://assistant-gamma-one.vercel.app/dashboard/contracts/${s.id}`),
   ].join('\n').slice(0, 4000)
   const { data: staff } = await db.from('profiles').select('telegram_id').eq('role', 'accountant').not('telegram_id', 'is', null)
   let sent = 0
@@ -51,7 +52,7 @@ export async function POST() {
   // ponytail: 30 days back; older ones without papers are someone's manual cleanup, not a daily reminder.
   const since = new Date(Date.parse(today) - 30 * 864e5).toISOString().slice(0, 10)
   const { data } = await db.from('shipments')
-    .select('id, container_number, container_size, departure_date, manager_id, packing_list, packing_at, invoice_at, invoice_amount, clients(name, manager_id, is_test)')
+    .select('id, container_number, container_size, container_type, departure_date, manager_id, packing_list, packing_at, invoice_at, invoice_amount, clients(name, manager_id, is_test)')
     .eq('kind', 'shipment').not('weight_tons', 'is', null).is('arrival_date', null).is('delivery_date', null).eq('is_completed', false)
     .gte('departure_date', since)
   const ships = ((data ?? []) as unknown as Ship[]).filter(s => !s.clients?.is_test)
@@ -72,7 +73,7 @@ export async function POST() {
     `📋 Нет документов — ${list.length}`,
     ...list.map(({ s, n }) => [
       '',
-      `📦 ${s.container_number ?? 'без номера'} · ${s.clients?.name ?? '—'}`,
+      `📦 ${s.container_number ?? 'без номера'}${owned(s.container_type)} · ${s.clients?.name ?? '—'}`,
       `${n.list === 'have' ? '✅' : '❌'} Загрузочный лист`,
       `${n.invoice ? '✅' : '❌'} Инвойс`,
       ...(urls.get(s.id) ? [`🔗 Для клиента: ${urls.get(s.id)}`] : []),

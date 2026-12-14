@@ -82,6 +82,8 @@ export const stationEn = (station: string, nameEn?: string | null) => nameEn || 
 // SOC = shipper owned (we buy it / it is ours), COC = carrier owned (goes back to the line). Unknown types: nothing.
 const OWNER: Record<string, string> = { 'Выкупной': 'SOC', 'Собственный': 'SOC', 'Возвратный': 'COC', 'Sinorail': 'COC' }
 export const ownerCode = (type?: string | null) => (type && OWNER[type]) || null
+// « · Выкупной» after a container in staff messages: the type as picked on the site.
+export const owned = (type?: string | null) => type ? ` · ${type}` : ''
 
 export function carrierRequestText(r: {
   request_number?: number; container_size: number; container_type?: string | null; container_owner?: string | null; weight_kg?: number | string | null

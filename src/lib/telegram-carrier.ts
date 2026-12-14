@@ -7,6 +7,7 @@ import { openrouter, QUICK, VISION_MODEL } from '@/lib/agent-tools'
 import { createServiceClient } from '@/lib/crm'
 import { loadingLink } from '@/lib/crm-notify'
 import { tg } from '@/lib/telegram'
+import { owned } from '@/lib/cargo-requests'
 
 // Carrier group, two steps per request, each confirmed by the same person before anything is saved:
 // 1. "#0022 container provided [MSKU1234567]" (number typed or on a photo) → request gets the container,
@@ -411,7 +412,7 @@ const ru = (d: string) => d.split('-').reverse().join('.')
 export const blEta = (date: string) => new Date(Date.parse(date) + BL_ETA_DAYS * 86400000).toISOString().slice(0, 10)
 
 // One message per /BL to every declarant and every «Авто» person with Telegram, and to their groups: what sailed, when it reaches KZ.
-export function blMessages(rows: { container_number: string | null; container_size: number | null; destination_station: string | null; destination_city: string | null; weight_tons: number | null; client: string | null; bl: { vessel: string | null; consignee: string | null; type: string | null; cargo_kg?: number | null; date: string | null; at: string } }[]) {
+export function blMessages(rows: { container_number: string | null; container_size: number | null; container_type?: string | null; destination_station: string | null; destination_city: string | null; weight_tons: number | null; client: string | null; bl: { vessel: string | null; consignee: string | null; type: string | null; cargo_kg?: number | null; date: string | null; at: string } }[]) {
   const first = rows[0].bl
   const loaded = first.date ?? first.at
   const eta = blEta(loaded)
@@ -427,7 +428,7 @@ export function blMessages(rows: { container_number: string | null; container_si
   // One block per container; weight = cargo gross from the BL, else the shipment's net.
   const box = (r: (typeof rows)[number], extra: string) => {
     const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
-    return ['', `📦 ${r.container_number ?? '—'} · ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '—')}`, `👤 ${r.client ?? '—'}`, extra, `⚖️ ${w ? `${w.toLocaleString('ru-RU')} кг` : '—'}`].join('\n')
+    return ['', `📦 ${r.container_number ?? '—'} · ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '—')}${owned(r.container_type)}`, `👤 ${r.client ?? '—'}`, extra, `⚖️ ${w ? `${w.toLocaleString('ru-RU')} кг` : '—'}`].join('\n')
   }
   return {
     declarants: [...head, ...rows.map(r => box(r, `🏢 Получатель: ${r.bl.consignee ?? '—'}`)),
@@ -435,14 +436,14 @@ export function blMessages(rows: { container_number: string | null; container_si
     // Truck people need only: which container, whose, where to, how heavy, when it lands.
     auto: [`🚢 На судне, ${arrives}`, ...rows.map(r => {
       const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
-      return `📦 ${[`${r.container_number ?? '—'} ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '')}`.trim(), r.client && `👤 ${r.client}`, r.destination_city && `📍 ${r.destination_city}`, w && `⚖️ ${(w / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} т`].filter(Boolean).join(' · ')}`
+      return `📦 ${[`${r.container_number ?? '—'} ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '')}${owned(r.container_type)}`.trim(), r.client && `👤 ${r.client}`, r.destination_city && `📍 ${r.destination_city}`, w && `⚖️ ${(w / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} т`].filter(Boolean).join(' · ')}`
     })].join('\n'),
   }
 }
 
 async function blNotify(db: SupabaseClient, ids: string[]) {
   if (!ids.length) return
-  const { data } = await db.from('shipments').select('container_number, container_size, destination_station, destination_city, weight_tons, bl, clients(name)').in('id', ids)
+  const { data } = await db.from('shipments').select('container_number, container_size, container_type, destination_station, destination_city, weight_tons, bl, clients(name)').in('id', ids)
   if (!data?.length) return
   const text = blMessages(data.map(s => ({ ...s, client: (s.clients as unknown as { name: string } | null)?.name ?? null })) as Parameters<typeof blMessages>[0])
   const { data: people } = await db.from('profiles').select('role, telegram_id').in('role', ['declarant', 'auto']).not('telegram_id', 'is', null)
@@ -464,7 +465,7 @@ const toGroups = (customs: string, auto: string) => Promise.all([
 // every admin) gets the client's packing-list link to forward; every declarant is told the papers are being asked for.
 async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: number | null) {
   const { data: s } = await db.from('shipments')
-    .select('container_number, container_size, origin, destination_city, gross_kg, manager_id, clients(name, manager_id)').eq('id', shipmentId).single()
+    .select('container_number, container_size, container_type, origin, destination_city, gross_kg, manager_id, clients(name, manager_id)').eq('id', shipmentId).single()
   if (!s) return
   const client = s.clients as unknown as { name: string; manager_id: string | null } | null
   const ids = [s.manager_id, client?.manager_id].filter(Boolean) as string[]
@@ -472,7 +473,7 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
   const to = (staff ?? []).filter(p => ids.includes(p.id))
   const managers = to.length ? to : (staff ?? []).filter(p => p.role === 'admin')
   const head = [
-    `⚖️ Контейнер взвешен — ${s.container_number}${s.container_size ? ` (${s.container_size}')` : ''}`,
+    `⚖️ Контейнер взвешен — ${s.container_number}${s.container_size ? ` (${s.container_size}')` : ''}${owned(s.container_type)}`,
     `Клиент: ${client?.name ?? '—'}`,
     ...(s.origin || s.destination_city ? [`Маршрут: ${[s.origin, s.destination_city].filter(Boolean).join(' → ')}`] : []),
     ...(cargoKg ? [`Вес груза: ${cargoKg.toLocaleString('ru-RU')} кг`] : []),
@@ -490,7 +491,7 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
   const toGroup = [
     '⚖️ Контейнер взвешен',
     '',
-    `📦 ${[s.container_number, s.container_size && `${s.container_size}'`].filter(Boolean).join(' · ')}`,
+    `📦 ${[s.container_number, s.container_size && `${s.container_size}'`, s.container_type].filter(Boolean).join(' · ')}`,
     ...(gross && cargoKg ? [`⚖️ Брутто: ${n(gross)} кг`, `📥 Нетто: ${n(cargoKg)} кг`, `🛢 Тара: ${n(gross - cargoKg)} кг`] : cargoKg ? [`📥 Нетто: ${n(cargoKg)} кг`] : []),
     ...(s.origin || s.destination_city ? [`🚢 ${[s.origin, s.destination_city].filter(Boolean).join(' → ')}`] : []),
     '❌ Загрузочный лист',
