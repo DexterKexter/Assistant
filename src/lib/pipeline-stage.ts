@@ -1,14 +1,16 @@
 // A shipment's pipeline column is derived from its dates; the furthest filled date wins.
 // export = transshipment port (Бандар-Аббас…, arrival = export_date), transit = intermediate point (Амирабад…, via_date).
-export const STAGES = ['loading', 'export', 'transit', 'border', 'customs', 'delivered'] as const
+export const STAGES = ['loading', 'export', 'transit', 'border', 'customs', 'truck', 'delivered'] as const
 export type Stage = (typeof STAGES)[number]
 
-const DATE = { export: 'export_date', transit: 'via_date', border: 'arrival_date', customs: 'customs_date', delivered: 'delivery_date' } as const
-type Dates = { [K in (typeof DATE)[keyof typeof DATE]]?: string | null } & { departure_date?: string | null; is_completed?: boolean | null }
+const DATE = { export: 'export_date', transit: 'via_date', border: 'arrival_date', customs: 'customs_date', truck: 'truck_date', delivered: 'delivery_date' } as const
+type Dates = { [K in (typeof DATE)[keyof typeof DATE]]?: string | null } & { departure_date?: string | null; release_date?: string | null; is_completed?: boolean | null }
 
 export function stageOf(s: Dates): Stage {
   if (s.delivery_date || s.is_completed) return 'delivered'
-  if (s.customs_date) return 'customs'
+  if (s.truck_date) return 'truck'
+  // Released without a customs entry date is past the border too.
+  if (s.customs_date || s.release_date) return 'customs'
   if (s.arrival_date) return 'border'
   if (s.via_date) return 'transit'
   // Left the origin but no port date yet (all older shipments): heading to the port.
@@ -23,6 +25,7 @@ export function movePatch(from: Stage, to: Stage, today: string): Record<string,
   if (b > a) return { [DATE[to as keyof typeof DATE]]: today }
   const patch: Record<string, string | boolean | null> = { is_completed: false }
   for (const st of STAGES.slice(b + 1)) patch[DATE[st as keyof typeof DATE]] = null
+  if (b < STAGES.indexOf('customs')) patch.release_date = null // else the card would stay in «Таможня»
   if (to === 'loading') patch.departure_date = null
   return patch
 }
