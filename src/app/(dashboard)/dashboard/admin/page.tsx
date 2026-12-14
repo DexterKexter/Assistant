@@ -7,10 +7,10 @@ import { useRouter } from 'next/navigation'
 import type { Profile, UserRole } from '@/types/database'
 
 type AdminUser = Profile & { last_sign_in_at: string | null }
-import { Shield, Users, ChevronDown, Check, Search, UserPlus, Calculator, BookOpen, Stamp, Truck } from 'lucide-react'
+import { Shield, Users, ChevronDown, Check, Search, UserPlus, Calculator, BookOpen, Stamp, Truck, Bell } from 'lucide-react'
 import Link from 'next/link'
 import { StatCard } from '@/components/stat-card'
-import { PageHeader } from '@/components/page-header'
+import { PageHeader, PageActionLink } from '@/components/page-header'
 
 const ALL_ROLES: UserRole[] = ['admin', 'manager', 'accountant', 'declarant', 'auto', 'client']
 
@@ -106,7 +106,9 @@ export default function AdminPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <PageHeader title="Пользователи" subtitle={`${users.length} в системе`} />
+      <PageHeader title="Пользователи" subtitle={`${users.length} в системе`}>
+        <PageActionLink href="/dashboard/admin/notifications" icon={Bell}>Уведомления</PageActionLink>
+      </PageHeader>
 
       {/* Role cards */}
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
