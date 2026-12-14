@@ -104,7 +104,7 @@ export default function PipelinePage() {
     const clientIds = like ? ((await supabase.from('clients').select('id').ilike('name', `%${like}%`).limit(200)).data ?? []).map(c => c.id) : []
     const byClient = clientIds.length ? `client_id.in.(${clientIds.join(',')})` : undefined
     const open = () => filter(supabase.from('shipments')
-      .select('id, container_number, container_size, container_type, sender_name, carrier:carriers(name), recipient:recipients(name), origin, port, via, destination_city, destination_station, tracking_status, loading_date, export_date, departure_date, via_date, arrival_date, customs_date, delivery_date, created_at, client:clients(name, is_russia)', { count: 'exact' }), shipFields, byClient)
+      .select('id, container_number, container_size, container_type, sender_name, carrier:carriers(name), recipient:recipients(name), origin, port, via, destination_city, destination_station, tracking_status, loading_date, export_date, departure_date, via_date, arrival_date, customs_date, release_date, truck_date, truck_number, delivery_date, created_at, client:clients(name, is_russia)', { count: 'exact' }), shipFields, byClient)
     const today = new Date(now).toLocaleDateString('sv-SE')
     // Customs-only jobs have their own page («Таможня»).
     const active = () => open().eq('kind', 'shipment').is('delivery_date', null).eq('is_completed', false)
@@ -116,8 +116,9 @@ export default function PipelinePage() {
       // Port column: arrived at the port, or left the origin and is heading there (older shipments only have departure_date).
       active().is('customs_date', null).is('arrival_date', null).is('via_date', null).or('export_date.not.is.null,departure_date.not.is.null').order('export_date', { nullsFirst: false }).order('departure_date').limit(LIMIT),
       active().is('customs_date', null).is('arrival_date', null).not('via_date', 'is', null).order('via_date').limit(LIMIT),
-      active().is('customs_date', null).not('arrival_date', 'is', null).order('arrival_date').limit(LIMIT),
-      active().not('customs_date', 'is', null).order('customs_date').limit(LIMIT),
+      // Released or on a truck without a customs entry date is past the border too: it goes to «Таможня».
+      active().is('customs_date', null).is('release_date', null).is('truck_date', null).not('arrival_date', 'is', null).order('arrival_date').limit(LIMIT),
+      active().or('customs_date.not.is.null,release_date.not.is.null,truck_date.not.is.null').order('customs_date', { nullsFirst: false }).order('release_date').limit(LIMIT),
       // ponytail: only the last DELIVERED_DAYS of deliveries, older ones live in the shipments list
       open().eq('kind', 'shipment').gte('delivery_date', new Date(now - DELIVERED_DAYS * DAY).toLocaleDateString('sv-SE')).order('delivery_date', { ascending: false }).limit(LIMIT),
     ])
@@ -148,11 +149,11 @@ export default function PipelinePage() {
           export: s.export_date || !s.tracking_status ? [Anchor, 'Порт перевалки', s.export_date ? s.port || 'в порту' : s.port ? `→ ${s.port}` : 'в пути к порту'] : [MapPin, 'Слежение', s.tracking_status],
           transit: s.tracking_status ? [MapPin, 'Слежение', s.tracking_status] : [MapPin, 'Промежуточный пункт', s.via],
           border: [Building2, 'Получатель', recipient],
-          customs: [Building2, 'Получатель', recipient],
+          customs: s.truck_date ? [Truck, 'Машина', `${s.truck_number ?? 'машина'} · выехала ${fmtDate(s.truck_date)}`] : s.release_date ? [Truck, 'Выпущен', 'ждёт машину'] : [Building2, 'Получатель', recipient],
           delivered: [Building2, 'Получатель', recipient],
         }
         // Bottom strip: when the stage began and how long it has lasted. Only loading, export and transit have a norm to colour by.
-        const since = { loading: s.loading_date || s.created_at.slice(0, 10), export: s.export_date || s.departure_date, transit: s.via_date, border: s.arrival_date, customs: s.customs_date, delivered: s.delivery_date }[stage]
+        const since = { loading: s.loading_date || s.created_at.slice(0, 10), export: s.export_date || s.departure_date, transit: s.via_date, border: s.arrival_date, customs: s.customs_date ?? s.release_date ?? s.truck_date, delivered: s.delivery_date }[stage]
         const spent = days(since, now)
         const max = MAX_DAYS[stage]
         const due: Card['due'] = !since ? undefined
