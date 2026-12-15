@@ -9,13 +9,14 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { type Client, type Shipment, type Transaction, getShipmentStatus } from '@/types/database'
 import { fmtDate } from '@/lib/utils'
 import {
-  ArrowLeft, Phone, MapPin, Globe, Ship, Package, TrendingUp, Calendar,
-  DollarSign, Clock, ChevronRight, Container, Truck, CheckCircle2, Search,
+  ArrowLeft, Phone, MapPin, Globe, Ship, Package, TrendingUp, Calendar, ArrowDownLeft, ArrowUpRight,
+  DollarSign, Clock, Container, Truck, CheckCircle2,
   Pencil, X as XIcon, Save, MessageSquare, User, Bell, BellOff
 } from 'lucide-react'
 import { useProfile } from '@/lib/useProfile'
 import { StatCard } from '@/components/stat-card'
 import { Chip } from '@/components/chip'
+import { FilterBar, SearchInput } from '@/components/filter-bar'
 
 export default function ClientDetailPage() {
   const { id } = useParams()
@@ -203,6 +204,9 @@ export default function ClientDetailPage() {
 
   if (!client) return <p className="text-[13px] text-slate-400 py-10 text-center">Клиент не найден</p>
 
+  const q = shipmentSearch.trim().toLowerCase()
+  const visibleShipments = shipments.filter(s => !q || [s.container_number, s.origin, s.destination_city, s.destination_station].some(v => v?.toLowerCase().includes(q)))
+  const month = (d?: Date | null) => d ? d.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '') : '—'
   const initials = client.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
 
   return (
@@ -380,175 +384,109 @@ export default function ClientDetailPage() {
         </div>
       )}
 
-      {/* ── Two-column layout ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Left: Activity chart + details */}
-        <div className="lg:col-span-2 space-y-4 order-2 lg:order-1">
-
-          {/* Monthly activity sparkline */}
-          {analytics && (
-            <div className="bg-slate-50 rounded-xl border border-slate-200/60 p-5">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-[13px] font-semibold text-slate-900">Активность</h3>
-                <div className="flex items-center gap-1">
-                  {['all', ...analytics.availableYears].map(y => (
-                    <button
-                      key={y}
-                      onClick={() => setActivityYear(y)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${activityYear === y ? 'bg-slate-900 text-white' : 'text-slate-400 hover:text-slate-600 hover:bg-slate-100'}`}
-                    >
-                      {y === 'all' ? 'Все' : y}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-end gap-1.5 h-[140px]">
-                {analytics.monthlyActivity.map((m, i) => (
-                  <div key={i} className="flex-1 flex flex-col items-center gap-1">
-                    <div className="w-full relative" style={{ height: 110 }}>
-                      <div
-                        className="absolute bottom-0 w-full rounded-t-sm transition-all"
-                        style={{
-                          height: `${Math.max(2, (m.count / analytics.maxMonthly) * 110)}px`,
-                          backgroundColor: m.count > 0 ? '#6366f1' : '#e2e8f0',
-                          opacity: m.count > 0 ? 0.8 : 0.4,
-                        }}
-                      />
-                      {m.count > 0 && (
-                        <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-[8px] font-bold text-slate-500">{m.count}</span>
-                      )}
-                    </div>
-                    <span className="text-[8px] text-slate-400">{m.month}</span>
-                  </div>
+      {/* ── Activity and «О клиенте»: two gray panels of equal height ── */}
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        {analytics && (
+          <div className="flex flex-col rounded-2xl bg-slate-100 p-5">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h3 className="text-[14px] font-semibold text-slate-900">Активность</h3>
+              <div className="flex items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+                {['all', ...analytics.availableYears].map(y => (
+                  <button key={y} type="button" onClick={() => setActivityYear(y)} aria-pressed={activityYear === y}
+                    className={`h-7 shrink-0 rounded-md px-2.5 text-[12px] font-medium transition-colors ${activityYear === y ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                    {y === 'all' ? 'Все' : y}
+                  </button>
                 ))}
               </div>
             </div>
-          )}
-
-          {/* Shipments list */}
-          <div className="bg-slate-50 rounded-xl border border-slate-200/60 overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-slate-200/60">
-              <h3 className="text-[13px] font-semibold text-slate-900 shrink-0">Перевозки ({shipments.length})</h3>
-              <div className="relative flex-1 max-w-[220px]">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-400" strokeWidth={2} />
-                <input
-                  value={shipmentSearch}
-                  onChange={e => setShipmentSearch(e.target.value)}
-                  placeholder="Контейнер, маршрут..."
-                  className="w-full h-7 pl-7 pr-2 rounded-md bg-white border border-slate-200/60 text-[11px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/20"
-                />
-              </div>
-            </div>
-            {shipments.length === 0 ? (
-              <div className="py-10 text-center text-[12px] text-slate-400">Нет перевозок</div>
-            ) : (
-              <div className="max-h-[400px] overflow-y-auto">
-                {shipments.filter(s => {
-                  if (!shipmentSearch) return true
-                  const q = shipmentSearch.toLowerCase()
-                  return (s.container_number?.toLowerCase().includes(q)) ||
-                    (s.origin?.toLowerCase().includes(q)) ||
-                    (s.destination_city?.toLowerCase().includes(q)) ||
-                    (s.destination_station?.toLowerCase().includes(q))
-                }).map(s => {
-                  const status = getShipmentStatus(s, client.is_russia)
-                  return (
-                    <button
-                      key={s.id}
-                      onClick={() => openShipment(s.id)}
-                      className="w-full flex items-center gap-3 px-5 py-3 text-left hover:bg-white/60 transition-colors border-b border-slate-100 last:border-b-0"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[12px] font-mono font-semibold text-slate-800">{s.container_number || '—'}</span>
-                          {s.container_size && (
-                            <Chip>{s.container_size}ft</Chip>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">{s.origin || '?'} → {s.destination_city || s.destination_station || '?'}</p>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-[11px] text-slate-400 tabular-nums hidden sm:block">{fmtDate(s.departure_date)}</span>
-                        <Chip tone={status.tone}>{status.label}</Chip>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" strokeWidth={2} />
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right: Info panel */}
-        <div className="space-y-4 order-1 lg:order-2">
-          {/* Client details */}
-          <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-5">
-            <h3 className="text-[13px] font-semibold text-slate-900 mb-3">Информация</h3>
-            <div className="space-y-3">
-              {[
-                { icon: Globe, label: 'Направление', value: client.is_russia ? 'Россия' : 'Казахстан' },
-                { icon: Phone, label: 'Телефон', value: client.phone || '—' },
-                { icon: MapPin, label: 'Адрес', value: client.address || '—' },
-                { icon: Calendar, label: 'Первая перевозка', value: analytics?.firstShipment ? analytics.firstShipment.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }) : '—' },
-                { icon: Calendar, label: 'Последняя перевозка', value: analytics?.lastShipment ? analytics.lastShipment.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }) : '—' },
-              ].map(item => (
-                <div key={item.label} className="flex items-center gap-2.5">
-                  <item.icon className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.8} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[10px] text-slate-400">{item.label}</p>
-                    <p className="text-[12px] text-slate-700 font-medium truncate">{item.value}</p>
+            {/* White plate with thin bars on a baseline; the count above each bar, the period under the line. Empty periods have no bar. */}
+            <div className="flex min-h-[200px] flex-1 flex-col rounded-xl bg-white px-4 pb-3 pt-4">
+              <div className="flex flex-1 items-stretch gap-1 border-b border-slate-200">
+                {analytics.monthlyActivity.map((m, i) => (
+                  <div key={i} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
+                    {m.count > 0 && <>
+                      <span className="text-[12px] font-semibold tabular-nums text-slate-700">{m.count}</span>
+                      <div className="w-full max-w-[28px] rounded-t-md bg-indigo-500" style={{ height: `${(m.count / analytics.maxMonthly) * 80}%` }} />
+                    </>}
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+              <div className="flex gap-1 pt-2">
+                {analytics.monthlyActivity.map((m, i) => (
+                  <span key={i} className="min-w-0 flex-1 text-center text-[12px] tabular-nums text-slate-500 max-sm:text-[10px]">{m.month}</span>
+                ))}
+              </div>
             </div>
           </div>
+        )}
 
-          {/* Analytics breakdown */}
-          {analytics && (
-            <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] p-5">
-              <h3 className="text-[13px] font-semibold text-slate-900 mb-3">Аналитика</h3>
-              <div className="space-y-3">
-                {analytics.topOrigin && (
-                  <div>
-                    <p className="text-[10px] text-slate-400 mb-0.5">Основной пункт отправки</p>
-                    <p className="text-[13px] font-bold text-slate-800">{analytics.topOrigin[0]}</p>
-                    <p className="text-[10px] text-slate-400">{analytics.topOrigin[1]} перевозок</p>
-                  </div>
-                )}
-                {analytics.topCarrier && (
-                  <div>
-                    <p className="text-[10px] text-slate-400 mb-0.5">Основной перевозчик</p>
-                    <p className="text-[13px] font-bold text-slate-800">{analytics.topCarrier[0]}</p>
-                    <p className="text-[10px] text-slate-400">{analytics.topCarrier[1]} перевозок</p>
-                  </div>
-                )}
-                <div>
-                  <p className="text-[10px] text-slate-400 mb-1">Контейнеры</p>
-                  <div className="flex items-center gap-2">
-                    <Chip>20ft: {analytics.size20}</Chip>
-                    <Chip>40ft: {analytics.size40}</Chip>
-                  </div>
-                </div>
-                {(analytics.totalIncome > 0 || analytics.totalExpense > 0) && (
-                  <div>
-                    <p className="text-[10px] text-slate-400 mb-1">Финансы</p>
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[12px]">
-                        <span className="text-slate-500">Доход</span>
-                        <span className="font-bold text-emerald-600">${analytics.totalIncome.toLocaleString()}</span>
-                      </div>
-                      <div className="flex items-center justify-between text-[12px]">
-                        <span className="text-slate-500">Расход</span>
-                        <span className="font-bold text-red-500">${analytics.totalExpense.toLocaleString()}</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
+        {/* Facts about the client as a white grid of label / value cells. */}
+        <div className="flex flex-col rounded-2xl bg-slate-100 p-5">
+          <h3 className="mb-4 flex h-7 items-center text-[14px] font-semibold text-slate-900">О клиенте</h3>
+          {/* Plain label / value list: one font, one size, label left, value right. */}
+          <div className="flex-1 divide-y divide-slate-100 rounded-xl bg-white px-4 text-[13px]">
+            {([
+              [Globe, 'Направление', client.is_russia ? 'Россия' : 'Казахстан', ''],
+              [Phone, 'Телефон', client.phone || '—', ''],
+              [MapPin, 'Адрес', client.address || '—', ''],
+              [Ship, 'Откуда чаще', analytics?.topOrigin?.[0] ?? '—', analytics?.topOrigin ? `${analytics.topOrigin[1]} перевозок` : ''],
+              [Truck, 'Перевозчик', analytics?.topCarrier?.[0] ?? '—', analytics?.topCarrier ? `${analytics.topCarrier[1]} перевозок` : ''],
+              [Container, 'Контейнеры', analytics ? `20ft — ${analytics.size20}, 40ft — ${analytics.size40}` : '—', ''],
+              [Calendar, 'Первая перевозка', month(analytics?.firstShipment), ''],
+              [Calendar, 'Последняя перевозка', month(analytics?.lastShipment), ''],
+              [ArrowDownLeft, 'Доход', analytics ? `$${analytics.totalIncome.toLocaleString('ru-RU')}` : '—', ''],
+              [ArrowUpRight, 'Расход', analytics ? `$${analytics.totalExpense.toLocaleString('ru-RU')}` : '—', ''],
+            ] as const).map(([Icon, label, value, note]) => (
+              <div key={label} className="flex h-[34px] items-center gap-2.5">
+                <Icon className="size-4 shrink-0 text-slate-400" strokeWidth={1.8} />
+                <span className="shrink-0 text-slate-500">{label}</span>
+                <span className="ml-auto min-w-0 truncate text-right font-medium tabular-nums text-slate-900">{value}{note && <span className="font-normal text-slate-400 max-sm:hidden"> · {note}</span>}</span>
               </div>
-            </div>
-          )}
+            ))}
+          </div>
         </div>
+      </div>
+
+      {/* ── Shipments: a real table, as on the other lists ── */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
+        <FilterBar className="border-b border-slate-100 px-4 py-3">
+          <h3 className="text-[14px] font-semibold text-slate-900">Перевозки <span className="font-normal text-slate-400">· {shipments.length}</span></h3>
+          <SearchInput value={shipmentSearch} onChange={setShipmentSearch} placeholder="Контейнер, маршрут" />
+        </FilterBar>
+        {visibleShipments.length === 0 ? (
+          <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">{shipmentSearch ? 'Ничего не найдено' : 'Нет перевозок'}</p>
+        ) : (
+          // Phones: number over route, status on the right; size and date from md up.
+          <table className="w-full table-fixed text-[13px]">
+            <thead className="max-md:hidden">
+              <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
+                <th className="w-[150px] pl-4 pr-3">Контейнер</th>
+                <th className="w-[80px] pr-3">Размер</th>
+                <th className="pr-3">Маршрут</th>
+                <th className="w-[110px] pr-3">Загрузка</th>
+                <th className="w-[150px] pr-4 text-right">Статус</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleShipments.map(s => {
+                const status = getShipmentStatus(s, client.is_russia)
+                const route = `${s.origin || '?'} → ${s.destination_city || s.destination_station || '?'}`
+                return (
+                  <tr key={s.id} onClick={() => openShipment(s.id)} className="h-11 cursor-pointer hover:bg-slate-50/70">
+                    <td className="py-2.5 pl-4 pr-3">
+                      <p className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{s.container_number || 'Без номера'}</p>
+                      <p className="mt-0.5 truncate text-[12px] text-slate-500 md:hidden">{route}</p>
+                    </td>
+                    <td className="hidden pr-3 md:table-cell">{s.container_size ? <Chip>{s.container_size}ft</Chip> : <span className="text-slate-300">—</span>}</td>
+                    <td className="hidden truncate pr-3 text-slate-700 md:table-cell">{route}</td>
+                    <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 md:table-cell">{fmtDate(s.departure_date)}</td>
+                    <td className="whitespace-nowrap pr-4 text-right"><Chip tone={status.tone}>{status.label}</Chip></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
     {canEdit && chatOpen && <ClientChat client={client} onClose={() => setChatOpen(false)} />}
