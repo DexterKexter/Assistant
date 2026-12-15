@@ -77,7 +77,7 @@ export default function CustomsPage() {
   return (
     <div className="space-y-5 pb-6">
       <FinanceTabs />
-      <PageHeader title="Растаможка" subtitle="Долг по выпущенным контейнерам">
+      <PageHeader title="Растаможка" subtitle="Только контейнеры, выпущенные с таможни">
         {allowed && <PageAction icon={Table2} variant="secondary" onClick={() => setGridOpen(true)}>Сетка цен</PageAction>}
         {allowed && <PageAction icon={Banknote} onClick={() => setPaying(true)}>Оплатить</PageAction>}
       </PageHeader>

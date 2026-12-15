@@ -326,7 +326,7 @@ export default function FinanceShipmentsPage() {
   const [pays, setPays] = useState<Pay[]>([])
   const [section, setSection] = useState<'shipments' | 'pays'>('shipments')
   const [openId, setOpenId] = useState<string | null>(null) // the payment opened from the list
-  const [show, setShow] = useState<Show>('all')
+  const [show, setShow] = useState<Show>('debt') // opens on who owes
   const [search, setSearch] = useState('')
   const [paying, setPaying] = useState<Row | null>(null) // the shipment a payment is being taken for
   const [pricing, setPricing] = useState<Row | null>(null) // the shipment whose price is being typed in
@@ -351,11 +351,9 @@ export default function FinanceShipmentsPage() {
       <PageHeader title="Перевозки" subtitle="Цена клиенту, оплата и долг" />
 
       {/* Phones: low 2×2 tiles, small icon and figure, no hint (the tabs below show the same counts). */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4 max-sm:[&>div]:gap-2 max-sm:[&>div]:p-2.5 max-sm:[&>div>div:first-child]:size-8 max-sm:[&_p:first-child]:text-[16px] max-sm:[&_p>span]:hidden">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 max-sm:[&>div]:gap-2 max-sm:[&>div]:p-2.5 max-sm:[&>div>div:first-child]:size-8 max-sm:[&_p:first-child]:text-[16px] max-sm:[&_p>span]:hidden">
         <StatCard icon={Container} label="Перевозок" value={found.length} />
-        <StatCard icon={Wallet} label="Цена клиентам" value={usd(sum(priced, s => s.price!))} hint={`${priced.length} с ценой`} />
-        <StatCard icon={BadgeCheck} label="Оплачено" value={usd(sum(found, s => s.paid))} />
-        <StatCard icon={HandCoins} label="Долг клиентов" value={usd(sum(owing, s => debt(s)!))} hint={owing.length} />
+        <StatCard icon={HandCoins} label="Долг клиентов" value={usd(sum(owing, s => debt(s)!))} hint={`${owing.length} перевозок`} />
       </div>
 
       <div className="flex gap-5 border-b border-slate-200/70">
@@ -370,23 +368,23 @@ export default function FinanceShipmentsPage() {
           {/* Phones have no room for the tabs: the menu beside the search holds the same filters and shares their value. */}
           {section === 'shipments' && <div className="max-md:hidden">
             <FilterTabs label="Оплата" value={show} onChange={setShow} options={[
-              { key: 'all', label: 'Все', count: found.length }, { key: 'debt', label: 'Должны', count: owing.length }, { key: 'part', label: 'Частично', count: found.filter(s => payState(s) === PART).length }, { key: 'paid', label: 'Оплачено', count: priced.length - owing.length }, { key: 'unpriced', label: 'Без цены', count: found.length - priced.length },
+              { key: 'debt', label: 'Должны', count: owing.length }, { key: 'part', label: 'Частично', count: found.filter(s => payState(s) === PART).length }, { key: 'paid', label: 'Оплачено', count: priced.length - owing.length }, { key: 'unpriced', label: 'Без цены', count: found.length - priced.length }, { key: 'all', label: 'Все', count: found.length },
             ]} />
           </div>}
           <div className="flex w-full gap-2 md:w-auto">
             <SearchInput value={search} onChange={setSearch} placeholder="Номер, клиент" className="min-w-0 flex-1 md:flex-none" />
             {section === 'shipments' && <Select value={show} onValueChange={v => setShow(v as Show)}>
-              {/* Icon only; dark while a filter is on. The kit's chevron is hidden. */}
+              {/* Icon only; dark while another filter than the default «Должны» is on. The kit's chevron is hidden. */}
               <SelectTrigger aria-label="Статус оплаты" title="Статус оплаты"
                 className={cn('w-9 shrink-0 justify-center px-0 focus-visible:border-slate-400 focus-visible:ring-2 focus-visible:ring-slate-200 data-[size=default]:h-9 [&>svg:last-child]:hidden',
-                  show !== 'all' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700')}>
+                  show !== 'debt' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700')}>
                 <ListFilter aria-hidden="true" />
               </SelectTrigger>
               {/* Plain rows: dot, name, count in one right-hand column; the picked one is gray. */}
               <SelectContent align="end" alignItemWithTrigger={false} className="min-w-44 bg-white p-1 shadow-lg ring-slate-200">
-                {[{ key: 'all', label: 'Все', dot: 'bg-slate-300', count: found.length }, { key: 'debt', label: 'Должны', dot: 'bg-slate-900', count: owing.length },
+                {[{ key: 'debt', label: 'Должны', dot: 'bg-slate-900', count: owing.length },
                   ...Object.entries(STATES).map(([key, st]) => ({ key, label: st.label, dot: st.dot, count: found.filter(s => payState(s) === st).length })),
-                  { key: 'unpriced', label: 'Без цены', dot: 'border border-slate-400', count: found.length - priced.length }].map(o => (
+                  { key: 'unpriced', label: 'Без цены', dot: 'border border-slate-400', count: found.length - priced.length }, { key: 'all', label: 'Все', dot: 'bg-slate-300', count: found.length }].map(o => (
                   <SelectPrimitive.Item key={o.key} value={o.key}
                     className={cn('flex h-9 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none',
                       o.key === show ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-700 data-highlighted:bg-slate-50')}>
