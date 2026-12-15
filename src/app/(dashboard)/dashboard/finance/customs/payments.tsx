@@ -26,9 +26,17 @@ export async function loadPayments(): Promise<Payment[]> {
   return (data as unknown as Payment[]) ?? []
 }
 
-// How it was paid: the account, and what left it when the account is not in dollars.
-const how = (p: Payment) => [p.account?.name ?? 'Без счёта',
-  p.account && p.account.currency !== p.currency && p.account_amount != null && `${money(p.account_amount, p.account.currency)}${p.rate ? ` по курсу ${Number(p.rate)}` : ''}`].filter(Boolean).join(' · ')
+// How it was paid: the account, and under it what left the account when it is not in dollars (a sum is never cut, so it has its own line).
+function How({ p }: { p: Payment }) {
+  return (
+    <>
+      <p className="truncate">{p.account?.name ?? 'Без счёта'}</p>
+      {p.account && p.account.currency !== p.currency && p.account_amount != null && (
+        <p className="whitespace-nowrap text-[12px] tabular-nums text-slate-400">{money(p.account_amount, p.account.currency)}{p.rate && <span className="hidden md:inline"> по курсу {Number(p.rate)}</span>}</p>
+      )}
+    </>
+  )
+}
 
 // «Взаиморасчёты»: what we paid for, when, how and how much. A row opens the operation (edit, delete).
 export function PaymentsTable({ payments, onOpen }: { payments: Payment[]; onOpen: (id: string) => void }) {
@@ -55,9 +63,9 @@ export function PaymentsTable({ payments, onOpen }: { payments: Payment[]; onOpe
               </td>
               <td className="py-2 pr-3">
                 <p className="truncate font-medium text-slate-800">{p.description || CUSTOMS_CATEGORY}</p>
-                <p className="truncate text-[12px] text-slate-400 md:hidden">{how(p)}</p>
+                <div className="text-[12px] text-slate-400 md:hidden"><How p={p} /></div>
               </td>
-              <td className="hidden truncate pr-3 text-slate-600 md:table-cell">{how(p)}</td>
+              <td className="hidden py-2 pr-3 text-slate-600 md:table-cell"><How p={p} /></td>
               <td className="hidden truncate pr-3 text-slate-600 lg:table-cell">{p.author?.full_name || '—'}</td>
               {/* Written elsewhere in tenge or dirhams, with no dollar figure: not counted until it is corrected in the operation. */}
               <td className="whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-slate-900">
