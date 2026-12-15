@@ -17,3 +17,9 @@ export function customsDebt(released: ReleasedShipment[], paid: number): { accru
   const accrued = amounts.reduce((t: number, a) => t + (a ?? 0), 0)
   return { accrued, debt: Math.max(0, accrued - paid), noAmount: amounts.filter(a => a == null).length }
 }
+
+// Net weight typed in kg → tonnes. Null when it cannot be a container's net weight (empty, tonnes typed by mistake, an extra digit).
+export function netTons(kg: string): number | null {
+  const n = Number(kg.replace(/\s/g, '').replace(',', '.'))
+  return n >= 100 && n <= 40000 ? n / 1000 : null
+}
