@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'rea
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Clock, Calendar, Tag, Box, Anchor, ArrowRight } from 'lucide-react'
+import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Clock, Calendar, Tag, Box, Anchor, ArrowRight, Copy } from 'lucide-react'
 import { Place } from '@/components/place'
 import { RoutePoint } from '@/components/shipment-route-point'
 import { shipmentDateBounds, shipmentDateError, type ShipmentDateField } from '@/lib/shipment-dates'
@@ -57,6 +57,20 @@ function GroupTitle({ title, count }: { title: string; count: number }) {
       <span className="first-letter:uppercase inline-block">{title}</span>
       <span className="text-[13px] font-medium tabular-nums text-slate-500">{count}</span>
     </h2>
+  )
+}
+// Copies the container number without opening the shipment; the icon turns into a check for a moment.
+function CopyNumber({ number }: { number: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(number) } catch { return }
+    setCopied(true); setTimeout(() => setCopied(false), 1500)
+  }
+  return (
+    <button type="button" onClick={e => { e.stopPropagation(); copy() }} title={copied ? 'Скопировано' : 'Скопировать номер'} aria-label={copied ? 'Скопировано' : `Скопировать номер ${number}`}
+      className={`-mr-2 grid size-6 shrink-0 place-items-center rounded-md hover:bg-white focus-visible:outline-2 focus-visible:outline-indigo-500 ${copied ? 'text-emerald-600' : 'text-slate-400 hover:text-indigo-600'}`}>
+      {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+    </button>
   )
 }
 // Desktop: every row is a gray rounded bar on the white page, its chips white.
@@ -467,12 +481,15 @@ export default function ShipmentsPage() {
                     <tr key={s.id} className={ROW} onClick={() => openShipment(s.id)}>
                       <td className="px-3 py-2">
                         <div className="flex min-w-0 flex-col items-start gap-1">
-                          <button type="button" onClick={e => { e.stopPropagation(); openShipment(s.id) }}
-                            aria-label={`Открыть перевозку ${s.container_number || 'без номера'}`} title={s.container_number || 'Без номера'}
-                            className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded text-left font-mono text-[13px] font-semibold leading-5 text-slate-900 tabular-nums hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500">
-                            <Container aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
-                            <span className="truncate"><Hl text={s.container_number || '—'} q={search} /></span>
-                          </button>
+                          <div className="flex h-5 items-center gap-0.5">
+                            <button type="button" onClick={e => { e.stopPropagation(); openShipment(s.id) }}
+                              aria-label={`Открыть перевозку ${s.container_number || 'без номера'}`} title={s.container_number || 'Без номера'}
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded text-left font-mono text-[13px] font-semibold leading-5 text-slate-900 tabular-nums hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500">
+                              <Container aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
+                              <span className="whitespace-nowrap"><Hl text={s.container_number || '—'} q={search} /></span>
+                            </button>
+                            {s.container_number && <CopyNumber number={s.container_number} />}
+                          </div>
                           <div className="flex max-w-full min-w-0 items-center gap-1">
                             {s.container_size && <Chip title={`Размер: ${s.container_size} ft`}>{s.container_size}ft</Chip>}
                             {s.container_type && <Chip tone={containerTypeTone(s.container_type)} title={`Тип: ${s.container_type}`} className="shrink">{s.container_type}</Chip>}
