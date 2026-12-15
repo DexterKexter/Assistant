@@ -1,6 +1,7 @@
 // «Таможня»: customs-only jobs (kind = 'customs') and our shipments past the border. The latest filled date decides the stage.
 export const CUSTOMS_STAGES = [
   { key: 'soon', label: 'Скоро на границе' },
+  { key: 'border', label: 'На границе' },
   { key: 'customs', label: 'На таможне' },
   { key: 'released', label: 'Выпущен' },
   { key: 'truck', label: 'Авто в пути' },
@@ -14,9 +15,11 @@ export function customsStage(s: { arrival_date?: string | null; customs_date?: s
   if (s.truck_date) return 'truck'
   if (s.release_date) return 'released'
   if (!s.arrival_date && !s.customs_date && (s.pre_border_at || s.bl_at)) return 'soon'
+  // At the border but not entered customs yet: only a customs date means «На таможне».
+  if (s.arrival_date && !s.customs_date) return 'border'
   return 'customs'
 }
 
 // Date the current stage started.
 export const stageDate = (s: { arrival_date?: string | null; customs_date?: string | null; pre_border_at?: string | null; bl_at?: string | null; release_date?: string | null; truck_date?: string | null; delivery_date?: string | null }, st: CustomsStage) =>
-  ({ soon: s.bl_at ?? s.pre_border_at?.slice(0, 10), customs: s.customs_date ?? s.arrival_date, released: s.release_date, truck: s.truck_date, delivered: s.delivery_date })[st] ?? null
+  ({ soon: s.bl_at ?? s.pre_border_at?.slice(0, 10), border: s.arrival_date, customs: s.customs_date ?? s.arrival_date, released: s.release_date, truck: s.truck_date, delivered: s.delivery_date })[st] ?? null

@@ -70,7 +70,7 @@ async function load(): Promise<Office | null> {
     return { name, busy: boxes ? `${boxes} конт.` : jobs ? `${jobs} ${plural(jobs, ['задача', 'задачи', 'задач'])}` : '' }
   })
   const road = active.filter(s => s.truck_date), waiting = active.filter(s => autoStage(s) === 'waiting' && s.release_date)
-  const customs = active.filter(s => (s.kind === 'customs' || s.arrival_date || s.customs_date || s.pre_border_at || s.bl_at) && customsStage(s) === 'customs') // at the border or in customs, like «Таможня»
+  const customs = active.filter(s => (s.kind === 'customs' || s.arrival_date || s.customs_date || s.pre_border_at || s.bl_at) && ['border', 'customs'].includes(customsStage(s))) // at the border or in customs, like «Таможня»
   // Each container stands at one stop only: released ones wait for a truck, they are no longer at the border.
   const asked = ((requests.data ?? []) as unknown as Request[]).map((r): Box => {
     const date = new Date(r.created_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }), age = between(date, today)

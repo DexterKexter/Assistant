@@ -35,9 +35,9 @@ const CORRIDOR_DOT: Record<Corridor, string> = { green: 'bg-emerald-500', yellow
 type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
 const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
 const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, pre_border_at, bl_at, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, container_size, gross_kg, photos'
-const STAGES = (['customs', 'soon', 'released'] as const).map(key => CUSTOMS_STAGES.find(s => s.key === key)!)
-const ICONS: Record<CustomsStage, typeof Stamp> = { soon: Ship, customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
-const TONES: Record<CustomsStage, ChipTone> = { soon: 'gray', customs: 'amber', released: 'green', truck: 'indigo', delivered: 'green' }
+const STAGES = (['customs', 'border', 'soon', 'released'] as const).map(key => CUSTOMS_STAGES.find(s => s.key === key)!)
+const ICONS: Record<CustomsStage, typeof Stamp> = { soon: Ship, border: MapPin, customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
+const TONES: Record<CustomsStage, ChipTone> = { soon: 'gray', border: 'amber', customs: 'amber', released: 'green', truck: 'indigo', delivered: 'green' }
 const ic = 'size-3.5 shrink-0 text-slate-400'
 const inp = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 const label = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
@@ -87,7 +87,7 @@ export default function CustomsJobsPage() {
     if (error) { setError(`Не сохранилось: ${error.message}`); return }
     setDecls(d => d.filter(x => x.id !== id))
   }
-  const patchJob = async (id: string, patch: Partial<Pick<Job, 'customs_corridor' | 'release_date'>>, what: string) => {
+  const patchJob = async (id: string, patch: Partial<Pick<Job, 'customs_corridor' | 'release_date' | 'customs_date'>>, what: string) => {
     setJobs(js => js && js.map(j => (j.id === id ? { ...j, ...patch } : j)))
     const { error } = await createClient().from('shipments').update(patch).eq('id', id)
     if (error) { setError(`${what} не сохранился: ${error.message}`); setVersion(x => x + 1) }
@@ -175,8 +175,14 @@ export default function CustomsJobsPage() {
       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50">
       <ShieldCheck aria-hidden="true" className="size-3.5 text-slate-400" />Выпущен
     </button>
+  ) : canDeclare && st === 'border' ? (
+    // At the border → entered customs today (the date can be corrected in the shipment window).
+    <button type="button" onClick={() => patchJob(j.id, { customs_date: today() }, 'Дата таможни')} title="Контейнер заехал на таможню сегодня"
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50">
+      <Stamp aria-hidden="true" className="size-3.5 text-slate-400" />На таможне
+    </button>
   ) : j.release_date && <span className="text-[12px] text-slate-500">Выпуск {fmtDate(j.release_date)}</span>
-  const corridorControl = (j: Job, st: CustomsStage) => canDeclare && st !== 'soon' ? (
+  const corridorControl = (j: Job, st: CustomsStage) => canDeclare && st !== 'soon' && st !== 'border' ? (
     // A control, not a label: bordered button with a chevron; the native select on top does the picking.
     <label title="Выбрать коридор" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500/30">
       <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', j.customs_corridor ? CORRIDOR_DOT[j.customs_corridor] : 'border border-dashed border-slate-400')} />
@@ -238,7 +244,7 @@ export default function CustomsJobsPage() {
         </section>
       )}
 
-      <div className="hidden gap-3 sm:grid sm:grid-cols-3">{/* phone: the tabs below already show these counts */}
+      <div className="hidden gap-3 sm:grid sm:grid-cols-4">{/* phone: the tabs below already show these counts */}
         {STAGES.map(s => <StatCard key={s.key} icon={ICONS[s.key]} label={s.label} value={count(s.key)} onClick={() => setStage(s.key)} />)}
       </div>
 
