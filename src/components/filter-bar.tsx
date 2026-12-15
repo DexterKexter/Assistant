@@ -41,7 +41,7 @@ export function SearchInput({ value, onChange, placeholder = 'Поиск', class
     <label className={cn('relative block w-full sm:w-72', className)}>
       <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
       <input type="search" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder}
-        className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-[13px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-300 focus:ring-1 focus:ring-indigo-500/30" />
+        className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-[13px] text-slate-700 outline-none placeholder:text-[13px] placeholder:text-slate-400 focus:border-indigo-300 focus:ring-1 focus:ring-indigo-500/30" />
     </label>
   )
 }

@@ -3,13 +3,16 @@
 export const dynamic = 'force-dynamic'
 
 import { Fragment, createElement, useEffect, useState } from 'react'
-import { Container, Wallet, BadgeCheck, HandCoins, ArrowDown, ArrowUp, Paperclip, X } from 'lucide-react'
+import { Container, Wallet, BadgeCheck, HandCoins, ArrowDown, ArrowUp, ListFilter, Paperclip, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
+import { Chip, type ChipTone } from '@/components/chip'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Select as SelectPrimitive } from '@base-ui/react/select'
+import { Select, SelectContent, SelectTrigger } from '@/components/ui/select'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { pdfNo } from '@/lib/contract'
 import { bookedAmount } from '@/lib/income'
@@ -24,7 +27,7 @@ type Row = {
   contract_no: string | null; contract_pdf: string | null // number typed on the site, or read from the uploaded file's name
   paid: number // client payments tied to this shipment, USD
 }
-type Show = 'all' | 'debt' | 'paid' | 'unpriced'
+type Show = 'all' | 'debt' | 'paid' | 'part' | 'unpaid' | 'unpriced'
 
 const COLS = 'id, container_number, departure_date, client_id, client:clients(name), price, contract_no:contract->>no, contract_pdf'
 type MoneyKey = 'price' | 'paid' | 'debt'
@@ -32,6 +35,13 @@ type MoneyKey = 'price' | 'paid' | 'debt'
 const MONEY: [MoneyKey, string, typeof Wallet][] = [['price', 'Цена', Wallet], ['paid', 'Оплачено', BadgeCheck], ['debt', 'Долг', HandCoins]]
 // What the client still owes; unknown until the price is set.
 const debt = (s: Row) => (s.price == null ? null : s.price - s.paid)
+// How far a shipment is paid: the chip's dot and the debt figure share one colour. No price — no chip.
+type PayState = { label: string; tone: ChipTone; dot: string; debt: string }
+const PAID: PayState = { label: 'Оплачено', tone: 'green', dot: 'bg-emerald-500', debt: 'text-emerald-700' }
+const PART: PayState = { label: 'Частично', tone: 'amber', dot: 'bg-amber-500', debt: 'text-amber-700' }
+const UNPAID: PayState = { label: 'Не оплачено', tone: 'red', dot: 'bg-red-500', debt: 'text-red-600' }
+const STATES: Partial<Record<Show, PayState>> = { unpaid: UNPAID, part: PART, paid: PAID }
+const payState = (s: Row) => (s.price == null ? null : debt(s)! <= 0 ? PAID : s.paid > 0 ? PART : UNPAID)
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
 // The database returns at most 1000 rows per request: read page by page.
 async function loadShipments(): Promise<Row[]> {
@@ -276,7 +286,7 @@ export default function FinanceShipmentsPage() {
   const found = (rows ?? []).filter(s => !q || [s.container_number, s.client?.name, s.contract_no ?? pdfNo(s.contract_pdf)].some(v => v?.toLowerCase().includes(q)))
   const priced = found.filter(s => s.price != null)
   const owing = priced.filter(s => debt(s)! > 0)
-  const shown = show === 'debt' ? owing : show === 'paid' ? priced.filter(s => debt(s)! <= 0) : show === 'unpriced' ? found.filter(s => s.price == null) : found
+  const shown = show === 'debt' ? owing : STATES[show] ? found.filter(s => payState(s) === STATES[show]) : show === 'unpriced' ? found.filter(s => s.price == null) : found
   const visible = asc ? [...shown].reverse() : shown
   const sum = (list: Row[], f: (s: Row) => number) => list.reduce((t, s) => t + f(s), 0)
 
@@ -285,19 +295,47 @@ export default function FinanceShipmentsPage() {
       <FinanceTabs />
       <PageHeader title="Перевозки" subtitle="Цена клиенту, оплата и долг" />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Phones: low 2×2 tiles, small icon and figure, no hint (the tabs below show the same counts). */}
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4 max-sm:[&>div]:gap-2 max-sm:[&>div]:p-2.5 max-sm:[&>div>div:first-child]:size-8 max-sm:[&_p:first-child]:text-[16px] max-sm:[&_p>span]:hidden">
         <StatCard icon={Container} label="Перевозок" value={found.length} />
         <StatCard icon={Wallet} label="Цена клиентам" value={usd(sum(priced, s => s.price!))} hint={`${priced.length} с ценой`} />
         <StatCard icon={BadgeCheck} label="Оплачено" value={usd(sum(found, s => s.paid))} />
-        <StatCard icon={HandCoins} label="Долг клиентов" value={usd(sum(owing, s => debt(s)!))} hint={`${owing.length} не оплачено`} />
+        <StatCard icon={HandCoins} label="Долг клиентов" value={usd(sum(owing, s => debt(s)!))} hint={`${owing.length} с долгом`} />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
-          <FilterTabs label="Оплата" value={show} onChange={setShow} options={[
+          {/* Phones have no room for the tabs: the menu beside the search holds the same filters and shares their value. */}
+          <div className="max-md:hidden">
+            <FilterTabs label="Оплата" value={show} onChange={setShow} options={[
               { key: 'all', label: 'Все', count: found.length }, { key: 'debt', label: 'Должны', count: owing.length }, { key: 'paid', label: 'Оплачено', count: priced.length - owing.length }, { key: 'unpriced', label: 'Без цены', count: found.length - priced.length },
             ]} />
-          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер или клиент" />
+          </div>
+          <div className="flex w-full gap-2 md:w-auto">
+            <SearchInput value={search} onChange={setSearch} placeholder="Номер, клиент" className="min-w-0 flex-1 md:flex-none" />
+            <Select value={show} onValueChange={v => setShow(v as Show)}>
+              {/* Icon only; dark while a filter is on. The kit's chevron is hidden. */}
+              <SelectTrigger aria-label="Статус оплаты" title="Статус оплаты"
+                className={cn('w-9 shrink-0 justify-center px-0 focus-visible:border-slate-400 focus-visible:ring-2 focus-visible:ring-slate-200 data-[size=default]:h-9 [&>svg:last-child]:hidden',
+                  show !== 'all' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700')}>
+                <ListFilter aria-hidden="true" />
+              </SelectTrigger>
+              {/* Plain rows: dot, name, count in one right-hand column; the picked one is gray. */}
+              <SelectContent align="end" alignItemWithTrigger={false} className="min-w-44 bg-white p-1 shadow-lg ring-slate-200">
+                {[{ key: 'all', label: 'Все', dot: 'bg-slate-300', count: found.length }, { key: 'debt', label: 'Должны', dot: 'bg-slate-900', count: owing.length },
+                  ...Object.entries(STATES).map(([key, st]) => ({ key, label: st.label, dot: st.dot, count: found.filter(s => payState(s) === st).length })),
+                  { key: 'unpriced', label: 'Без цены', dot: 'border border-slate-400', count: found.length - priced.length }].map(o => (
+                  <SelectPrimitive.Item key={o.key} value={o.key}
+                    className={cn('flex h-9 cursor-pointer select-none items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none',
+                      o.key === show ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-700 data-highlighted:bg-slate-50')}>
+                    <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', o.dot)} />
+                    <SelectPrimitive.ItemText className="flex-1 whitespace-nowrap">{o.label}</SelectPrimitive.ItemText>
+                    <span className="text-[12px] font-normal tabular-nums text-slate-400">{o.count}</span>
+                  </SelectPrimitive.Item>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </FilterBar>
 
         {rows === null ? (
@@ -306,14 +344,14 @@ export default function FinanceShipmentsPage() {
           <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Перевозок нет'}</p>
         ) : (
           // Real columns, fixed widths so the whole table fits without sideways scrolling.
-          // Phones keep the price and what is left; the cost columns appear from md up.
+          // Phones: two columns without a header — number over client, what is left over the status; the rest appears from md up.
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="w-[130px] md:w-[200px]" /><col className="hidden w-[110px] md:table-column" /><col className="hidden w-[100px] md:table-column" /><col />
-              {MONEY.map(([k]) => <col key={k} className={cn('w-[84px] md:w-[130px]', k === 'paid' && 'hidden md:table-column')} />)}
+              <col className="md:w-[200px]" /><col className="hidden w-[110px] md:table-column" /><col className="hidden w-[100px] md:table-column" /><col className="hidden md:table-column" />
+              {MONEY.map(([k]) => <col key={k} className={k === 'debt' ? 'w-[172px] md:w-[130px]' : 'hidden w-[130px] md:table-column'} />)}
               <col className="hidden w-[160px] md:table-column" />
             </colgroup>
-            <thead>
+            <thead className="max-md:hidden">
               <tr className="border-b border-slate-100 text-[12px] text-slate-500">
                 <th className="px-4 py-2.5 text-left font-medium">Контейнер</th>
                 <th className="hidden px-3 py-2.5 text-left font-medium md:table-cell" aria-sort={asc ? 'ascending' : 'descending'}>
@@ -324,7 +362,7 @@ export default function FinanceShipmentsPage() {
                 <th className="hidden px-3 py-2.5 text-left font-medium md:table-cell">Договор</th>
                 <th className="px-3 py-2.5 text-left font-medium">Клиент</th>
                 {MONEY.map(([k, label, icon]) => (
-                  <th key={k} className={cn('px-2 py-2.5 text-right font-medium md:px-3', k === 'debt' && 'max-md:pr-4', k === 'paid' && 'hidden md:table-cell')}>
+                  <th key={k} className="px-3 py-2.5 text-right font-medium">
                     <span className="inline-flex items-center gap-1">{createElement(icon, { className: 'size-3.5', 'aria-hidden': true })}{label}</span>
                   </th>
                 ))}
@@ -334,30 +372,52 @@ export default function FinanceShipmentsPage() {
             <tbody className="divide-y divide-slate-100">
               {groupByMonth(visible).map(g => <Fragment key={g.title}>
                 <tr className="bg-slate-50/80">
-                  <td colSpan={5 + MONEY.length} className="px-4 py-2 text-[12px] font-semibold text-slate-600 first-letter:uppercase">{g.title} <span className="font-normal text-slate-400">· {g.rows.length}</span></td>
+                  <td colSpan={2} className="px-4 py-2 text-[12px] font-semibold text-slate-600 first-letter:uppercase">{g.title} <span className="font-normal text-slate-400">· {g.rows.length}</span></td>
+                  {/* Phones have 2 columns: a wider colSpan would add empty ones on the right. */}
+                  <td className="hidden md:table-cell" colSpan={MONEY.length + 3} />
                 </tr>
               {g.rows.map(s => {
                 const no = s.contract_no ?? pdfNo(s.contract_pdf)
+                const state = payState(s)
                 const v: Record<MoneyKey, number | null> = { price: s.price, paid: s.price == null && !s.paid ? null : s.paid, debt: debt(s) }
                 return (
                   <tr key={s.id} onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
-                    <td className="px-4 py-2.5">
+                    <td className="py-3 pl-4 pr-2 md:px-4 md:py-2.5">
                       <div className="flex items-center gap-2.5">
                         <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex"><Container className="size-4" aria-hidden="true" /></div>
-                        <p className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
+                        <div className="min-w-0">
+                          <p className={cn('whitespace-nowrap font-semibold tabular-nums max-md:text-[14px]', s.container_number ? 'text-slate-900' : 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
+                          <p className="mt-1 truncate text-slate-500 md:hidden">{s.client?.name || 'Без клиента'}</p>
+                          {state && <Chip tone={state.tone} className="mt-0.5 max-md:hidden">{state.label}</Chip>}
+                        </div>
                       </div>
                     </td>
                     <td className="hidden whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-700 md:table-cell">{fmtDate(s.departure_date)}</td>
                     <td className={cn('hidden whitespace-nowrap px-3 py-2.5 tabular-nums md:table-cell', no ? 'text-slate-700' : 'text-slate-300')}>{no ? `№ ${no}` : '—'}</td>
-                    <td className="px-3 py-2.5">
+                    <td className="hidden px-3 py-2.5 md:table-cell">
                       <div className="flex items-center gap-2.5">
                         <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[12px] font-semibold text-slate-600">{(s.client?.name || '?').charAt(0).toUpperCase()}</div>
                         <p className="truncate font-medium text-slate-800">{s.client?.name || 'Без клиента'}</p>
                       </div>
                     </td>
+                    {/* Phones: one figure (what is left, or the price once it is paid) with the status under it. */}
+                    <td className="py-3 pl-2 pr-4 text-right md:hidden">
+                      {state ? <div className="flex items-center justify-end gap-3">
+                        <div>
+                          <p className={cn('text-[14px] font-semibold tabular-nums', state === PAID ? 'text-slate-400' : 'text-slate-900')}>{usd(state === PAID ? s.price! : debt(s)!)}</p>
+                          <Chip tone={state.tone} className="mt-1">{state.label}</Chip>
+                        </div>
+                        {state === PAID ? <span className="w-9 shrink-0" /> : ( // the empty slot keeps the figures in one column
+                          <button type="button" onClick={e => { e.stopPropagation(); setPaying(s) }} title="Принять оплату" aria-label={`Принять оплату ${s.container_number ?? ''}`}
+                            className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 active:bg-slate-100">
+                            <HandCoins className="size-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div> : <AddPriceButton onClick={() => setPricing(s)} />}
+                    </td>
                     {MONEY.map(([k]) => (
-                      <td key={k} className={cn('px-2 py-2.5 text-right tabular-nums md:px-3', k === 'debt' && 'max-md:pr-4', k === 'paid' && 'hidden md:table-cell',
-                        v[k] == null ? 'text-slate-300' : k === 'debt' ? (v[k]! > 0 ? 'font-semibold text-red-600' : 'text-slate-400') : k === 'price' ? 'font-medium text-slate-900' : 'text-slate-600')}>
+                      <td key={k} className={cn('hidden px-3 py-2.5 text-right tabular-nums md:table-cell',
+                        v[k] == null ? 'text-slate-300' : k === 'debt' ? cn('font-semibold', state?.debt) : k === 'price' ? 'font-medium text-slate-900' : 'text-slate-600')}>
                         {v[k] != null ? usd(v[k]!) : k === 'price'
                           ? <AddPriceButton onClick={() => setPricing(s)} />
                           : '—'}
@@ -378,11 +438,11 @@ export default function FinanceShipmentsPage() {
             </tbody>
             <tfoot>
               <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold">
-                <td className="px-4 py-3 text-slate-500" colSpan={2}>Итого · {visible.length}</td>
-                <td className="hidden md:table-cell" colSpan={2} />
+                <td className="px-4 py-3 text-slate-500">Итого<span className="md:hidden"> долг</span> · {visible.length}</td>
+                <td className="hidden md:table-cell" colSpan={3} />
                 {MONEY.map(([k]) => {
                   const total = visible.reduce((t, s) => t + ((k === 'debt' ? debt(s) : s[k]) ?? 0), 0)
-                  return <td key={k} className={cn('px-2 py-3 text-right tabular-nums md:px-3', k === 'debt' && 'max-md:pr-4', k === 'paid' && 'hidden md:table-cell', 'text-slate-900')}>{usd(total)}</td>
+                  return <td key={k} className={cn('px-3 py-3 text-right tabular-nums text-slate-900', k === 'debt' ? 'max-md:pr-4' : 'hidden md:table-cell')}>{usd(total)}</td>
                 })}
                 <td className="hidden md:table-cell" />
               </tr>
