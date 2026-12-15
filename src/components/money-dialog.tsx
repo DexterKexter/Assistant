@@ -14,8 +14,9 @@ export const moneyLabelCls = 'mb-1 block text-[11px] font-medium uppercase track
 export const moneyInputCls = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 
 // 1. The one figure that matters. `side` = what is owed (right of the label), `note` = what is left after it, `currency` = select or a fixed tag.
-export function MoneyAmount({ label, value, onChange, side, currency, note }: {
-  label: string; value: string; onChange: (v: string) => void; side?: ReactNode; currency: ReactNode; note?: ReactNode
+// `readOnly`: the amount is the sum of MoneyItems below, not typed.
+export function MoneyAmount({ label, value, onChange, side, currency, note, readOnly }: {
+  label: string; value: string; onChange: (v: string) => void; side?: ReactNode; currency: ReactNode; note?: ReactNode; readOnly?: boolean
 }) {
   return (
     <div>
@@ -24,7 +25,7 @@ export function MoneyAmount({ label, value, onChange, side, currency, note }: {
         {side && <span className="text-[12px] text-slate-500">{side}</span>}
       </div>
       <div className="flex h-14 items-center rounded-xl border border-slate-200 bg-white pl-4 pr-2 focus-within:border-indigo-300 focus-within:ring-1 focus-within:ring-indigo-500/30">
-        <input autoFocus onFocus={e => e.target.select()} aria-label={label} type="number" step="any" min="0" required inputMode="decimal" placeholder="0" value={value} onChange={e => onChange(e.target.value)}
+        <input readOnly={readOnly} autoFocus={!readOnly} onFocus={e => e.target.select()} aria-label={label} type="number" step="any" min="0" required inputMode="decimal" placeholder="0" value={value} onChange={e => onChange(e.target.value)}
           className="min-w-0 flex-1 bg-transparent font-heading text-[24px] font-bold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-300 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
         {currency}
       </div>
@@ -69,6 +70,33 @@ export function AccountPicker({ label, accounts, value, onChange }: {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+// 2b. What the payment covers, item by item (containers…): picked by search, each with its own amount. The total is their sum.
+export type MoneyItem = { value: string; label: string; amount: string }
+export function MoneyItems({ label, options, items, onChange }: {
+  label: string; options: { value: string; label: string; amount: number | null }[]; items: MoneyItem[]; onChange: (items: MoneyItem[]) => void
+}) {
+  const picked = new Set(items.map(i => i.value))
+  const add = (v: string) => { const o = options.find(o => o.value === v); if (o) onChange([...items, { value: o.value, label: o.label, amount: o.amount ? String(o.amount) : '' }]) }
+  return (
+    <div>
+      <span className={moneyLabelCls}>{label}</span>
+      <div className="space-y-1.5 rounded-xl bg-slate-100 p-1.5">
+        {items.map(it => (
+          <div key={it.value} className="flex items-center gap-2 rounded-lg bg-white py-1 pl-3 pr-1">
+            <span className="min-w-0 flex-1 truncate text-[13px] text-slate-700">{it.label}</span>
+            <input aria-label={`Сумма за ${it.label}`} type="number" step="any" min="0" required inputMode="decimal" placeholder="0" value={it.amount}
+              onChange={e => onChange(items.map(x => (x.value === it.value ? { ...x, amount: e.target.value } : x)))}
+              className={cn(moneyInputCls, 'h-8 w-28 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none')} />
+            <button type="button" aria-label={`Убрать ${it.label}`} onClick={() => onChange(items.filter(x => x.value !== it.value))} className="flex size-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="size-4" /></button>
+          </div>
+        ))}
+        {/* Remounted after each pick (key): the field empties and the list closes instead of keeping the picked label. */}
+        <SearchableSelect key={items.length} placeholder={items.length ? 'Добавить ещё' : 'Выбрать — или оставить общей оплатой'} options={options.filter(o => !picked.has(o.value))} value="" onChange={add} />
+      </div>
     </div>
   )
 }

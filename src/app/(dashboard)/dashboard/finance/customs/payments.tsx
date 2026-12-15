@@ -7,7 +7,7 @@ import { money } from '@/lib/accounts'
 import { paidUsd } from '@/lib/supplier-debt'
 import { CUSTOMS_CATEGORY } from '@/lib/customs-debt'
 import { Chip } from '@/components/chip'
-import { AccountPicker, MoneyAmount, MoneyCurrencyTag, MoneyDetails, MoneyFooter, MoneyLeftNote, MoneyTextRow, moneyInputCls, moneyLabelCls, uploadReceipts } from '@/components/money-dialog'
+import { AccountPicker, MoneyAmount, MoneyCurrencyTag, MoneyDetails, MoneyFooter, MoneyItems, MoneyLeftNote, MoneyTextRow, type MoneyItem, moneyInputCls, moneyLabelCls, uploadReceipts } from '@/components/money-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { fmtDate } from '@/lib/utils'
 
@@ -89,10 +89,12 @@ export function PaymentsTable({ payments, onOpen }: { payments: Payment[]; onOpe
 // from a tenge or dirham account the rate (or what left the account) is asked too.
 // With `target` it pays for one container: the sum left for it is filled in and the operation is tied to the shipment.
 export type PayTarget = { id: string; container_number: string | null; client: string | null; recipient: string | null; left: number | null }
-export function PayCustoms({ debt, target, onClose, onSaved }: { debt: number; target?: PayTarget; onClose: () => void; onSaved: () => void }) {
+// Without `target` the containers can be picked (`containers`): one operation per container, the receipt shared; none picked = a common payment.
+export function PayCustoms({ debt, target, containers, onClose, onSaved }: { debt: number; target?: PayTarget; containers?: PayTarget[]; onClose: () => void; onSaved: () => void }) {
   const [accounts, setAccounts] = useState<{ id: string; name: string; currency: string }[]>([])
   const [f, setF] = useState({ amount: target?.left ? String(target.left) : '', account_id: '', rate: '', account_amount: '', date: new Date().toLocaleDateString('sv-SE'), description: '' })
   const [files, setFiles] = useState<File[]>([])
+  const [items, setItems] = useState<MoneyItem[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const set = (k: keyof typeof f) => (v: string) => { setError(''); setF(x => {
@@ -105,13 +107,15 @@ export function PayCustoms({ debt, target, onClose, onSaved }: { debt: number; t
 
   const account = accounts.find(a => a.id === f.account_id)
   const converted = !!account && account.currency !== 'USD'
-  const amount = Number(f.amount), owed = target ? target.left : debt
+  const sum = Math.round(items.reduce((t, i) => t + (Number(i.amount) || 0), 0) * 100) / 100
+  const amount = items.length ? sum : Number(f.amount), owed = target ? target.left : debt
   const left = owed == null || !(amount > 0) ? null : Math.round((owed - amount) * 100) / 100
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
     if (saving) return
     if (!account) return setError('Выберите, с какого счёта оплатили')
+    if (items.some(i => !(Number(i.amount) > 0))) return setError('Укажите сумму за каждый контейнер')
     const r = bookedAmount(amount, 'USD', account.currency, f.rate ? Number(f.rate) : null, f.account_amount ? Number(f.account_amount) : null)
     if ('error' in r) return setError(r.error)
     setSaving(true)
@@ -119,11 +123,13 @@ export function PayCustoms({ debt, target, onClose, onSaved }: { debt: number; t
     const urls = await uploadReceipts(db, `${target?.id ?? 'customs'}/payments`, files)
     if (typeof urls === 'string') { setSaving(false); return setError(urls) }
     const { data: { user } } = await db.auth.getUser()
-    const { error } = await db.from('transactions').insert({
-      type: 'expense', category: CUSTOMS_CATEGORY, date: f.date, amount, currency: 'USD', rate: r.rate, account_id: account.id, account_amount: r.accountAmount,
-      description: f.description.trim() || (target ? [CUSTOMS_CATEGORY, target.container_number].filter(Boolean).join(' ') : null),
-      shipment_id: target?.id ?? null, files: urls, created_by: user?.id ?? null,
-    })
+    const base = { type: 'expense', category: CUSTOMS_CATEGORY, date: f.date, currency: 'USD', rate: r.rate, account_id: account.id, files: urls, created_by: user?.id ?? null }
+    const rows = items.length
+      ? items.map(i => ({ ...base, amount: Number(i.amount), account_amount: Math.round(r.accountAmount * Number(i.amount) / amount * 100) / 100,
+          description: f.description.trim() || `${CUSTOMS_CATEGORY} ${i.label.split(' · ')[0]}`, shipment_id: i.value }))
+      : [{ ...base, amount, account_amount: r.accountAmount, shipment_id: target?.id ?? null,
+          description: f.description.trim() || (target ? [CUSTOMS_CATEGORY, target.container_number].filter(Boolean).join(' ') : null) }]
+    const { error } = await db.from('transactions').insert(rows)
     if (error) { setSaving(false); return setError('Не удалось записать: ' + error.message) }
     onSaved()
   }
@@ -134,14 +140,16 @@ export function PayCustoms({ debt, target, onClose, onSaved }: { debt: number; t
         <DialogHeader className="gap-1 px-5 pb-4 pt-5">
           <DialogTitle className="font-heading text-[18px] font-bold leading-tight text-slate-900">Оплата растаможки</DialogTitle>
           <DialogDescription className="text-[13px] text-slate-500">
-            {target ? [target.container_number || 'Без номера', target.client || 'без клиента', target.recipient].filter(Boolean).join(' · ') : 'Общая оплата, вычитается из общего долга'}
+            {target ? [target.container_number || 'Без номера', target.client || 'без клиента', target.recipient].filter(Boolean).join(' · ') : items.length ? `${items.length} конт. — каждому своя оплата` : 'Общая оплата, вычитается из общего долга'}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={save}>
+        <form onSubmit={save} className="min-w-0">
           <div className="max-h-[70vh] space-y-5 overflow-y-auto px-5 pb-5">
-            <MoneyAmount label="Сумма оплаты" value={f.amount} onChange={set('amount')} currency={<MoneyCurrencyTag code="USD" />}
+            <MoneyAmount label="Сумма оплаты" value={items.length ? String(sum) : f.amount} onChange={set('amount')} readOnly={!!items.length} currency={<MoneyCurrencyTag code="USD" />}
               side={owed == null ? 'нет цены по сетке' : <>{target ? 'осталось' : 'долг'} <span className="font-semibold tabular-nums text-slate-900">{usd(owed)}</span></>}
               note={<MoneyLeftNote left={left} fmt={usd} closed={target ? 'Контейнер будет оплачен полностью' : 'Долг будет закрыт полностью'} />} />
+            {containers && <MoneyItems label="За какие контейнеры" items={items} onChange={its => { setError(''); setItems(its) }}
+              options={containers.map(c => ({ value: c.id, label: [c.container_number || 'Без номера', c.client].filter(Boolean).join(' · '), amount: c.left }))} />}
             <AccountPicker label="С какого счёта" accounts={accounts} value={f.account_id} onChange={set('account_id')} />
             {converted && (
               <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-100 p-3">

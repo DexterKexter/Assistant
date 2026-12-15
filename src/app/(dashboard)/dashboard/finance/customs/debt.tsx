@@ -1,9 +1,8 @@
 'use client'
 
-import { Fragment, useEffect, useState } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { Banknote, Check, Plus, Stamp, Clock } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { useShipmentModal } from '@/lib/shipment-modal'
+import { Banknote, Check, Container, Plus, Stamp, Clock } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { StatCard } from '@/components/stat-card'
 import { Chip, containerTypeTone } from '@/components/chip'
@@ -19,16 +18,18 @@ type Row = { id: string; container_number: string | null; container_size: number
 const tons = (n: number) => n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
 
-// Released containers, page by page (the database returns at most 1000 rows per request), with the grid price for those that have a weight.
+// Containers past customs: released, put on a truck or delivered. Without a release date the truck or delivery date stands in.
+// Page by page (the database returns at most 1000 rows per request), with the grid price for those that have a weight.
 export async function loadReleased(): Promise<Row[]> {
   const db = createClient()
   const out: Row[] = []
   for (let from = 0; ; from += 1000) {
-    const { data } = await db.from('shipments').select('id, container_number, container_size, container_type, release_date, weight_tons, client:clients(name), recipient:recipients(name)')
-      .not('release_date', 'is', null).order('release_date', { ascending: false }).order('id').range(from, from + 999)
-    out.push(...((data as unknown as Row[]) ?? []))
+    const { data } = await db.from('shipments').select('id, container_number, container_size, container_type, release_date, truck_date, delivery_date, weight_tons, client:clients(name), recipient:recipients(name)')
+      .or('release_date.not.is.null,truck_date.not.is.null,delivery_date.not.is.null').order('id').range(from, from + 999)
+    out.push(...((data as unknown as (Row & { truck_date: string | null; delivery_date: string | null })[]) ?? []).map(s => ({ ...s, release_date: s.release_date ?? s.truck_date ?? s.delivery_date! })))
     if (!data || data.length < 1000) break
   }
+  out.sort((a, b) => b.release_date.localeCompare(a.release_date))
   const missing = out.filter(s => Number(s.weight_tons) > 0).map(s => s.id)
   if (!missing.length) return out
   const { data: est } = await db.rpc('customs_estimates', { ids: missing })
@@ -70,13 +71,23 @@ function AddWeight({ onSave }: { onSave: (tons: number) => Promise<string | null
 // Долг за растаможку: released containers × grid price by weight, minus expense operations with the «Растаможка» category.
 // `paying`: the common «Оплатить» button lives in the page header; each row has its own one for that container.
 export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClose: () => void }) {
-  const router = useRouter()
+  const { openShipment } = useShipmentModal()
   const [rows, setRows] = useState<Row[] | null>(null)
   const [payments, setPayments] = useState<Payment[] | null>(null)
   const [section, setSection] = useState<'containers' | 'payments'>('containers')
   const [openId, setOpenId] = useState<string | null>(null) // the payment opened from the table
   const [target, setTarget] = useState<PayTarget | null>(null) // the container being paid for
   const [tab, setTab] = useState<'all' | 'sum' | 'none'>('all')
+  // Lazy rendering: 50 rows at first, 50 more each time the bottom comes near (as on «Договоры»).
+  const [shown, setShown] = useState(50)
+  const more = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const el = more.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setShown(n => n + 50), { root: el.closest('main'), rootMargin: '0px 0px 400px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [rows, tab, shown, section])
 
   useEffect(() => {
     loadReleased().then(setRows)
@@ -99,7 +110,8 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
   const { debt, noAmount } = customsDebt(all, counted)
   const paidFor = paidByShipment(counted)
   const unpaid = all.filter(s => customsLeft(customsAmount(s), paidFor.get(s.id) ?? 0) !== 0).length
-  const visible = tab === 'all' ? all : all.filter(s => (customsAmount(s) == null) === (tab === 'none'))
+  const filtered = tab === 'all' ? all : all.filter(s => (customsAmount(s) == null) === (tab === 'none'))
+  const visible = filtered.slice(0, shown)
 
   return (
     <>
@@ -123,7 +135,7 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
       ) : (
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
-          <FilterTabs label="Выпущенные контейнеры" value={tab} onChange={setTab}
+          <FilterTabs label="Выпущенные контейнеры" value={tab} onChange={t => { setTab(t); setShown(50) }}
             options={[{ key: 'all', label: 'Все', count: all.length }, { key: 'sum', label: 'С ценой', count: all.length - noAmount }, { key: 'none', label: 'Нет цены', count: noAmount }]} />
         </FilterBar>
         {rows === null ? (
@@ -134,10 +146,11 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
           // On narrow screens the date moves under the container number (on phones the client too) and the weight is hidden; «+ Вес» takes the place of the price.
           // Text: one size (13 px), two styles — number and price semibold slate-900, everything else regular slate-600.
           // Wide screens: columns share the width in percent, so no gap opens after the client.
+          <>
           <table className="w-full table-fixed text-[13px]">
             <thead>
               <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
-                <th className="pl-4 pr-3 sm:w-[148px] xl:w-[270px]">Контейнер</th>
+                <th className="pl-4 pr-3 sm:w-[160px] md:w-[190px] lg:w-[210px]">Контейнер</th>
                 <th className="hidden w-[112px] pr-3 lg:table-cell xl:w-[16%]">Выпущен</th>
                 <th className="hidden pr-3 sm:table-cell">Клиент</th>
                 <th className="hidden w-[112px] pr-3 text-right lg:table-cell xl:w-[10%]">Вес, т</th>
@@ -149,17 +162,25 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
               {visible.map((s, i) => {
                 const month = new Date(s.release_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')
                 const newMonth = i === 0 || s.release_date.slice(0, 7) !== visible[i - 1].release_date.slice(0, 7)
-                const amount = customsAmount(s), href = `/dashboard/shipments/${s.id}`, weighed = Number(s.weight_tons) > 0
+                const amount = customsAmount(s), weighed = Number(s.weight_tons) > 0
                 const paidHere = paidFor.get(s.id) ?? 0, left = customsLeft(amount, paidHere)
                 return (
                   <Fragment key={s.id}>
-                  {newMonth && <tr><td colSpan={6} className="bg-slate-50 px-4 py-2 text-[12px] font-semibold capitalize text-slate-500">{month}<span className="ml-1.5 font-normal text-slate-400">{visible.filter(r => r.release_date.slice(0, 7) === s.release_date.slice(0, 7)).length}</span></td></tr>}
-                  <tr onClick={() => router.push(href)} className="h-11 cursor-pointer hover:bg-slate-50/70">
-                    <td className="whitespace-nowrap py-2 pl-4 pr-3">
-                      <Link href={href} onClick={e => e.stopPropagation()} className="font-semibold tabular-nums text-slate-900">{s.container_number || 'без номера'}</Link>
-                      {s.container_size && <Chip className="ml-2 hidden align-middle xl:inline-flex">{s.container_size}ft</Chip>}
-                      {s.container_type && <Chip tone={containerTypeTone(s.container_type)} className="ml-1 hidden align-middle xl:inline-flex">{s.container_type}</Chip>}
-                      <span className="block truncate text-[12px] tabular-nums text-slate-400 xl:hidden"><span className="lg:hidden">{fmtDate(s.release_date)} · </span>{[s.container_size && `${s.container_size}ft`, s.container_type].filter(Boolean).join(' · ')}{s.client && <span className="sm:hidden"> · {s.client.name}</span>}</span>
+                  {newMonth && <tr><td colSpan={6} className="bg-slate-50 px-4 py-2 text-[12px] font-semibold capitalize text-slate-500">{month}<span className="ml-1.5 font-normal text-slate-400">{filtered.filter(r => r.release_date.slice(0, 7) === s.release_date.slice(0, 7)).length}</span></td></tr>}
+                  <tr onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
+                    {/* Same cell as on Финансы → Перевозки: grey box with the container icon, number, chips under it. */}
+                    <td className="py-3 pl-4 pr-3 md:py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex"><Container className="size-4" aria-hidden="true" /></div>
+                        <div className="min-w-0">
+                          <p className={cn('whitespace-nowrap font-semibold tabular-nums max-md:text-[14px]', s.container_number ? 'text-slate-900' : 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
+                          <p className="mt-0.5 truncate text-[12px] tabular-nums text-slate-500 lg:hidden">{fmtDate(s.release_date)}{s.client && <span className="sm:hidden"> · {s.client.name}</span>}</p>
+                          {(s.container_size || s.container_type) && <div className="mt-0.5 flex gap-1">
+                            {s.container_size && <Chip>{s.container_size}ft</Chip>}
+                            {s.container_type && <Chip tone={containerTypeTone(s.container_type)}>{s.container_type}</Chip>}
+                          </div>}
+                        </div>
+                      </div>
                     </td>
                     <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 lg:table-cell">{fmtDate(s.release_date)}</td>
                     <td className="hidden truncate pr-3 text-slate-600 sm:table-cell">{s.client?.name ?? <span className="text-slate-300">—</span>}</td>
@@ -186,11 +207,13 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
               })}
             </tbody>
           </table>
+          {shown < filtered.length && <div ref={more} className="py-3 text-center text-[12px] text-slate-400">Загрузка…</div>}
+          </>
         )}
       </div>
       )}
 
-      {paying && rows && payments && <PayCustoms debt={debt} onClose={onPayClose} onSaved={() => { onPayClose(); setSection('payments'); loadPayments().then(setPayments) }} />}
+      {paying && rows && payments && <PayCustoms debt={debt} containers={all.flatMap(s => { const left = customsLeft(customsAmount(s), paidFor.get(s.id) ?? 0); return left === 0 ? [] : [{ id: s.id, container_number: s.container_number, client: s.client?.name ?? null, recipient: s.recipient?.name ?? null, left }] })} onClose={onPayClose} onSaved={() => { onPayClose(); setSection('payments'); loadPayments().then(setPayments) }} />}
       {target && <PayCustoms debt={debt} target={target} onClose={() => setTarget(null)} onSaved={() => { setTarget(null); loadPayments().then(setPayments) }} />}
       {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onChanged={() => loadPayments().then(setPayments)} />}
     </>
