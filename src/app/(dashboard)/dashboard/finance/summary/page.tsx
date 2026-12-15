@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, Coins, HandCoins, Stamp, Truck } from 'lucide-react'
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { FinanceTabs } from '@/components/finance-tabs'
@@ -84,20 +85,50 @@ function supplierDebts({ ships, txs, carriers }: Data): Owed[] {
 const total = (rows: { sum: number }[]) => rows.reduce((t, r) => t + r.sum, 0)
 const card = 'overflow-hidden rounded-2xl border border-slate-200/70 bg-white'
 
-function TopList({ title, rows, href, empty }: { title: string; rows: Owed[]; href: string; empty: string }) {
-  const top = rows.filter(r => r.sum > 0).slice(0, 5)
+// Slice colours, checked for colour blindness in this order; «Остальные» is always gray.
+const SLICES = ['#4f46e5', '#0d9488', '#f59e0b', '#db2777', '#0284c7']
+const REST = '#cbd5e1'
+
+// Who the debt consists of: a ring with the total inside, the five biggest and everybody else named beside it.
+function DebtPie({ title, rows, href, empty }: { title: string; rows: Owed[]; href: string; empty: string }) {
+  const owing = rows.filter(r => r.sum > 0)
+  const all = total(owing)
+  const rest = owing.slice(SLICES.length)
+  const slices = [
+    ...owing.slice(0, SLICES.length).map((r, i) => ({ ...r, color: SLICES[i] })),
+    ...(rest.length ? [{ key: 'rest', name: `Остальные · ${rest.length}`, sum: total(rest), href, color: REST }] : []),
+  ]
+  const share = (n: number) => { const p = (n / all) * 100; return p < 1 ? '<1%' : `${Math.round(p)}%` }
   return (
     <section className={card}>
       <Heading title={title} href={href} />
-      {top.length === 0 ? <p className="px-4 py-10 text-center text-[13px] text-slate-500">{empty}</p> : (
-        <ul className="divide-y divide-slate-100">
-          {top.map(r => (
-            <li key={r.key}><Link href={r.href} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50/70">
-              <span className="min-w-0 truncate text-[13px] font-medium text-slate-900">{r.name}</span>
-              <span className="shrink-0 text-[14px] font-semibold tabular-nums text-slate-900">{usd(r.sum)}</span>
-            </Link></li>
-          ))}
-        </ul>
+      {slices.length === 0 ? <p className="px-4 py-10 text-center text-[13px] text-slate-500">{empty}</p> : (
+        <div className="flex flex-col items-center gap-2 p-4 sm:flex-row sm:gap-4 lg:flex-col xl:flex-row">
+          <div className="relative size-[180px] shrink-0">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="font-heading text-[17px] font-bold tabular-nums text-slate-900">{usd(all)}</span>
+              <span className="text-[12px] text-slate-500">всего</span>
+            </div>
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart accessibilityLayer={false}>
+                <Pie data={slices} dataKey="sum" nameKey="name" innerRadius={62} outerRadius={88} startAngle={90} endAngle={-270} stroke="#fff" strokeWidth={2} isAnimationActive={false}>
+                  {slices.map(r => <Cell key={r.key} fill={r.color} />)}
+                </Pie>
+                <Tooltip wrapperStyle={{ zIndex: 10 }} contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} formatter={v => `${usd(Number(v))} · ${share(Number(v))}`} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <ul className="w-full min-w-0 flex-1">
+            {slices.map(r => (
+              <li key={r.key}><Link href={r.href} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] hover:bg-slate-50">
+                <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: r.color }} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate text-slate-700">{r.name}</span>
+                <span className="shrink-0 font-semibold tabular-nums text-slate-900">{usd(r.sum)}</span>
+                <span className="w-9 shrink-0 text-right text-[12px] tabular-nums text-slate-500">{share(r.sum)}</span>
+              </Link></li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   )
@@ -191,8 +222,8 @@ export default function FinanceSummaryPage() {
       )}
 
       <div className="grid items-start gap-3 lg:grid-cols-2">
-        <TopList title="Больше всех должны нам" rows={clients} href="/dashboard/finance/shipments" empty="Долгов нет" />
-        <TopList title="Кому больше всего должны мы" rows={suppliers} href="/dashboard/finance/suppliers" empty="Долгов нет" />
+        <DebtPie title="Кто должен нам" rows={clients} href="/dashboard/finance/shipments" empty="Долгов нет" />
+        <DebtPie title="Кому должны мы" rows={suppliers} href="/dashboard/finance/suppliers" empty="Долгов нет" />
       </div>
 
       <section className="space-y-2">
