@@ -19,7 +19,8 @@ export async function POST() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   const { data } = await db.from('shipments')
     .select('container_number, container_type, destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, recipient:recipients(name)')
-    .or('kind.eq.customs,and(kind.eq.shipment,arrival_date.not.is.null,delivery_date.is.null,is_completed.eq.false)')
+    // Only what really entered customs: a border arrival alone is not customs yet.
+    .or('kind.eq.customs,and(kind.eq.shipment,customs_date.not.is.null,delivery_date.is.null,is_completed.eq.false)')
     .is('release_date', null).limit(1000)
   const jobs = ((data ?? []) as unknown as Job[]).filter(j => customsStage(j) === 'customs')
   if (!jobs.length) return Response.json({ sent: 0 })

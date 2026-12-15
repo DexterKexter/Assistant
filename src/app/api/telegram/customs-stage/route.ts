@@ -35,6 +35,12 @@ const stageText = (r: Row) => {
     ? `Сегодня, ${fmtDate(date)}, контейнер ${box} ${border}${what}`
     : `Контейнер ${box} ${border}${what} ${fmtDate(date)} · отметили сегодня`
   const by = r.author?.full_name || r.author?.email
+  if (r.stage === 'corridor') return [
+    `${CORRIDOR[s?.customs_corridor ?? '']?.slice(0, 2) ?? '🚦'} Контейнер ${box} — ${CORRIDOR[s?.customs_corridor ?? '']?.slice(3) ?? 'новый'} коридор`,
+    `Пункт: ${s?.destination_station ?? '—'}${s?.destination_city ? ` → ${s.destination_city}` : ''}`,
+    `Получатель: ${s?.recipient?.name ?? '—'}`,
+    ...(by ? [`Отметил: ${by}`] : []),
+  ].join('\n')
   return [
     `${STAGE_EMOJI[r.stage] ?? '•'} ${head}`,
     `Пункт: ${s?.destination_station ?? '—'}${s?.destination_city ? ` → ${s.destination_city}` : ''}`,
