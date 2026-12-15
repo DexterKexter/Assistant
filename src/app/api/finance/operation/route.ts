@@ -6,7 +6,7 @@ import { FINANCE_CHAT, deletedText, editedText, type OpSnapshot } from '@/lib/fi
 // Edit or delete an operation from the site, then tell the «Финансы» group who changed what.
 // Runs with the user's session, so RLS decides who may do it (admin/manager/accountant).
 const COLS = 'type, date, counterparty, amount, currency, rate, account_amount, category, description, client:clients(name), account:accounts(name, currency)'
-const EDITABLE = ['type', 'date', 'counterparty', 'client_id', 'account_id', 'amount', 'currency', 'rate', 'account_amount', 'category', 'description'] as const
+const EDITABLE = ['type', 'date', 'counterparty', 'client_id', 'account_id', 'amount', 'currency', 'rate', 'account_amount', 'category', 'description', 'shipment_id', 'shipment_usd'] as const
 
 type Row = Omit<OpSnapshot, 'client' | 'account' | 'account_currency'> & { client: { name: string } | null; account: { name: string; currency: string } | null }
 const snap = (r: Row): OpSnapshot => ({ ...r, client: r.client?.name ?? null, account: r.account?.name ?? null, account_currency: r.account?.currency ?? null })

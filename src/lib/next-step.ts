@@ -55,8 +55,8 @@ export function stepOf(s: Ship, now: number): StepKey {
     if (quiet && now - Date.parse(left) > STALE_DAYS * DAY) return 'stale'
     // A BL with a transit date = it sailed from the transit port (Amirabad → Aktau): on the vessel, not waiting there.
     if (s.via_date) return s.has_bl ? 'on_vessel' : 'transit'
-    // Tracking in the one format («Place → Next · event · date»): moving after the port = on the vessel.
-    if (/· (departed|in transit) ·?/.test(s.tracking_status ?? '')) return s.has_bl ? 'on_vessel' : 'no_bl'
+    // Tracking in the one format («Где → куда · что с ним · дата», trackRu): moving after the port = on the vessel.
+    if (/(^|· )(Выехал|В пути|departed|in transit)( |$)/.test(s.tracking_status ?? '')) return s.has_bl ? 'on_vessel' : 'no_bl'
     return s.export_date ? 'in_port' : 'to_port'
   }
   // Container placed → loading ends with the weight → packing list → invoice → send. Cargo photos come during loading (checklist).

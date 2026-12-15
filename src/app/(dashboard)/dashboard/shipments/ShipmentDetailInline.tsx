@@ -173,6 +173,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
   const canEdit = hasRole('admin', 'manager')
   const seesFinance = !!currentProfile && !hasRole('declarant', 'auto')
   const seesCosts = !!currentProfile && !hidesCosts(currentProfile.role) // customs and truck costs
+  const priceOnly = currentProfile?.role === 'accountant' // the accountant takes payments: of the money only what the client is charged
   const canUploadDocs = hasRole('admin', 'manager', 'accountant', 'declarant', 'auto')
   const [editing, setEditing] = useState(isCreateMode)
   const [draft, setDraft] = useState<Record<string, unknown>>(isCreateMode ? { container_size: '40', container_type: 'Выкупной', is_completed: false } : {})
@@ -643,7 +644,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               {/* Latest status from the carrier's Telegram group (set by the bot), read-only. */}
               {!editing && shipment.tracking_status && (
                 <div className="col-span-2">
-                  <DetailIcon icon={<MapPin className="w-3.5 h-3.5" />} label="Слежение" value={`${shipment.tracking_status}${shipment.tracking_at ? ` · ${fmtDate(shipment.tracking_at.slice(0, 10))}` : ''}`} />
+                  <DetailIcon icon={<MapPin className="w-3.5 h-3.5" />} label="Слежение" value={`${shipment.tracking_status}${shipment.tracking_at ? ` (обновлено ${fmtDate(shipment.tracking_at.slice(0, 10))})` : ''}`} />
                 </div>
               )}
             </div>
@@ -766,7 +767,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
           { field: 'additional_cost', label: 'Доп. расходы', Icon: Plus, value: usd(shipment.additional_cost) },
           { field: 'price', label: 'Цена клиенту', Icon: Wallet, value: usd(shipment.price) },
           ...(seesCosts ? [{ label: 'Остаётся', Icon: TrendingUp, value: usd(m.revenue) }] : []), // it would give the closed costs away
-        ]
+        ].filter(t => !priceOnly || t.field === 'price')
         return (
           <div className="bg-white rounded-2xl ring-1 ring-slate-900/[0.04] shadow-[0_1px_3px_0_rgba(15,23,42,0.03),0_4px_16px_-4px_rgba(15,23,42,0.06)] md:!shrink md:flex-1 px-5 py-4">
           <p className="text-[12px] text-slate-500 uppercase tracking-wider mb-3">Финансы</p>
@@ -802,7 +803,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
               ...(seesCosts ? [{ field: 'customs_cost', label: 'Таможня' }, { field: 'truck_cost', label: 'Авто доставка' }] : []),
               { field: 'weight_tons', label: 'Вес нетто, кг' },
               { field: 'additional_cost', label: 'Доп. расходы' },
-            ].map(f => (
+            ].filter(f => !priceOnly || !f.field.endsWith('_cost')).map(f => (
               <div key={f.field}>
                 <p className="text-[12px] text-slate-500 mb-1">{f.label}</p>
                 <input type="number" className={inputCls} value={String(draft[f.field] ?? '')} onChange={e => setField(f.field, e.target.value)} placeholder="0" />

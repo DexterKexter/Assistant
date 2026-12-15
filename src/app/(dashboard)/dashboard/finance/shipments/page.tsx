@@ -2,103 +2,371 @@
 
 export const dynamic = 'force-dynamic'
 
-import { useEffect, useState } from 'react'
-import { createElement } from 'react'
-import { Container, Wallet, Receipt, TrendingUp, Ship, Stamp, Truck, CirclePlus } from 'lucide-react'
+import { Fragment, createElement, useEffect, useState } from 'react'
+import { Container, Wallet, BadgeCheck, HandCoins, ArrowDown, ArrowUp, Plus, Paperclip, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
-import { hidesCosts } from '@/lib/hidden-costs'
-import { useProfile } from '@/lib/useProfile'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { shipmentMargin, type MarginRow } from '@/lib/shipment-margin'
-import { cn } from '@/lib/utils'
+import { pdfNo } from '@/lib/contract'
+import { bookedAmount } from '@/lib/income'
+import { safeName } from '@/lib/loading-sheet'
+import { CURRENCIES, money } from '@/lib/accounts'
+import { SearchableSelect } from '@/components/searchable-select'
+import { cn, fmtDate } from '@/lib/utils'
 
-type Row = MarginRow & {
-  id: string; container_number: string | null; delivery_date: string | null; client: { name: string } | null
-  origin: string | null; port: string | null; via: string | null; destination_station: string | null; destination_city: string | null
-  customs_est?: boolean // customs_cost was not typed in and comes from the «Растаможка» grid
+type Row = {
+  id: string; container_number: string | null; departure_date: string; client_id: string | null; client: { name: string } | null; price: number | null
+  contract_no: string | null; contract_pdf: string | null // number typed on the site, or read from the uploaded file's name
+  paid: number // client payments tied to this shipment, USD
 }
-type Period = 'all' | 'month' | 'prev' | 'year'
-type Show = 'all' | 'priced' | 'unpriced'
+type Show = 'all' | 'debt' | 'paid' | 'unpriced'
 
-const COLS = 'id, container_number, delivery_date, client:clients(name), origin, port, via, destination_station, destination_city, delivery_cost, customs_cost, truck_cost, additional_cost, price'
-type MoneyKey = 'delivery_cost' | 'customs_cost' | 'truck_cost' | 'additional_cost' | 'price' | 'left'
-const CLOSED: MoneyKey[] = ['customs_cost', 'truck_cost', 'left'] // not for managers; «Остаётся» would give the costs away
-const ALL_MONEY: [MoneyKey, string, typeof Ship][] = [['delivery_cost', 'Перевозка', Ship], ['customs_cost', 'Растаможка', Stamp], ['truck_cost', 'Авто', Truck], ['additional_cost', 'Доп.', CirclePlus], ['price', 'Цена', Wallet], ['left', 'Остаётся', TrendingUp]]
+const COLS = 'id, container_number, departure_date, client_id, client:clients(name), price, contract_no:contract->>no, contract_pdf'
+type MoneyKey = 'price' | 'paid' | 'debt'
+// Only what the client is charged and has paid: our own costs are not shown on this page.
+const MONEY: [MoneyKey, string, typeof Wallet][] = [['price', 'Цена', Wallet], ['paid', 'Оплачено', BadgeCheck], ['debt', 'Долг', HandCoins]]
+// What the client still owes; unknown until the price is set.
+const debt = (s: Row) => (s.price == null ? null : s.price - s.paid)
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
-// First day of this month / last month / this year as YYYY-MM-DD.
-const since = (p: Period) => {
-  const d = new Date()
-  if (p === 'year') return `${d.getFullYear()}-01-01`
-  return new Date(d.getFullYear(), d.getMonth() - (p === 'prev' ? 1 : 0), 1).toLocaleDateString('sv-SE')
-}
-
 // The database returns at most 1000 rows per request: read page by page.
-async function loadDelivered(period: Period, costs: boolean): Promise<Row[]> {
+async function loadShipments(): Promise<Row[]> {
   const out: Row[] = []
   for (let from = 0; ; from += 1000) {
-    let q = createClient().from('shipments').select(costs ? COLS : COLS.replace('customs_cost, truck_cost, ', '')).not('delivery_date', 'is', null)
-      .order('delivery_date', { ascending: false }).order('id').range(from, from + 999)
-    if (period !== 'all') q = q.gte('delivery_date', since(period))
-    if (period === 'prev') q = q.lt('delivery_date', since('month'))
+    const q = createClient().from('shipments').select(COLS).not('departure_date', 'is', null) // only what is already loaded
+      .order('departure_date', { ascending: false }).order('id').range(from, from + 999)
     const { data } = await q
     out.push(...((data as unknown as Row[]) ?? []))
     if (!data || data.length < 1000) break
   }
-  // Customs not typed in: take it from the grid by the shipment card and net weight (computed in the database).
-  if (!costs) return out
-  const missing = out.filter(s => s.customs_cost == null).map(s => s.id)
-  if (!missing.length) return out
-  const { data: est } = await createClient().rpc('customs_estimates', { ids: missing })
-  const byId = new Map((est as { id: string; amount: number }[] | null ?? []).map(e => [e.id, Number(e.amount)]))
-  return out.map(s => (byId.has(s.id) ? { ...s, customs_cost: byId.get(s.id)!, customs_est: true } : s))
+  // One payment belongs to one shipment; dollars it closes are typed in, a plain USD payment counts as is.
+  const { data: pays } = await createClient().from('transactions').select('shipment_id, shipment_usd, amount, currency').eq('type', 'income').not('shipment_id', 'is', null)
+  const paid = new Map<string, number>()
+  for (const t of pays ?? []) paid.set(t.shipment_id, (paid.get(t.shipment_id) ?? 0) + Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0)))
+  return out.map(s => ({ ...s, paid: paid.get(s.id) ?? 0 }))
 }
 
-// Финансы → Перевозки: delivered shipments, what they cost us and what is left from the client's price.
+// Price hints for a shipment without one: what was charged before, the closest match first.
+// ponytail: no formula, just the latest earlier price per kind of match; average or trend if that proves too crude.
+type Past = { client_id: string | null; origin: string | null; destination_city: string | null; container_size: number | null; price: number; departure_date: string | null }
+type Hint = { label: string; price: number; count: number; date: string | null }
+const PAST = 'client_id, origin, destination_city, container_size, price, departure_date'
+async function priceHints(id: string): Promise<Hint[]> {
+  const db = createClient()
+  const { data: me } = await db.from('shipments').select(PAST).eq('id', id).maybeSingle<Past>()
+  if (!me) return []
+  const past = () => db.from('shipments').select(PAST).not('price', 'is', null).neq('id', id).order('departure_date', { ascending: false }).limit(200)
+  const routed = !!me.origin && !!me.destination_city
+  const [mine, route] = await Promise.all([
+    me.client_id ? past().eq('client_id', me.client_id) : null,
+    routed ? past().eq('origin', me.origin!).eq('destination_city', me.destination_city!) : null,
+  ])
+  const sameRoute = (p: Past) => routed && p.origin === me.origin && p.destination_city === me.destination_city && p.container_size === me.container_size
+  const own = (mine?.data ?? []) as Past[], others = ((route?.data ?? []) as Past[]).filter(p => p.client_id !== me.client_id && sameRoute(p))
+  const where = `${me.origin} → ${me.destination_city}${me.container_size ? `, ${me.container_size} ft` : ''}`
+  const hint = (label: string, list: Past[]): Hint[] => (list.length ? [{ label, price: list[0].price, count: list.length, date: list[0].departure_date }] : [])
+  return [
+    ...hint(`Этот клиент, ${where}`, own.filter(sameRoute)),
+    ...hint('Этот клиент, прошлая перевозка', own),
+    ...hint(`Другие клиенты, ${where}`, others),
+  ].filter((h, i, all) => all.findIndex(x => x.price === h.price) === i) // the same figure once
+}
+
+// «+ Цена» in an empty price cell opens this window: the client's price for one shipment, in dollars.
+function PriceDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: (price: number) => void }) {
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [hints, setHints] = useState<Hint[] | null>(null)
+  useEffect(() => { priceHints(row.id).then(setHints) }, [row.id])
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const price = Number(value)
+    if (!(price > 0)) return setError('Впишите сумму больше нуля')
+    setSaving(true)
+    // .select() returns nothing when RLS silently blocks the update.
+    const { data, error } = await createClient().from('shipments').update({ price }).eq('id', row.id).select('id')
+    setSaving(false)
+    if (error || !data?.length) return setError('Не удалось сохранить: ' + (error?.message ?? 'нет прав'))
+    onSaved(price)
+  }
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+      <DialogContent className="gap-5 p-5 sm:max-w-[400px]">
+        <DialogHeader className="gap-1">
+          <DialogTitle className="font-heading text-[18px] font-bold leading-tight text-slate-900">Цена клиенту</DialogTitle>
+          <DialogDescription className="text-[13px] text-slate-500">Сколько клиент платит за эту перевозку.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={save} className="space-y-4">
+          <div className="flex items-center gap-3 rounded-xl bg-slate-100 p-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
+            <div className="min-w-0">
+              <p className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-slate-900">{row.container_number || 'Без номера'}</p>
+              <p className="truncate text-[12px] text-slate-500">{[row.client?.name || 'Без клиента', `загрузка ${fmtDate(row.departure_date)}`].join(' · ')}</p>
+            </div>
+          </div>
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500">Цена, $</span>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[15px] text-slate-400">$</span>
+              <input autoFocus required type="number" min="0" step="any" inputMode="decimal" placeholder="0" value={value} onChange={e => { setValue(e.target.value); setError('') }}
+                className="h-11 w-full rounded-lg border border-slate-200 bg-white pl-7 pr-3 text-[17px] font-semibold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-300 focus:border-indigo-300 focus:outline-none focus:ring-1 focus:ring-indigo-500/30" />
+            </div>
+          </label>
+          {hints === null ? <div className="skeleton h-11 w-full rounded-lg" /> : hints.length > 0 && (
+            <div>
+              <p className="mb-1 text-[11px] font-medium uppercase tracking-wider text-slate-500">По прошлым перевозкам</p>
+              <div className="space-y-1.5">
+                {hints.map(h => (
+                  <button key={h.label} type="button" onClick={() => { setValue(String(h.price)); setError('') }}
+                    className={cn('flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left hover:border-indigo-300 hover:bg-indigo-50/50',
+                      Number(value) === h.price ? 'border-indigo-300 bg-indigo-50/50' : 'border-slate-200 bg-white')}>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-medium text-slate-800">{h.label}</span>
+                      <span className="block text-[12px] text-slate-500">{h.count > 1 ? `последняя из ${h.count}` : 'одна перевозка'}{h.date ? ` · ${fmtDate(h.date)}` : ''}</span>
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap text-[14px] font-semibold tabular-nums text-slate-900">{usd(h.price)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <button type="button" onClick={onClose} className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50">Отмена</button>
+            <button type="submit" disabled={saving} className="inline-flex h-9 items-center justify-center rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-50">{saving ? 'Сохраняю…' : 'Сохранить'}</button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const labelCls = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
+const inputCls = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
+
+// «Принять оплату» on a row: the client's payment for this one shipment becomes an income operation.
+// Money reaches an account in its own currency (same rule as the bot, bookedAmount); how many dollars of the
+// shipment's price it closes is typed in by hand unless the payment itself is in dollars.
+function PayDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: (usd: number) => void }) {
+  const owed = Math.max(debt(row) ?? 0, 0)
+  const [accounts, setAccounts] = useState<{ id: string; name: string; currency: string }[]>([])
+  const [f, setF] = useState({ account_id: '', amount: owed ? String(owed) : '', currency: 'USD', rate: '', account_amount: '', shipment_usd: '', date: new Date().toLocaleDateString('sv-SE') })
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [files, setFiles] = useState<File[]>([]) // receipt, transfer screenshot, any paper for this payment
+  const contractNo = row.contract_no ?? pdfNo(row.contract_pdf)
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => { setError(''); setF(x => {
+    const y = { ...x, [k]: e.target.value }
+    if ((k === 'amount' || k === 'rate') && Number(y.amount) > 0 && Number(y.rate) > 0) y.account_amount = String(Math.round(Number(y.amount) * Number(y.rate) * 100) / 100)
+    return y
+  }) }
+  const pick = (k: keyof typeof f) => (value: string) => set(k)({ target: { value } })
+
+  useEffect(() => { createClient().from('accounts').select('id, name, currency').is('archived_at', null).order('name').then(({ data }) => setAccounts(data ?? [])) }, [])
+
+  const account = accounts.find(a => a.id === f.account_id)
+  const converted = !!account && account.currency !== f.currency
+  const inUsd = f.currency === 'USD'
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!account) return setError('Выберите счёт, на который пришли деньги')
+    const r = bookedAmount(Number(f.amount), f.currency, account.currency, f.rate ? Number(f.rate) : null, converted && f.account_amount ? Number(f.account_amount) : null)
+    if ('error' in r) return setError(r.error)
+    const usdPaid = inUsd ? Number(f.amount) : Number(f.shipment_usd)
+    if (!(usdPaid > 0)) return setError('Впишите, сколько долларов засчитать по перевозке')
+    setSaving(true)
+    const db = createClient()
+    const { data: { user } } = await db.auth.getUser()
+    const urls: string[] = []
+    for (const [i, file] of files.entries()) {
+      const path = `${row.id}/payments/${Date.now()}_${i}_${safeName(file.name)}`
+      const { error } = await db.storage.from('shipment-docs').upload(path, file, { contentType: file.type || undefined })
+      if (error) { setSaving(false); return setError(`Не удалось загрузить «${file.name}»: ${error.message}`) }
+      urls.push(db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl)
+    }
+    const { error } = await db.from('transactions').insert({
+      type: 'income', category: 'Оплата от клиента', date: f.date, amount: Number(f.amount), currency: f.currency, rate: r.rate,
+      account_id: account.id, account_amount: r.accountAmount, counterparty: row.client?.name ?? null, client_id: row.client_id,
+      shipment_id: row.id, shipment_usd: usdPaid, created_by: user?.id ?? null,
+      description: `Оплата за ${row.container_number || 'перевозку'}${contractNo ? ` по договору № ${contractNo}` : ''}`, files: urls,
+    })
+    setSaving(false)
+    if (error) return setError('Не удалось записать: ' + error.message)
+    onSaved(usdPaid)
+  }
+
+  // What is left of the debt once this payment is counted.
+  const counted = inUsd ? Number(f.amount) : Number(f.shipment_usd)
+  const left = counted > 0 ? owed - counted : null
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+      <DialogContent className="gap-0 p-0 sm:max-w-[460px]">
+        <DialogHeader className="gap-1 px-5 pb-4 pt-5">
+          <DialogTitle className="font-heading text-[18px] font-bold leading-tight text-slate-900">Принять оплату</DialogTitle>
+          <DialogDescription className="text-[13px] text-slate-500">
+            {row.container_number || 'Без номера'} · {row.client?.name || 'без клиента'}
+            {contractNo && <> · {row.contract_pdf
+              ? <a href={row.contract_pdf} target="_blank" rel="noreferrer" tabIndex={-1} className="text-indigo-600 hover:underline">договор № {contractNo}</a>
+              : `договор № ${contractNo}`}</>}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={save}>
+          <div className="max-h-[70vh] space-y-5 overflow-y-auto px-5 pb-5">
+            {/* 1. How much: the one figure that matters, with what is owed right above it. */}
+            <div>
+              <div className="mb-1 flex items-baseline justify-between">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">Сумма оплаты</span>
+                <span className="text-[12px] text-slate-500">долг <span className="font-semibold tabular-nums text-slate-900">{usd(owed)}</span> из {usd(row.price ?? 0)}</span>
+              </div>
+              <div className="flex h-14 items-center rounded-xl border border-slate-200 bg-white pl-4 pr-2 focus-within:border-indigo-300 focus-within:ring-1 focus-within:ring-indigo-500/30">
+                <input autoFocus onFocus={e => e.target.select()} aria-label="Сумма оплаты" type="number" step="any" min="0" required inputMode="decimal" placeholder="0" value={f.amount} onChange={set('amount')}
+                  className="min-w-0 flex-1 bg-transparent font-heading text-[24px] font-bold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-300 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
+                <select aria-label="Валюта" value={f.currency} onChange={set('currency')}
+                  className="h-9 shrink-0 cursor-pointer rounded-lg bg-slate-100 px-2.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-200 focus:outline-none">
+                  {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              {left != null && (
+                <p className={cn('mt-1.5 text-[12px]', left > 0 ? 'text-slate-500' : left === 0 ? 'text-emerald-600' : 'text-amber-600')}>
+                  {left > 0 ? <>После оплаты останется долг <span className="font-semibold tabular-nums">{usd(left)}</span></> : left === 0 ? 'Перевозка будет оплачена полностью' : <>Переплата <span className="font-semibold tabular-nums">{usd(-left)}</span></>}
+                </p>
+              )}
+            </div>
+
+            {/* 2. Where the money landed: a few accounts are picked with one tap, many — from a list. */}
+            <div>
+              <span className={labelCls}>Куда пришли деньги</span>
+              {accounts.length > 4 ? (
+                <SearchableSelect placeholder="Выберите счёт" options={accounts.map(a => ({ value: a.id, label: `${a.name} · ${a.currency}` }))} value={f.account_id} onChange={pick('account_id')} />
+              ) : (
+                <div role="radiogroup" aria-label="Счёт" className="grid gap-1 rounded-xl bg-slate-100 p-1">
+                  {accounts.map(a => (
+                    <button key={a.id} type="button" role="radio" aria-checked={a.id === f.account_id} onClick={() => pick('account_id')(a.id)}
+                      className={cn('flex h-10 items-center justify-between gap-3 rounded-lg px-3 text-left text-[13px]', a.id === f.account_id ? 'bg-white font-semibold text-slate-900 shadow-sm' : 'text-slate-600 hover:bg-white/60')}>
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <span className={cn('size-4 shrink-0 rounded-full border', a.id === f.account_id ? 'border-[5px] border-slate-900' : 'border-slate-300 bg-white')} aria-hidden="true" />
+                        <span className="truncate">{a.name}</span>
+                      </span>
+                      <span className="shrink-0 text-[12px] font-medium text-slate-400">{a.currency}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 3. Only when currencies differ: how it was converted and what it closes on the shipment. */}
+            {(converted || !inUsd) && (
+              <div className="space-y-3 rounded-xl bg-slate-100 p-3">
+                {converted && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block"><span className={labelCls}>Курс</span><input className={inputCls} type="number" step="any" min="0" value={f.rate} onChange={set('rate')} placeholder={`${account!.currency} за 1 ${f.currency}`} /></label>
+                    <label className="block"><span className={labelCls}>Зачислить на счёт, {account!.currency}</span><input className={inputCls} type="number" step="any" min="0" value={f.account_amount} onChange={set('account_amount')} placeholder="по курсу" /></label>
+                  </div>
+                )}
+                {!inUsd && (
+                  <label className="block"><span className={labelCls}>Засчитать в счёт долга, $</span>
+                    <input className={inputCls} type="number" step="any" min="0" value={f.shipment_usd} onChange={set('shipment_usd')} placeholder={owed ? `до ${owed}` : 'в долларах'} />
+                    <span className="mt-1 block text-[12px] text-slate-500">Цена перевозки в долларах — впишите, сколько долларов закрывает этот платёж.</span>
+                  </label>
+                )}
+              </div>
+            )}
+
+            {/* 4. Secondary: when and the proof. Not part of the money, so apart from it and quieter. */}
+            <div className="divide-y divide-slate-200/70 rounded-xl bg-slate-100 px-3">
+              <label className="flex h-12 items-center justify-between gap-3">
+                <span className="text-[13px] text-slate-600">Дата оплаты</span>
+                <input type="date" required value={f.date} onChange={set('date')} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-[13px] tabular-nums text-slate-700 focus:border-indigo-300 focus:outline-none" />
+              </label>
+              <div className="py-2">
+                <div className="flex h-8 items-center justify-between gap-3">
+                  <span className="text-[13px] text-slate-600">Чек или фото</span>
+                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-600 hover:border-indigo-400 hover:text-indigo-600">
+                    <Paperclip className="size-3.5" aria-hidden="true" />Прикрепить
+                    <input type="file" multiple className="hidden" onChange={e => { setFiles(x => [...x, ...Array.from(e.target.files ?? [])]); e.target.value = '' }} />
+                  </label>
+                </div>
+                {files.length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {files.map((file, i) => (
+                      <li key={i} className="flex items-center gap-2 rounded-lg bg-white py-1 pl-2.5 pr-1 text-[13px] text-slate-700">
+                        <Paperclip className="size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                        <button type="button" aria-label={`Убрать ${file.name}`} onClick={() => setFiles(x => x.filter((_, j) => j !== i))}
+                          className="flex size-6 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="size-3.5" /></button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+            {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4">
+            <button type="button" onClick={onClose} className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50">Отмена</button>
+            <button type="submit" disabled={saving} className="inline-flex h-10 items-center justify-center rounded-lg bg-slate-900 px-5 text-[13px] font-semibold text-white hover:bg-slate-800 disabled:opacity-50">
+              {saving ? 'Записываю…' : Number(f.amount) > 0 ? `Принять ${money(Number(f.amount), f.currency)}` : 'Принять оплату'}
+            </button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// Rows come sorted by the loading date, so a month is a run of neighbours.
+const groupByMonth = (rows: Row[]) => rows.reduce<{ title: string; rows: Row[] }[]>((groups, s) => {
+  const title = new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')
+  const last = groups[groups.length - 1]
+  if (last?.title === title) last.rows.push(s); else groups.push({ title, rows: [s] })
+  return groups
+}, [])
+
+// Финансы → Перевозки: every shipment — the client's price, what is paid and what is owed.
 export default function FinanceShipmentsPage() {
   const [rows, setRows] = useState<Row[] | null>(null)
-  const [period, setPeriod] = useState<Period>('month')
   const [show, setShow] = useState<Show>('all')
   const [search, setSearch] = useState('')
+  const [paying, setPaying] = useState<Row | null>(null) // the shipment a payment is being taken for
+  const [pricing, setPricing] = useState<Row | null>(null) // the shipment whose price is being typed in
+  const [asc, setAsc] = useState(false) // loading date: new first unless flipped
   const { openShipment, selectedId } = useShipmentModal()
 
-  const { profile } = useProfile()
-  const role = profile?.role, costs = !!role && !hidesCosts(role)
-  const MONEY = ALL_MONEY.filter(([k]) => costs || !CLOSED.includes(k))
-
-  useEffect(() => { if (role) loadDelivered(period, !hidesCosts(role)).then(setRows) }, [period, selectedId, role]) // selectedId: costs may change in the shipment window
+  useEffect(() => { loadShipments().then(setRows) }, [selectedId]) // selectedId: the price may change in the shipment window
 
   const q = search.trim().toLowerCase()
-  const found = (rows ?? []).filter(s => !q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q)))
+  const found = (rows ?? []).filter(s => !q || [s.container_number, s.client?.name, s.contract_no ?? pdfNo(s.contract_pdf)].some(v => v?.toLowerCase().includes(q)))
   const priced = found.filter(s => s.price != null)
-  const visible = show === 'priced' ? priced : show === 'unpriced' ? found.filter(s => s.price == null) : found
+  const owing = priced.filter(s => debt(s)! > 0)
+  const shown = show === 'debt' ? owing : show === 'paid' ? priced.filter(s => debt(s)! <= 0) : show === 'unpriced' ? found.filter(s => s.price == null) : found
+  const visible = asc ? [...shown].reverse() : shown
   const sum = (list: Row[], f: (s: Row) => number) => list.reduce((t, s) => t + f(s), 0)
 
   return (
     <div className="space-y-5 pb-6">
       <FinanceTabs />
-      <PageHeader title="Перевозки" subtitle={costs ? 'Доставленные: себестоимость и что остаётся от цены клиенту' : 'Доставленные: цена клиенту и перевозка'} />
+      <PageHeader title="Перевозки" subtitle="Цена клиенту, оплата и долг" />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Container} label="Доставлено" value={found.length} />
+        <StatCard icon={Container} label="Перевозок" value={found.length} />
         <StatCard icon={Wallet} label="Цена клиентам" value={usd(sum(priced, s => s.price!))} hint={`${priced.length} с ценой`} />
-        {costs && <><StatCard icon={Receipt} label="Себестоимость" value={usd(sum(found, s => shipmentMargin(s).cost))} />
-        <StatCard icon={TrendingUp} label="Остаётся" value={usd(sum(priced, s => shipmentMargin(s).revenue!))} hint="по перевозкам с ценой" /></>}
+        <StatCard icon={BadgeCheck} label="Оплачено" value={usd(sum(found, s => s.paid))} />
+        <StatCard icon={HandCoins} label="Долг клиентов" value={usd(sum(owing, s => debt(s)!))} hint={`${owing.length} не оплачено`} />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
-          <div className="flex flex-wrap gap-2">
-            <FilterTabs label="Период" value={period} onChange={setPeriod} options={[
-              { key: 'month', label: 'Этот месяц' }, { key: 'prev', label: 'Прошлый' }, { key: 'year', label: 'Год' }, { key: 'all', label: 'Все' },
+          <FilterTabs label="Оплата" value={show} onChange={setShow} options={[
+              { key: 'all', label: 'Все', count: found.length }, { key: 'debt', label: 'Должны', count: owing.length }, { key: 'paid', label: 'Оплачено', count: priced.length - owing.length }, { key: 'unpriced', label: 'Без цены', count: found.length - priced.length },
             ]} />
-            <FilterTabs label="Цена" value={show} onChange={setShow} options={[
-              { key: 'all', label: 'Все', count: found.length }, { key: 'priced', label: 'С ценой', count: priced.length }, { key: 'unpriced', label: 'Без цены', count: found.length - priced.length },
-            ]} />
-          </div>
           <SearchInput value={search} onChange={setSearch} placeholder="Контейнер или клиент" />
         </FilterBar>
 
@@ -111,34 +379,46 @@ export default function FinanceShipmentsPage() {
           // Phones keep the price and what is left; the cost columns appear from md up.
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="w-[180px]" /><col />
-              {MONEY.map(([k]) => <col key={k} className={cn('w-[100px]', k !== 'price' && k !== 'left' && 'hidden md:table-column')} />)}
+              <col className="w-[130px] md:w-[200px]" /><col className="hidden w-[110px] md:table-column" /><col className="hidden w-[100px] md:table-column" /><col />
+              {MONEY.map(([k]) => <col key={k} className={cn('w-[84px] md:w-[130px]', k === 'paid' && 'hidden md:table-column')} />)}
+              <col className="hidden w-[160px] md:table-column" />
             </colgroup>
             <thead>
               <tr className="border-b border-slate-100 text-[12px] text-slate-500">
-                <th className="px-4 py-2.5 text-left font-semibold">Контейнер</th>
-                <th className="px-3 py-2.5 text-left font-semibold">Клиент</th>
+                <th className="px-4 py-2.5 text-left font-medium">Контейнер</th>
+                <th className="hidden px-3 py-2.5 text-left font-medium md:table-cell" aria-sort={asc ? 'ascending' : 'descending'}>
+                  <button type="button" onClick={() => setAsc(a => !a)} title="Сортировать по дате загрузки" className="inline-flex items-center gap-1 font-medium hover:text-slate-900">
+                    Загрузка{createElement(asc ? ArrowUp : ArrowDown, { className: 'size-3.5', 'aria-hidden': true })}
+                  </button>
+                </th>
+                <th className="hidden px-3 py-2.5 text-left font-medium md:table-cell">Договор</th>
+                <th className="px-3 py-2.5 text-left font-medium">Клиент</th>
                 {MONEY.map(([k, label, icon]) => (
-                  <th key={k} className={cn('px-2 py-2.5 text-right font-normal', k !== 'price' && k !== 'left' && 'hidden md:table-cell')}>
+                  <th key={k} className={cn('px-2 py-2.5 text-right font-medium md:px-3', k === 'debt' && 'max-md:pr-4', k === 'paid' && 'hidden md:table-cell')}>
                     <span className="inline-flex items-center gap-1">{createElement(icon, { className: 'size-3.5', 'aria-hidden': true })}{label}</span>
                   </th>
                 ))}
+                <th className="hidden md:table-cell"><span className="sr-only">Оплата</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visible.map(s => {
-                const m = shipmentMargin(s)
-                const v: Record<MoneyKey, number | null> = { delivery_cost: s.delivery_cost, customs_cost: s.customs_cost, truck_cost: s.truck_cost, additional_cost: s.additional_cost, price: s.price, left: m.revenue }
+              {groupByMonth(visible).map(g => <Fragment key={g.title}>
+                <tr className="bg-slate-50/80">
+                  <td colSpan={5 + MONEY.length} className="px-4 py-2 text-[12px] font-semibold text-slate-600 first-letter:uppercase">{g.title} <span className="font-normal text-slate-400">· {g.rows.length}</span></td>
+                </tr>
+              {g.rows.map(s => {
+                const no = s.contract_no ?? pdfNo(s.contract_pdf)
+                const v: Record<MoneyKey, number | null> = { price: s.price, paid: s.price == null && !s.paid ? null : s.paid, debt: debt(s) }
                 return (
                   <tr key={s.id} onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
-                        </div>
+                        <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex"><Container className="size-4" aria-hidden="true" /></div>
+                        <p className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
                       </div>
                     </td>
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-700 md:table-cell">{fmtDate(s.departure_date)}</td>
+                    <td className={cn('hidden whitespace-nowrap px-3 py-2.5 tabular-nums md:table-cell', no ? 'text-slate-700' : 'text-slate-300')}>{no ? `№ ${no}` : '—'}</td>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2.5">
                         <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[12px] font-semibold text-slate-600">{(s.client?.name || '?').charAt(0).toUpperCase()}</div>
@@ -146,29 +426,47 @@ export default function FinanceShipmentsPage() {
                       </div>
                     </td>
                     {MONEY.map(([k]) => (
-                      <td key={k} className={cn('px-2 py-2.5 text-right tabular-nums', k !== 'price' && k !== 'left' && 'hidden md:table-cell',
-                        v[k] == null ? 'text-slate-300' : k === 'left' ? cn('font-semibold', v[k]! < 0 ? 'text-red-600' : 'text-emerald-600') : k === 'price' ? 'font-medium text-slate-900' : 'text-slate-600')}>
-                        {v[k] == null ? '—' : k === 'customs_cost' && s.customs_est
-                          ? <span title="По сетке растаможки (вес нетто), в перевозке не вписана" className="border-b border-dashed border-slate-300">{usd(v[k]!)}</span>
-                          : usd(v[k]!)}
+                      <td key={k} className={cn('px-2 py-2.5 text-right tabular-nums md:px-3', k === 'debt' && 'max-md:pr-4', k === 'paid' && 'hidden md:table-cell',
+                        v[k] == null ? 'text-slate-300' : k === 'debt' ? (v[k]! > 0 ? 'font-semibold text-red-600' : 'text-slate-400') : k === 'price' ? 'font-medium text-slate-900' : 'text-slate-600')}>
+                        {v[k] != null ? usd(v[k]!) : k === 'price'
+                          ? <button type="button" onClick={e => { e.stopPropagation(); setPricing(s) }}
+                              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-slate-300 px-2 text-[12px] font-medium text-slate-500 hover:border-indigo-400 hover:bg-indigo-50/60 hover:text-indigo-600">
+                              <Plus className="size-3.5" aria-hidden="true" />Цена
+                            </button>
+                          : '—'}
                       </td>
                     ))}
+                    <td className="hidden py-2.5 pl-1 pr-4 text-right md:table-cell">
+                      {(debt(s) ?? 0) > 0 && (
+                        <button type="button" onClick={e => { e.stopPropagation(); setPaying(s) }}
+                          className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50">
+                          <HandCoins className="size-3.5" aria-hidden="true" />Принять оплату
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 )
               })}
+              </Fragment>)}
             </tbody>
             <tfoot>
               <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold">
                 <td className="px-4 py-3 text-slate-500" colSpan={2}>Итого · {visible.length}</td>
+                <td className="hidden md:table-cell" colSpan={2} />
                 {MONEY.map(([k]) => {
-                  const total = visible.reduce((t, s) => t + ((k === 'left' ? shipmentMargin(s).revenue : s[k]) ?? 0), 0)
-                  return <td key={k} className={cn('px-2 py-3 text-right tabular-nums', k !== 'price' && k !== 'left' && 'hidden md:table-cell', k === 'left' ? (total < 0 ? 'text-red-600' : 'text-emerald-600') : 'text-slate-900')}>{usd(total)}</td>
+                  const total = visible.reduce((t, s) => t + ((k === 'debt' ? debt(s) : s[k]) ?? 0), 0)
+                  return <td key={k} className={cn('px-2 py-3 text-right tabular-nums md:px-3', k === 'debt' && 'max-md:pr-4', k === 'paid' && 'hidden md:table-cell', 'text-slate-900')}>{usd(total)}</td>
                 })}
+                <td className="hidden md:table-cell" />
               </tr>
             </tfoot>
           </table>
         )}
       </div>
+      {paying && <PayDialog row={paying} onClose={() => setPaying(null)}
+        onSaved={usd => { setRows(r => r && r.map(x => (x.id === paying.id ? { ...x, paid: x.paid + usd } : x))); setPaying(null) }} />}
+      {pricing && <PriceDialog row={pricing} onClose={() => setPricing(null)}
+        onSaved={price => { setRows(r => r && r.map(x => (x.id === pricing.id ? { ...x, price } : x))); setPricing(null) }} />}
     </div>
   )
 }

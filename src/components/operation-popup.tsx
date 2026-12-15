@@ -16,7 +16,7 @@ import { cn, fmtDate } from '@/lib/utils'
 
 type Op = {
   id: string; account_id: string | null; client_id: string | null; type: string; amount: number; currency: string; rate: number | string | null; account_amount: number | string | null
-  counterparty: string | null; category: string | null; description: string | null; date: string; created_at: string; source: string | null
+  counterparty: string | null; category: string | null; description: string | null; date: string; created_at: string; source: string | null; shipment_usd: number | string | null; files: string[] | null
   client: { id: string; name: string } | null; account: { name: string; currency: string } | null
   shipment: { id: string; container_number: string | null } | null; author: { full_name: string | null } | null
 }
@@ -49,7 +49,7 @@ export function OperationModal({ id, onClose, onChanged }: { id: string; onClose
 
   useEffect(() => {
     createClient().from('transactions')
-      .select('id, account_id, client_id, type, amount, currency, rate, account_amount, counterparty, category, description, date, created_at, source, client:clients(id, name), account:accounts(name, currency), shipment:shipments(id, container_number), author:profiles(full_name)')
+      .select('id, account_id, client_id, type, amount, currency, rate, account_amount, counterparty, category, description, date, created_at, source, shipment_usd, files, client:clients(id, name), account:accounts(name, currency), shipment:shipments(id, container_number), author:profiles(full_name)')
       .eq('id', id).maybeSingle()
       .then(({ data }) => setOp((data as unknown as Op) ?? null))
   }, [id, reload])
@@ -108,6 +108,7 @@ export function OperationModal({ id, onClose, onChanged }: { id: string; onClose
             <button type="button" onClick={() => { onClose(); openShipment(op.shipment!.id) }} className="font-mono text-indigo-600 hover:underline">{op.shipment.container_number || 'Перевозка'}</button>
           </Field>
         )}
+        {op.shipment && op.shipment_usd != null && <Field label="Засчитано по перевозке">{money(Number(op.shipment_usd), 'USD')}</Field>}
         <Field label="Дата">{fmtDate(op.date)}</Field>
         <Field label="Источник">
           <span className="inline-flex items-center gap-1.5">
@@ -117,6 +118,19 @@ export function OperationModal({ id, onClose, onChanged }: { id: string; onClose
         <Field label="Записал">{op.author?.full_name || '—'}</Field>
         <Field label="Создано">{new Date(op.created_at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}</Field>
       </dl>
+
+      {!!op.files?.length && (
+        <div className="rounded-2xl border border-slate-200/70 bg-white p-4">
+          <p className="mb-1.5 text-[12px] font-medium text-slate-500">Файлы</p>
+          <ul className="space-y-1">
+            {op.files.map(url => (
+              <li key={url}><a href={url} target="_blank" rel="noreferrer" className="block truncate text-[13px] text-indigo-600 hover:underline">
+                {decodeURIComponent(url.split('/').pop() ?? 'файл').replace(/^\d+_\d+_/, '')}
+              </a></li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {op.description && (
         <div className="rounded-2xl border border-slate-200/70 bg-white p-4">
@@ -165,7 +179,9 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
     type: op.type, date: op.date, counterparty: op.counterparty ?? '', client_id: op.client_id ?? '', account_id: op.account_id ?? '',
     amount: String(op.amount), currency: op.currency, rate: op.rate == null ? '' : String(Number(op.rate)),
     account_amount: op.account_amount == null ? '' : String(Number(op.account_amount)), category: op.category ?? '', description: op.description ?? '',
+    shipment_id: op.shipment?.id ?? '', shipment_usd: op.shipment_usd == null ? '' : String(Number(op.shipment_usd)),
   })
+  const [shipments, setShipments] = useState<{ id: string; container_number: string | null }[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   // Changing the amount or the rate recomputes the account amount, so a stale one never wins over the new rate.
@@ -184,6 +200,13 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
     ]).then(([a, c]) => { setAccounts(a.data ?? []); setClients(c.data ?? []) })
   }, [])
 
+  // The payment goes to one shipment: the client's own ones when the client is known.
+  useEffect(() => {
+    let q = createClient().from('shipments').select('id, container_number').order('created_at', { ascending: false }).limit(1000)
+    if (f.client_id) q = q.eq('client_id', f.client_id)
+    q.then(({ data }) => setShipments(data ?? []))
+  }, [f.client_id])
+
   const account = accounts.find(a => a.id === f.account_id)
   const converted = !!account && account.currency !== f.currency
 
@@ -192,10 +215,13 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
     if (!account) return setError('Выберите счёт')
     const r = bookedAmount(Number(f.amount), f.currency, account.currency, f.rate ? Number(f.rate) : null, converted && f.account_amount ? Number(f.account_amount) : null)
     if ('error' in r) return setError(r.error)
+    const paid = f.type === 'income' && f.shipment_id
+    if (paid && !(Number(f.shipment_usd) > 0)) return setError('Впишите, сколько долларов засчитать по перевозке')
     setSaving(true)
     const error = await opRequest({ action: 'update', id: op.id, changes: {
       type: f.type, date: f.date, counterparty: f.counterparty.trim() || null, client_id: f.client_id || null, account_id: f.account_id,
       amount: Number(f.amount), currency: f.currency, rate: r.rate, account_amount: r.accountAmount, category: f.category || null, description: f.description || null,
+      shipment_id: paid ? f.shipment_id : null, shipment_usd: paid ? Number(f.shipment_usd) : null,
     } })
     setSaving(false)
     if (error) return setError('Не удалось сохранить: ' + error)
@@ -232,6 +258,15 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
             <label className="block"><span className={labelCls}>Курс</span><input className={inputCls} type="number" step="any" min="0" value={f.rate} onChange={set('rate')} placeholder={`${account!.currency} за 1 ${f.currency}`} /></label>
             <label className="block"><span className={labelCls}>На счёт, {account!.currency}</span><input className={inputCls} type="number" step="any" min="0" value={f.account_amount} onChange={set('account_amount')}
               placeholder={f.rate && f.amount ? String(Math.round(Number(f.amount) * Number(f.rate) * 100) / 100) : 'по курсу'} /></label>
+          </div>
+        )}
+        {f.type === 'income' && (
+          <div className="grid grid-cols-[1fr_150px] gap-3">
+            <div><span className={labelCls}>Оплата за перевозку</span>
+              <SearchableSelect placeholder="Не привязана" options={shipments.map(s => ({ value: s.id, label: s.container_number || 'Без номера' }))} value={f.shipment_id} onChange={pick('shipment_id')} />
+            </div>
+            <label className="block"><span className={labelCls}>Засчитать, $</span><input className={inputCls} type="number" step="any" min="0" disabled={!f.shipment_id} value={f.shipment_usd} onChange={set('shipment_usd')}
+              placeholder={f.currency === 'USD' ? f.amount : 'в долларах'} /></label>
           </div>
         )}
         <div className="grid grid-cols-2 gap-3">

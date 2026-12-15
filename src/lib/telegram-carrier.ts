@@ -566,8 +566,9 @@ export async function parseTicket(chatId: number, replyTo: number, file: TgFile,
 // Strict by chat: a container's status is saved only if its shipment belongs to the carrier this group is linked to
 // (container number + carrier + the carrier's Telegram chat must all match). A saved status also fills the shipment's
 // date for that point of the route (trackPatch).
-// One format for every carrier, whatever language or layout they send: «Place [→ Next] · event · dd.mm.yyyy · note», in English.
-const EVENTS = ['loading', 'departed', 'in transit', 'arrived', 'in port', 'at border', 'customs', 'delivered'] as const
+// One format for every carrier, whatever language or layout they send: «Place [→ Next] · event · dd.mm.yyyy · note», in English
+// in the bot's reply; the site gets the same in Russian from a fixed template, without the free note (trackRu).
+const EVENTS = ['waiting', 'loading', 'unloaded', 'departed', 'in transit', 'arrived', 'in port', 'at border', 'customs', 'delivered'] as const
 // Tracking milestone → the shipment's date it fills.
 const MILESTONES = ['none', 'departed_origin', 'at_port', 'at_transit', 'at_kz_border', 'kz_customs'] as const
 const FIELD = { departed_origin: ['departure_date', 'Departure'], at_port: ['export_date', 'Port'], at_transit: ['via_date', 'Transit'], at_kz_border: ['arrival_date', 'KZ border'], kz_customs: ['customs_date', 'Customs'] } as const
@@ -591,9 +592,13 @@ export function trackPatch(r: Pick<TrackRow, 'milestone' | 'date' | 'stop'>, s: 
 const TRACK = z.object({
   rows: z.array(z.object({
     container: z.string().describe('container number, 4 letters + 7 digits'),
-    place: z.string().describe('where the container is now (or the place it last left, if it is moving): city / port / station only, in English, standard spelling — "Bandar Abbas", "Amirabad", "Qingdao", "Khorgos". Empty if not stated'),
-    to: z.string().describe('where it is heading on the current leg, same style; empty if not stated or not moving'),
-    event: z.enum(EVENTS).describe('the latest thing that happened to this container'),
+    place: z.string().describe('where the container is now (or the place it last left, if it is moving): city / port / station only, in English, standard spelling — "Bandar Abbas", "Amirabad", "Qingdao", "Khorgos". Empty if not stated. Never the destination: "loading on vessel Sania, soon in Aktau" is not in Aktau yet — place empty, to = Aktau'),
+    place_ru: z.string().describe('the same place in Russian: Бандар-Аббас, Амирабад, Циндао, Хоргос, Сарахс, Актау, Алтынколь, Дубай… Empty if place is empty'),
+    to: z.string().describe('where it is heading on the current leg, same style; empty if not stated'),
+    to_ru: z.string().describe('the same next place in Russian; empty if to is empty'),
+    event: z.enum(EVENTS).describe('the latest thing that happened to this container; waiting = standing and waiting for a train, truck or vessel ("awaiting rail plan"); loading = being loaded onto it, or loaded and not left yet'),
+    by: z.enum(['', 'vessel', 'train', 'truck']).describe('what it is waiting for, being loaded onto or moving by; empty if not stated'),
+    by_name: z.string().describe('only the vessel name or the train number, e.g. "Sania", "187"; empty if not stated'),
     date: z.string().describe('date of that latest event as YYYY-MM-DD; empty if not stated'),
     note: z.string().describe('only facts not already in the other fields, at most 8 words, dates as dd.mm: vessel / train number, ETA, next step — e.g. "train 187 to Khorgos, 02.12". No commentary, no original text, no remarks about how you read it. Empty if none'),
     before_kz: z.boolean().describe('true only if the container is now at the last point before entering Kazakhstan or on the final leg into it: Chinese side of the border (Khorgos China, Alashankou) heading to Altynkol / Dostyk; Amirabad, Baku, Turkmenbashi, Alat heading by sea to Aktau / Kuryk; Serakhs / Turkmen border heading to Bolashak / Temir-Baba; Russian side heading into KZ. False if still further away or already in Kazakhstan'),
@@ -601,9 +606,22 @@ const TRACK = z.object({
     stop: z.enum(STOPS).describe('for milestone at_port / at_transit only: that place, if it is one of these — Bandar Abbas = Бандар-Аббас, Poti = Поти, Qingdao = Циндао, Amirabad = Амирабад, Baku = Баку, Serakhs = Сарахс, Khorgos = Хоргос. Empty otherwise'),
   })).describe('one row per container; empty if this is not a container tracking / status list'),
 })
-export const trackStatus = (r: { place: string; to: string; event: string; date: string; note: string }) =>
-  [[r.place.trim(), r.to.trim()].filter(Boolean).join(' → '), r.event, /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date.split('-').reverse().join('.') : '', r.note.trim()].filter(Boolean).join(' · ')
-export type TrackRow = { container: string; status: string; before_kz?: boolean; milestone?: (typeof MILESTONES)[number]; date?: string; stop?: string }
+export const trackStatus = (r: { place: string; to: string; event: string; date: string; note: string; by?: string; by_name?: string }) =>
+  [[r.place.trim(), r.to.trim()].filter(Boolean).join(' → '), r.event, /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date.split('-').reverse().join('.') : '', [r.by, r.by_name?.trim()].filter(Boolean).join(' '), r.note.trim()].filter(Boolean).join(' · ')
+// The site's status, always the same: «Где → куда · что с ним · дата»: «Амирабад → Актау · Грузится на судно Sania».
+const RU_EVENT: Record<(typeof EVENTS)[number], [string, 'acc' | 'ins' | null]> = {
+  waiting: ['Ждёт', 'acc'], loading: ['Грузится', 'acc'], departed: ['Выехал', 'ins'], 'in transit': ['В пути', 'ins'],
+  unloaded: ['Выгружен', null], arrived: ['Прибыл', null], 'in port': ['В порту', null], 'at border': ['На границе', null], customs: ['На таможне', null], delivered: ['Доставлен', null],
+}
+const RU_BY = { vessel: { acc: 'судно', ins: 'на судне' }, train: { acc: 'поезд', ins: 'поездом' }, truck: { acc: 'машину', ins: 'машиной' } }
+export function trackRu(r: { place_ru: string; to_ru: string; event: (typeof EVENTS)[number]; by: '' | keyof typeof RU_BY; by_name: string; date: string }) {
+  const [word, form] = RU_EVENT[r.event]
+  const by = form && r.by ? [r.event === 'loading' && 'на', RU_BY[r.by][form], r.by_name.trim()].filter(Boolean).join(' ') : r.event === 'waiting' ? 'отправки' : ''
+  const [place, to] = [r.place_ru.trim(), r.to_ru.trim()]
+  const route = [place, to && to !== place && `→ ${to}`].filter(Boolean).join(' ')
+  return [route, [word, by].filter(Boolean).join(' '), /^\d{4}-\d\d-\d\d$/.test(r.date) && r.date.split('-').reverse().join('.')].filter(Boolean).join(' · ')
+}
+export type TrackRow = { container: string; status: string; ru?: string; before_kz?: boolean; milestone?: (typeof MILESTONES)[number]; date?: string; stop?: string }
 
 export const containersIn = (text: string) =>
   [...new Set([...text.toUpperCase().matchAll(new RegExp(CONTAINER, 'g'))].map(c => c[1] + c[2] + c[3]))]
@@ -653,7 +671,7 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
   })
   const seen = new Set<string>()
   return (output as z.infer<typeof TRACK>).rows
-    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r), before_kz: r.before_kz, milestone: r.milestone, date: r.date, stop: r.stop }))
+    .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r), ru: trackRu(r), before_kz: r.before_kz, milestone: r.milestone, date: r.date, stop: r.stop }))
     .filter(r => !seen.has(r.container) && seen.add(r.container))
 }
 
@@ -663,11 +681,11 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
 const RU_FIELD: Record<string, string> = { Departure: 'Отправка', Port: 'Порт', Transit: 'Транзит', 'KZ border': 'Граница КЗ', Customs: 'Таможня' }
 export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean, filled = new Map<string, string>(), ru = false) {
   const ok = rows.filter(r => owner.get(r.container) === 'ours')
-  const list = (title: string, items: TrackRow[]) => (items.length ? ['', `${title} (${items.length}):`, ...items.map(r => `${r.container} — ${r.status}`)] : [])
+  const list = (title: string, items: TrackRow[]) => (items.length ? ['', `${title} (${items.length}):`, ...items.map(r => `${r.container} — ${(ru && r.ru) || r.status}`)] : [])
   const upd = (l: string) => ru ? `записано в перевозку: ${l.replace(/^(Departure|Port|Transit|KZ border|Customs)/, w => RU_FIELD[w])}` : `shipment updated: ${l}`
   return [
     saved ? (ru ? `✅ Трекинг обновлён — ${ok.length} из ${rows.length} конт.` : `✅ Tracking updated — ${ok.length} of ${rows.length} containers`) : `📍 Tracking — ${rows.length} containers (not saved: this group is not linked to a carrier)`,
-    '', ...(saved ? ok : rows).map(r => `${r.container} — ${r.status}${filled.has(r.container) ? `\n   ↳ ${upd(filled.get(r.container)!)}` : ''}`),
+    '', ...(saved ? ok : rows).map(r => `${r.container} — ${(ru && r.ru) || r.status}${filled.has(r.container) ? `\n   ↳ ${upd(filled.get(r.container)!)}` : ''}`),
     ...(saved ? [
       ...list('⛔ Another carrier’s shipment — not updated', rows.filter(r => owner.get(r.container) === 'other')),
       ...list(ru ? '⚠️ Проверьте номер — не обновлено' : '⚠️ Check the number — not updated', rows.filter(r => !owner.has(r.container) && !containerValid(r.container))),
@@ -706,7 +724,7 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
     const ours = staff || (!!carrier && s.carrier_id === carrier.id)
     if (ours) {
       const p = trackPatch(r, s, now.slice(0, 10))
-      const { error } = await db.from('shipments').update({ tracking_status: r.status, tracking_at: now, ...p?.patch }).eq('id', s.id)
+      const { error } = await db.from('shipments').update({ tracking_status: r.ru ?? r.status, tracking_at: now, ...p?.patch }).eq('id', s.id)
       if (error) { console.error('tracking save', error); continue }
       if (p) filled.set(r.container, p.label)
       if (r.before_kz && !s.pre_border_at && !s.arrival_date) {
