@@ -416,12 +416,10 @@ export function blMessages(rows: { container_number: string | null; container_si
   const first = rows[0].bl
   const loaded = first.date ?? first.at
   const eta = blEta(loaded)
-  const days = Math.round((Date.parse(eta) - Date.parse(new Date().toISOString().slice(0, 10))) / 86400000)
   const port = rows[0].destination_station ?? 'Актау'
-  // «≈ через 5 дн. в Актау Порт (14.12)» — counted from today, not from loading.
-  const arrives = `${days > 0 ? `≈ через ${days} дн.` : '≈ уже'} в ${port} (${ru(eta).slice(0, 5)})`
-  // Short: the ship and when it lands, then each container on its own block.
-  const head = [`🚢 Коносамент — ${rows.length} конт.${first.vessel ? ` · судно ${first.vessel}` : ''}`, `🇰🇿 ${arrives}`]
+  // One line: how many containers and where/when they land, e.g. «в Актау Порт ≈ 15.12».
+  const arrives = `в ${port} ≈ ${ru(eta).slice(0, 5)}`
+  const head = [`🚢 Коносамент на ${rows.length} конт. — ${arrives}`]
   const box = (r: (typeof rows)[number]) => {
     const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
     return ['', `📦 ${[r.container_number ?? '—', r.bl.type ?? (r.container_size ? `${r.container_size}'` : null), r.container_type].filter(Boolean).join(' · ')}`,
@@ -430,7 +428,7 @@ export function blMessages(rows: { container_number: string | null; container_si
   return {
     declarants: [...head, ...rows.map(box)].join('\n'),
     // Truck people need only: which container, whose, where to, how heavy, when it lands.
-    auto: [`🚢 На судне, ${arrives}`, ...rows.map(r => {
+    auto: [`🚢 На судне — ${arrives}`, ...rows.map(r => {
       const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
       return `📦 ${[`${r.container_number ?? '—'} ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '')}${owned(r.container_type)}`.trim(), r.client && `👤 ${r.client}`, r.destination_city && `📍 ${r.destination_city}`, w && `⚖️ ${(w / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} т`].filter(Boolean).join(' · ')}`
     })].join('\n\n'),
