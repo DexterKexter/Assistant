@@ -8,15 +8,31 @@ export type ContractData = {
   buyer?: Party; seller?: Party; bank?: Bank // the parties as typed in this contract; contracts saved before 10.12.2026 have none
   draft_pdf?: string | null // our PDF for the client to sign; shipments.contract_pdf holds only the signed one
   sent_at?: string | null // when the draft went to the client
+  // Changed after it was saved: still waiting for the signature, marked with when and by whom. Cleared when sent again.
+  edited_at?: string | null; edited_by?: string | null
 }
-// Make and send it (one button) → wait for the client's signature → signed copy attached to the shipment.
+// «Исправлен 15.12.2026, Айгерим»
+export const editedNote = (c: ContractData | null) => c?.edited_at ? `Исправлен ${new Date(c.edited_at).toLocaleDateString('ru-RU')}${c.edited_by ? `, ${c.edited_by}` : ''}` : ''
+// Saved (our PDF made) or sent → wait for the client's signature → signed copy attached to the shipment.
 export type ContractStage = 'todo' | 'wait' | 'signed'
 export const contractStage = (s: { contract_pdf: string | null; contract: ContractData | null }): ContractStage =>
-  s.contract_pdf ? 'signed' : s.contract?.sent_at ? 'wait' : 'todo'
+  s.contract_pdf ? 'signed' : s.contract?.draft_pdf || s.contract?.sent_at ? 'wait' : 'todo'
 export const STAGE = {
   todo: { label: 'Не отправлен', tone: 'gray' },
   wait: { label: 'Ждём подпись', tone: 'amber' }, signed: { label: 'Подписан', tone: 'green' },
 } as const
+// Our own contract PDF carries this mark: uploaded back as «the signed copy» it is refused, it has no client signature.
+export const UNSIGNED_MARK = 'STI-UNSIGNED-CONTRACT'
+// The file is our unsigned contract: it has the mark, or it is byte for byte the saved draft (drafts made before the mark).
+export async function isOurUnsigned(file: Blob, draftUrl?: string | null) {
+  if ((await file.slice(0, 64).text()).includes(UNSIGNED_MARK)) return true
+  if (!draftUrl) return false
+  const draft = await fetch(draftUrl).then(r => r.ok ? r.blob() : null).catch(() => null)
+  if (!draft || draft.size !== file.size) return false
+  const hash = async (b: Blob) => new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer())).join()
+  return await hash(draft) === await hash(file)
+}
+export const UNSIGNED_ERROR = 'Это неподписанный договор из системы. Загрузите копию, которую подписал клиент'
 // Contracts are made for containers going to Russia only: PostgREST list of cities that are not Russia.
 // ponytail: cities carry no country; anything outside this list (Kazakhstan, Belarus) counts as Russia. A country column on the city reference if it drifts.
 export const NOT_RF = '(' + ['Алматы', 'Астана', 'Актау', 'Шымкент', 'Актобе', 'Кызылорда', 'Караганды', 'Петропавл', 'Оскемен', 'Семей', 'Атырау', 'Тараз',

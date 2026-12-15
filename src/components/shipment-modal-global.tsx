@@ -39,7 +39,7 @@ function ShipmentDetailSkeleton() {
 }
 
 export function ShipmentModalGlobal() {
-  const { selectedId, isCreating, closeShipment } = useShipmentModal()
+  const { selectedId, isCreating, closeShipment, tab } = useShipmentModal()
 
   // Preload the shipment detail chunk on idle so the first open is instant
   useEffect(() => {
@@ -70,6 +70,7 @@ export function ShipmentModalGlobal() {
           <ShipmentDetailInlineLoader
             id={selectedId || ''}
             mode={isCreating ? 'create' : 'view'}
+            initialTab={tab}
             onClose={closeShipment}
           />
         </div>

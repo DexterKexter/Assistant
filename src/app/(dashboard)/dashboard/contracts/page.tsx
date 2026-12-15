@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useShipmentModal } from '@/lib/shipment-modal'
 import { FileText, FileCheck2, FileClock, Send, ExternalLink } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
@@ -10,7 +11,7 @@ import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { Chip } from '@/components/chip'
 import { fmtDate } from '@/lib/utils'
-import { NOT_RF, contractStage, pdfNo, STAGE, type ContractData, type ContractStage } from '@/lib/contract'
+import { NOT_RF, contractStage, editedNote, pdfNo, STAGE, type ContractData, type ContractStage } from '@/lib/contract'
 import { packingNeeds, type PackingShip } from '@/lib/packing-status'
 
 type Row = PackingShip & {
@@ -25,11 +26,16 @@ const waitDays = (r: Row) => Math.floor((Date.now() - Date.parse(r.contract?.sen
 // The client's packing list and invoice are in and the container is still on its way: the contract is the next step.
 const isDue = (r: Row) => contractStage(r) === 'todo' && !r.contract && !r.contract_at && !r.delivery_date && !r.is_completed && packingNeeds(r, []).done
 
+// When the contract was made: the date in our contract; old uploaded ones only know when the signed copy came in.
+const madeOn = (r: Row) => r.contract?.date ?? r.contract_at
 const number = (r: Row) => r.contract?.no ?? pdfNo(r.contract_pdf)
 const inTab = (r: Row, tab: Tab) => tab === 'all' || contractStage(r) === tab
 
 export default function ContractsPage() {
   const router = useRouter()
+  const { openShipment } = useShipmentModal()
+  // The container opens the shipment card right on its documents: the unsigned / signed contract sits there.
+  const docs = (r: Row) => (e: { stopPropagation: () => void }) => { e.stopPropagation(); openShipment(r.id, 'documents') }
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<Tab>('todo') // what's left to do opens first
@@ -59,8 +65,8 @@ export default function ContractsPage() {
     const q = search.trim().toLowerCase()
     return rows.filter(r => inTab(r, tab) &&
       (!q || [r.container_number, r.client?.name, r.recipient?.name, number(r), r.destination_city].some(v => v?.toLowerCase().includes(q))))
-      // Due contracts first, then the latest departures; not sent yet — last.
-      .sort((a, b) => +isDue(b) - +isDue(a) || (b.departure_date ?? '').localeCompare(a.departure_date ?? ''))
+      // Due contracts first, then the newest contracts, then the latest departures.
+      .sort((a, b) => +isDue(b) - +isDue(a) || (madeOn(b) ?? '').localeCompare(madeOn(a) ?? '') || (b.departure_date ?? '').localeCompare(a.departure_date ?? ''))
   }, [rows, tab, search])
   useEffect(() => setShown(50), [tab, search])
   useEffect(() => {
@@ -82,11 +88,11 @@ export default function ContractsPage() {
       </Chip>
     )
   }
-  const contractNo = (r: Row) => number(r) && `№ ${number(r)}${r.contract?.no ? ` от ${fmtDate(r.contract.date)}` : ''}`
   const pdf = (r: Row, cls: string) => contractStage(r) !== 'todo' && (r.contract_pdf ?? r.contract?.draft_pdf) && (
     <a href={(r.contract_pdf ?? r.contract?.draft_pdf)!} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} aria-label={`Открыть PDF договора ${r.container_number ?? ''}`}
       className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-slate-700 ${cls}`}><ExternalLink className="size-4" aria-hidden="true" /><span className="max-sm:hidden">PDF</span></a>
   )
+  const stageEdited = (r: Row) => contractStage(r) === 'wait' ? editedNote(r.contract) : ''
   const visible = filtered.slice(0, shown)
 
   return (
@@ -121,13 +127,14 @@ export default function ContractsPage() {
             <li key={r.id} className="relative flex items-center gap-3 rounded-2xl bg-slate-100 p-3 transition-colors hover:bg-slate-200/70">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-500 shadow-sm"><FileText className="size-[18px]" aria-hidden="true" /></div>
               <div className="min-w-0 flex-1">
-                <Link href={`/dashboard/contracts/${r.id}`} className="block truncate text-[14px] font-bold tabular-nums text-slate-900 after:absolute after:inset-0 after:rounded-2xl">{r.container_number || 'Без номера'}</Link>
-                <p className="truncate text-[12.5px] font-medium text-slate-800">{r.client?.name || 'Без клиента'}</p>
-                <p className="truncate text-[12px] text-slate-500">{contractNo(r) || r.recipient?.name || 'Без получателя'}</p>
+                <Link href={`/dashboard/contracts/${r.id}`} className={`block whitespace-nowrap text-[15px] font-bold tabular-nums after:absolute after:inset-0 after:rounded-2xl ${number(r) ? 'text-slate-900' : 'text-slate-400'}`}>{number(r) ? `№ ${number(r)}` : 'Нет договора'}</Link>
+                <button type="button" onClick={docs(r)} title="Открыть документы перевозки" className="relative z-10 block whitespace-nowrap text-[12.5px] font-semibold tabular-nums text-slate-700 underline decoration-slate-300 underline-offset-2">{r.container_number || 'Без контейнера'}</button>
+                <p className="truncate text-[12px] text-slate-500">{r.client?.name || 'Без клиента'}</p>
+                {stageEdited(r) && <p className="truncate text-[12px] font-medium text-amber-700">{stageEdited(r)}</p>}
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1">
                 {status(r, 'bg-white')}
-                {r.departure_date && <span className="text-[11.5px] tabular-nums text-slate-500" title="Дата отправки">{fmtDate(r.departure_date)}</span>}
+                {madeOn(r) && <span className="text-[11.5px] tabular-nums text-slate-500" title="Дата договора">{fmtDate(madeOn(r))}</span>}
               </div>
               {pdf(r, 'relative z-10 shrink-0 bg-white shadow-sm')}
             </li>
@@ -135,14 +142,15 @@ export default function ContractsPage() {
         </ul>
         <div className="hidden rounded-2xl bg-slate-100 p-2 pt-0 lg:block">
           <table className="w-full table-fixed text-[13px]">
-            <colgroup><col className="w-[185px]" /><col /><col /><col className="w-[110px]" /><col className="w-[170px]" /><col className="w-[100px]" /></colgroup>
+            <colgroup><col className="w-[124px]" /><col className="w-[140px]" /><col /><col /><col className="w-[110px]" /><col className="w-[170px]" /><col className="w-[100px]" /></colgroup>
             <thead>
               <tr className="text-left text-[12px] text-slate-500">
-                <th className="px-4 py-2.5 font-medium">Контейнер</th>
+                <th className="px-4 py-2.5 font-medium">Договор</th>
+                <th className="px-3 py-2.5 font-medium">Контейнер</th>
                 <th className="px-3 py-2.5 font-medium">Клиент</th>
                 <th className="px-3 py-2.5 font-medium">Маршрут</th>
-                <th className="px-3 py-2.5 font-medium">Отправка</th>
-                <th className="px-3 py-2.5 font-medium">Договор</th>
+                <th className="px-3 py-2.5 font-medium">Создан</th>
+                <th className="px-3 py-2.5 font-medium">Статус</th>
                 <th className="px-4 py-2.5"><span className="sr-only">PDF</span></th>
               </tr>
             </thead>
@@ -152,21 +160,22 @@ export default function ContractsPage() {
                   <td className="px-4 py-2">
                     <div className="flex items-center gap-2.5">
                       <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400"><FileText className="size-4" aria-hidden="true" /></div>
-                      <div className="min-w-0">
-                        <Link href={`/dashboard/contracts/${r.id}`} onClick={e => e.stopPropagation()} className="block truncate font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</Link>
-                        {r.container_size && <p className="text-[11.5px] text-slate-500">{r.container_size} фут</p>}
-                      </div>
+                      <Link href={`/dashboard/contracts/${r.id}`} onClick={e => e.stopPropagation()} className={`whitespace-nowrap text-[14px] font-bold tabular-nums ${number(r) ? 'text-slate-900' : 'font-medium text-slate-400'}`}>{number(r) ? `№ ${number(r)}` : 'Нет'}</Link>
                     </div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <button type="button" onClick={docs(r)} title="Открыть документы перевозки" className="whitespace-nowrap font-medium tabular-nums text-slate-800 hover:text-indigo-600 hover:underline">{r.container_number || 'Без номера'}</button>
+                    {r.container_size && <p className="text-[11.5px] text-slate-500">{r.container_size} фут</p>}
                   </td>
                   <td className="px-3 py-2">
                     <p className="truncate font-medium text-slate-800" title={r.client?.name}>{r.client?.name || 'Без клиента'}</p>
                     <p className="truncate text-[11.5px] text-slate-500" title={r.recipient?.name}>{r.recipient?.name || 'Без получателя'}</p>
                   </td>
                   <td className="px-3 py-2"><p className="truncate text-slate-800">{[r.origin, r.destination_city].filter(Boolean).join(' → ')}</p></td>
-                  <td className="px-3 py-2 tabular-nums text-slate-600">{fmtDate(r.departure_date)}</td>
+                  <td className="px-3 py-2 tabular-nums text-slate-600">{madeOn(r) ? fmtDate(madeOn(r)) : '—'}</td>
                   <td className="px-3 py-2"><div className="flex flex-col items-start gap-1">
                     {status(r)}
-                    {contractNo(r) && <span className="max-w-full truncate text-[11.5px] text-slate-500">{contractNo(r)}</span>}
+                    {stageEdited(r) && <span className="max-w-full truncate text-[11.5px] font-medium text-amber-700" title={stageEdited(r)}>{stageEdited(r)}</span>}
                   </div></td>
                   <td className="px-4 py-2 text-right">{pdf(r, 'bg-slate-100 hover:bg-slate-200')}</td>
                 </tr>

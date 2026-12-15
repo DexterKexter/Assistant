@@ -24,6 +24,7 @@ import { SearchableSelect } from '@/components/searchable-select'
 import { hidesCosts } from '@/lib/hidden-costs'
 import { shipmentMargin } from '@/lib/shipment-margin'
 import { Chip } from '@/components/chip'
+import { isOurUnsigned, UNSIGNED_ERROR } from '@/lib/contract'
 
 const ShipmentMap = dynamic(() => import('@/components/shipment-map').then(m => ({ default: m.ShipmentMap })), { ssr: false })
 
@@ -37,10 +38,10 @@ interface Lookups {
 
 const CONTAINER_TYPES = ['Выкупной', 'Возвратный', 'Малшы', 'Sinorail'] // «Собственный» is not offered any more; old shipments keep it
 
-export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { id: string; mode?: 'view' | 'create'; onClose: () => void }) {
+export default function ShipmentDetailInline({ id, mode = 'view', onClose, initialTab }: { id: string; mode?: 'view' | 'create'; onClose: () => void; initialTab?: 'shipment' | 'auto' | 'documents' | 'finance' }) {
   const isCreateMode = mode === 'create'
   const [shipment, setShipment] = useState<Shipment | null>(isCreateMode ? ({} as Shipment) : null)
-  const [tab, setTab] = useState<'shipment' | 'auto' | 'documents' | 'finance'>('shipment')
+  const [tab, setTab] = useState<'shipment' | 'auto' | 'documents' | 'finance'>(initialTab ?? 'shipment')
   const [photoIdx, setPhotoIdx] = useState(0)
   const [lightbox, setLightbox] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -848,7 +849,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
       {tab === 'documents' && (() => {
         const photos = shipment.photos || []
         const excelFiles = shipment.excel_files || []
-        const hasFiles = shipment.contract_pdf || excelFiles.length || shipment.packing_list?.length
+        const hasFiles = shipment.contract_pdf || (shipment as { contract?: { draft_pdf?: string | null } }).contract?.draft_pdf || excelFiles.length || shipment.packing_list?.length
         const curPhoto = photos[photoIdx] || null
         // Height: the tab fits one screen with the seal tiles above and the comment box below (300px = header, tabs, tiles, comments).
         return (
@@ -970,6 +971,19 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                   )}
                 </div>
               )}
+              {/* Our contract saved on the contract page, until the client's signed copy (contract_pdf) takes its place. */}
+              {!shipment.contract_pdf && (shipment as { contract?: { draft_pdf?: string | null } }).contract?.draft_pdf && (() => {
+                const url = (shipment as { contract?: { draft_pdf?: string | null } }).contract!.draft_pdf!
+                return (
+                  <button type="button" onClick={() => setPreviewPdf({ url, name: 'Договор (не подписан)' })} className="flex w-full items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2 text-left">
+                    <div className="w-7 h-6 rounded-md bg-gradient-to-b from-slate-100 to-slate-200 flex items-center justify-center shrink-0"><FileText className="w-3 h-3 text-slate-500" /></div>
+                    <div className="min-w-0">
+                      <p className="text-[12px] font-medium text-slate-800 truncate">Договор (не подписан)</p>
+                      <p className="text-[10px] text-slate-400">PDF</p>
+                    </div>
+                  </button>
+                )
+              })()}
               {excelFiles.map((url, i) => {
                 const isPdf = /\.pdf($|\?)/i.test(url)
                 return (
@@ -1031,7 +1045,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                       <select value={fileDocName} onChange={e => setFileDocName(e.target.value)}
                         className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2 text-[11px] text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500/30">
                         <option value="">Тип документа...</option>
-                        <option value="contract_pdf">Договор (PDF)</option>
+                        <option value="contract_pdf">Подписанный договор</option>
                         <option value="excel">Упаковочный лист</option>
                         <option value="invoice">Инвойс</option>
                         <option value="bl">Коносамент / ЖД накладная</option>
@@ -1049,6 +1063,9 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose }: { i
                           <input type="file" className="hidden" onChange={async (e) => {
                             const file = e.target.files?.[0]
                             if (!file || !shipment) return
+                            e.target.value = ''
+                            // Our own unsigned contract is not «the signed one»: it stays a draft until the client signs.
+                            if (fileDocName === 'contract_pdf' && await isOurUnsigned(file, (shipment as { contract?: { draft_pdf?: string | null } }).contract?.draft_pdf)) { alert(UNSIGNED_ERROR); return }
                             setUploading(true)
                             const supabase = createClient()
                             const path = `${shipment.id}/files/${Date.now()}_${fileDocName}_${safeName(file.name)}`

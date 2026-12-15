@@ -64,7 +64,8 @@ function css() {
 }
 
 // A minimal PDF: one full-page JPEG per page.
-export function jpegsToPdf(jpegs: Uint8Array<ArrayBuffer>[], w: number, h: number): Blob {
+// `mark`: a comment line right after the header, invisible on the page, readable in the file's bytes.
+export function jpegsToPdf(jpegs: Uint8Array<ArrayBuffer>[], w: number, h: number, mark?: string): Blob {
   const enc = new TextEncoder()
   const parts: Uint8Array<ArrayBuffer>[] = []
   const offsets: number[] = []
@@ -72,6 +73,7 @@ export function jpegsToPdf(jpegs: Uint8Array<ArrayBuffer>[], w: number, h: numbe
   const put = (x: string | Uint8Array<ArrayBuffer>) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); size += b.length }
   const obj = (n: number, write: () => void) => { offsets[n] = size; put(`${n} 0 obj\n`); write(); put('\nendobj\n') }
   put('%PDF-1.4\n')
+  if (mark) put(`%${mark}\n`)
   obj(1, () => put('<</Type/Catalog/Pages 2 0 R>>'))
   obj(2, () => put(`<</Type/Pages/Count ${jpegs.length}/Kids[${jpegs.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}]>>`))
   jpegs.forEach((j, i) => {
@@ -89,7 +91,7 @@ export function jpegsToPdf(jpegs: Uint8Array<ArrayBuffer>[], w: number, h: numbe
   return new Blob(parts, { type: 'application/pdf' })
 }
 
-export async function elementToPdf(el: HTMLElement): Promise<Blob> {
+export async function elementToPdf(el: HTMLElement, mark?: string): Promise<Blob> {
   const host = document.createElement('div')
   host.style.cssText = `position:fixed;left:-9999px;top:0;width:${W - M * 2}px`
   const font = document.createElement('style'); font.textContent = FONT
@@ -117,6 +119,6 @@ export async function elementToPdf(el: HTMLElement): Promise<Blob> {
       jpegs.push(new Uint8Array(await blob.arrayBuffer()))
     }
     if (!jpegs.length) throw new Error('договор пустой')
-    return jpegsToPdf(jpegs, W * SCALE, H * SCALE)
+    return jpegsToPdf(jpegs, W * SCALE, H * SCALE, mark)
   } finally { host.remove() }
 }
