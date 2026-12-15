@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Stamp, Receipt, Wallet, Clock } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { StatCard } from '@/components/stat-card'
@@ -34,6 +35,7 @@ export async function loadReleased(): Promise<Row[]> {
 
 // Долг за растаможку: released containers × grid price by weight, minus expense operations with the «Растаможка» category.
 export function CustomsDebt() {
+  const router = useRouter()
   const [rows, setRows] = useState<Row[] | null>(null)
   const [paid, setPaid] = useState(0)
   const [tab, setTab] = useState<'all' | 'sum' | 'none'>('all')
@@ -67,23 +69,35 @@ export function CustomsDebt() {
         ) : visible.length === 0 ? (
           <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">{{ all: 'Выпущенных контейнеров пока нет', sum: 'Выпущенных контейнеров с ценой нет', none: 'У всех выпущенных есть цена' }[tab]}</p>
         ) : (
-          <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
-            {visible.map(s => {
-              const amount = customsAmount(s)
-              return (
-                <li key={s.id}>
-                  <Link href={`/dashboard/shipments/${s.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50/70">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-mono text-[13px] font-semibold text-slate-900">{s.container_number || 'без номера'}</p>
-                      <p className="truncate text-[12px] text-slate-400">{[`выпущен ${fmtDate(s.release_date)}`, Number(s.weight_tons) > 0 && `${Number(s.weight_tons).toLocaleString('ru-RU')} т`, s.client?.name].filter(Boolean).join(' · ')}</p>
-                    </div>
-                    {amount == null ? <Chip tone="amber">нет цены · {noAmountReason(s)}</Chip>
-                      : <p className="shrink-0 text-[14px] font-semibold tabular-nums text-slate-900">{usd(amount)}</p>}
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
+          // On narrow screens the date moves under the container number and the weight is hidden.
+          <table className="w-full table-fixed text-[13px]">
+            <thead>
+              <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
+                <th className="w-[136px] pl-4 pr-3 sm:w-[160px]">Контейнер</th>
+                <th className="hidden w-[112px] pr-3 lg:table-cell">Выпущен</th>
+                <th className="pr-3">Клиент</th>
+                <th className="hidden w-[92px] pr-3 text-right lg:table-cell">Вес, т</th>
+                <th className="w-[118px] pr-4 text-right sm:w-[140px]">Цена, $</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visible.map(s => {
+                const amount = customsAmount(s), href = `/dashboard/shipments/${s.id}`
+                return (
+                  <tr key={s.id} onClick={() => router.push(href)} className="h-11 cursor-pointer hover:bg-slate-50/70">
+                    <td className="whitespace-nowrap py-2 pl-4 pr-3">
+                      <Link href={href} onClick={e => e.stopPropagation()} className="font-mono font-semibold text-slate-900">{s.container_number || 'без номера'}</Link>
+                      <span className="block text-[12px] tabular-nums text-slate-400 lg:hidden">{fmtDate(s.release_date)}</span>
+                    </td>
+                    <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 lg:table-cell">{fmtDate(s.release_date)}</td>
+                    <td className="truncate pr-3 text-slate-600">{s.client?.name ?? <span className="text-slate-300">—</span>}</td>
+                    <td className="hidden whitespace-nowrap pr-3 text-right tabular-nums text-slate-600 lg:table-cell">{Number(s.weight_tons) > 0 ? Number(s.weight_tons).toLocaleString('ru-RU') : <span className="text-slate-300">—</span>}</td>
+                    <td className="whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-slate-900">{amount == null ? <Chip tone="amber">{noAmountReason(s)}</Chip> : usd(amount)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         )}
       </div>
     </>

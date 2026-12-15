@@ -14,9 +14,10 @@ import { fmtDate } from '@/lib/utils'
 import { cpKey } from '@/lib/counterparties'
 import { paidUsd, reachedBorder, supplierDebt } from '@/lib/supplier-debt'
 
-type Supplier = { id: string; name: string; count: number; paid: number; last: string | null; current: number; total: number }
+type Supplier = { id: string; name: string; count: number; last: string | null; current: number; total: number }
 type Ship = { carrier_id: string | null; delivery_cost: number | null; departure_date: string | null; created_at: string; arrival_date: string | null; customs_date: string | null; delivery_date: string | null; is_completed: boolean | null }
 
+const MONEY = 'w-[84px] shrink-0 whitespace-nowrap text-right tabular-nums sm:w-[110px]'
 const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
 const word = (n: number) => { const f = new Intl.PluralRules('ru').select(n); return f === 'one' ? 'перевозка' : f === 'few' ? 'перевозки' : 'перевозок' }
 
@@ -30,7 +31,7 @@ async function loadShipments(): Promise<Ship[]> {
   }
 }
 
-// Финансы → Поставщики: the carriers (they supply the containers) with how much work and money went to each.
+// Финансы → Поставщики: the carriers (they supply the containers) with what we owe each: current (reached the KZ border) and total (all).
 // A row opens the supplier finance page.
 export default function SuppliersPage() {
   const [rows, setRows] = useState<Supplier[] | null>(null)
@@ -51,7 +52,7 @@ export default function SuppliersPage() {
         const list = by.get(c.id) ?? []
         const last = list.map(s => s.departure_date ?? s.created_at.slice(0, 10)).sort().at(-1) ?? null
         const { current, total } = supplierDebt(list.map(s => ({ delivery_cost: s.delivery_cost, reachedBorder: reachedBorder(s) })), paidBy.get(cpKey({ counterparty: c.name, client: null })) ?? 0)
-        return { id: c.id, name: c.name, count: list.length, paid: list.reduce((t, s) => t + Number(s.delivery_cost ?? 0), 0), last, current, total }
+        return { id: c.id, name: c.name, count: list.length, last, current, total }
       }).sort((a, b) => b.count - a.count))
     })
   }, [])
@@ -65,11 +66,11 @@ export default function SuppliersPage() {
       <FinanceTabs />
       <PageHeader title="Поставщики" subtitle="Перевозчики: сколько перевозок и сколько мы им должны" />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard icon={Truck} label="Поставщиков" value={all.length} />
         <StatCard icon={Container} label="Перевозок" value={all.reduce((t, s) => t + s.count, 0)} />
-        <StatCard icon={Receipt} label="Общий долг поставщикам" value={usd(all.reduce((t, s) => t + s.total, 0))} hint="все перевозки минус оплаты" />
-        <StatCard icon={Clock} label="Текущий долг поставщикам" value={usd(all.reduce((t, s) => t + s.current, 0))} hint="дошли до границы РК" />
+        <StatCard icon={Receipt} label="Общий долг" value={usd(all.reduce((t, s) => t + s.total, 0))} hint="и в пути" />
+        <StatCard icon={Clock} label="Текущий долг" value={usd(all.reduce((t, s) => t + s.current, 0))} hint="с границы" />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
@@ -83,20 +84,28 @@ export default function SuppliersPage() {
           <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Поставщиков пока нет'}</p>
         ) : (
           // Same row as the counterparties list: initial in a square, name + activity, money on the right.
+          <>
+          <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-2 text-[12px] font-medium text-slate-500">
+            <span className="min-w-0 flex-1">Поставщик</span>
+            <span className={MONEY}>Текущий долг</span>
+            <span className={MONEY}>Общий долг</span>
+          </div>
           <ul className="divide-y divide-slate-100">
             {visible.map(s => (
               <li key={s.id}>
                 <Link href={`/dashboard/finance/suppliers/${s.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50/70">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[13px] font-semibold text-slate-600">{s.name.charAt(0).toUpperCase()}</div>
+                <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[13px] font-semibold text-slate-600 sm:flex">{s.name.charAt(0).toUpperCase()}</div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-semibold text-slate-900">{s.name}</p>
                   <p className="truncate text-[12px] text-slate-400">{s.count ? `${s.count} ${word(s.count)} · последняя ${fmtDate(s.last)}` : 'перевозок нет'}</p>
                 </div>
-                <p className="shrink-0 text-[14px] font-semibold tabular-nums text-slate-900">{s.paid ? usd(s.paid) : <span className="text-slate-300">—</span>}</p>
+                <p className={`${MONEY} text-[13px] font-semibold text-slate-900 sm:text-[14px]`}>{s.current ? usd(s.current) : <span className="text-slate-300">—</span>}</p>
+                <p className={`${MONEY} text-[13px] text-slate-500 sm:text-[14px]`}>{s.total ? usd(s.total) : <span className="text-slate-300">—</span>}</p>
                 </Link>
               </li>
             ))}
           </ul>
+          </>
         )}
       </div>
     </div>
