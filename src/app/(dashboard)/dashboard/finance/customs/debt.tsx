@@ -36,7 +36,7 @@ export async function loadReleased(): Promise<Row[]> {
 export function CustomsDebt() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [paid, setPaid] = useState(0)
-  const [tab, setTab] = useState<'sum' | 'none'>('sum')
+  const [tab, setTab] = useState<'all' | 'sum' | 'none'>('all')
 
   useEffect(() => {
     loadReleased().then(setRows)
@@ -46,12 +46,12 @@ export function CustomsDebt() {
 
   const all = rows ?? []
   const { accrued, debt, noAmount } = customsDebt(all, paid)
-  const visible = all.filter(s => (customsAmount(s) == null) === (tab === 'none'))
+  const visible = tab === 'all' ? all : all.filter(s => (customsAmount(s) == null) === (tab === 'none'))
 
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Stamp} label="Выпущено контейнеров" value={all.length} hint={noAmount ? `${noAmount} без суммы` : undefined} />
+        <StatCard icon={Stamp} label="Выпущено контейнеров" value={all.length} hint={noAmount ? `${noAmount} без цены` : undefined} />
         <StatCard icon={Receipt} label="Начислено" value={usd(accrued)} hint="по весу и сетке" />
         <StatCard icon={Wallet} label="Оплачено" value={usd(paid)} hint={`расходы «${CUSTOMS_CATEGORY}»`} />
         <StatCard icon={Clock} label="Текущий долг" value={usd(debt)} hint="начислено минус оплаты" />
@@ -60,12 +60,12 @@ export function CustomsDebt() {
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
           <FilterTabs label="Выпущенные контейнеры" value={tab} onChange={setTab}
-            options={[{ key: 'sum', label: 'В долге', count: all.length - noAmount }, { key: 'none', label: 'Нет суммы', count: noAmount }]} />
+            options={[{ key: 'all', label: 'Все', count: all.length }, { key: 'sum', label: 'С ценой', count: all.length - noAmount }, { key: 'none', label: 'Нет цены', count: noAmount }]} />
         </FilterBar>
         {rows === null ? (
           <div className="space-y-2 p-4">{[...Array(3)].map((_, i) => <div key={i} className="skeleton h-10 w-full rounded-lg" />)}</div>
         ) : visible.length === 0 ? (
-          <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">{tab === 'none' ? 'У всех выпущенных есть сумма' : 'Выпущенных контейнеров с суммой нет'}</p>
+          <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">{{ all: 'Выпущенных контейнеров пока нет', sum: 'Выпущенных контейнеров с ценой нет', none: 'У всех выпущенных есть цена' }[tab]}</p>
         ) : (
           <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
             {visible.map(s => {
@@ -75,9 +75,9 @@ export function CustomsDebt() {
                   <Link href={`/dashboard/shipments/${s.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50/70">
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-mono text-[13px] font-semibold text-slate-900">{s.container_number || 'без номера'}</p>
-                      <p className="truncate text-[12px] text-slate-400">{[s.client?.name, `выпущен ${fmtDate(s.release_date)}`, Number(s.weight_tons) > 0 && `${Number(s.weight_tons).toLocaleString('ru-RU')} т`].filter(Boolean).join(' · ')}</p>
+                      <p className="truncate text-[12px] text-slate-400">{[`выпущен ${fmtDate(s.release_date)}`, Number(s.weight_tons) > 0 && `${Number(s.weight_tons).toLocaleString('ru-RU')} т`, s.client?.name].filter(Boolean).join(' · ')}</p>
                     </div>
-                    {amount == null ? <Chip tone="amber">{noAmountReason(s)}</Chip>
+                    {amount == null ? <Chip tone="amber">нет цены · {noAmountReason(s)}</Chip>
                       : <p className="shrink-0 text-[14px] font-semibold tabular-nums text-slate-900">{usd(amount)}</p>}
                   </Link>
                 </li>
