@@ -7,7 +7,7 @@ import { ArrowLeft, Coins, TrendingUp, TrendingDown, ReceiptText } from 'lucide-
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
-import { FilterBar, FilterTabs } from '@/components/filter-bar'
+import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { OperationPopup } from '@/components/operation-popup'
 import { MonthlyChart, OperationRows, OP_COLS, booked, type OpRow } from '@/components/operation-list'
 import { maskNumber, money, type Account } from '@/lib/accounts'
@@ -20,6 +20,7 @@ export default function AccountPage() {
   const [icon, setIcon] = useState<string>()
   const [rows, setRows] = useState<OpRow[]>([])
   const [filter, setFilter] = useState<'all' | 'income' | 'expense'>('all')
+  const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
 
@@ -42,7 +43,9 @@ export default function AccountPage() {
   let inc = 0, exp = 0
   for (const t of rows) { const v = booked(t).value; if (t.type === 'expense') exp += v; else inc += v }
   const balance = Number(account.balance) + inc - exp
-  const visible = rows.filter(t => filter === 'all' || t.type === filter)
+  const q = search.trim().toLowerCase()
+  const visible = rows.filter(t => (filter === 'all' || t.type === filter) &&
+    (!q || [t.counterparty, t.client?.name, t.description, t.category].some(v => v?.toLowerCase().includes(q))))
 
   return (
     <div className="space-y-5 pb-6">
@@ -66,8 +69,9 @@ export default function AccountPage() {
             { key: 'income', label: 'Приходы', count: rows.filter(t => t.type !== 'expense').length },
             { key: 'expense', label: 'Расходы', count: rows.filter(t => t.type === 'expense').length },
           ]} />
+          <SearchInput value={search} onChange={setSearch} placeholder="Контрагент, категория, описание" />
         </FilterBar>
-        {visible.length ? <OperationRows rows={visible} onOpen={setOpenId} /> : <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">Операций пока нет</p>}
+        {visible.length ? <OperationRows rows={visible} onOpen={setOpenId} /> : <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Операций пока нет'}</p>}
       </div>
       {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onChanged={() => setReload(r => r + 1)} />}
     </div>

@@ -52,7 +52,7 @@ async function load(): Promise<Data> {
   ])
   txs.sort((a, b) => b.date.localeCompare(a.date))
   // Customs money only for the people in customs_access, as on its own tab.
-  const customsPaid = txs.filter(t => t.type === 'expense' && t.category === CUSTOMS_CATEGORY).reduce((s, t) => s + paidUsd(t as never), 0)
+  const customsPaid = txs.filter(t => t.type === 'expense' && t.category === CUSTOMS_CATEGORY).map(t => ({ shipment_id: t.shipment_id, usd: paidUsd(t as never) }))
   return { accounts: withMovements(accounts, txs), txs, ships, carriers, customs: seesCustoms ? customsDebt(await loadReleased(), customsPaid) : null }
 }
 

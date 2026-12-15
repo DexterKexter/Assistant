@@ -27,7 +27,7 @@ export function OperationRows({ rows, onOpen }: { rows: OpRow[]; onOpen: (id: st
           <li key={t.id}><button type="button" onClick={() => onOpen(t.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50/70">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100"><Icon className="h-4 w-4 text-slate-600" aria-label={expense ? 'Расход' : 'Приход'} /></div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-semibold text-slate-900">{t.counterparty || t.client?.name || '—'}</p>
+              <p className="truncate text-[13px] font-semibold text-slate-900">{t.counterparty || t.client?.name || t.description || t.category || '—'}</p>
               <p className="flex items-center gap-1 text-[12px] text-slate-400">
                 <span className="truncate">{[fmtDate(t.date), t.account?.name, t.category].filter(Boolean).join(' · ')}</span>
                 {t.source === 'telegram' && <Send className="h-3 w-3 shrink-0" aria-label="Из Telegram" />}

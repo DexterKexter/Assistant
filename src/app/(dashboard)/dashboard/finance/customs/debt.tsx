@@ -1,20 +1,20 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Plus, Stamp, Receipt, Wallet, Clock } from 'lucide-react'
+import { Banknote, Check, Plus, Stamp, Clock } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { StatCard } from '@/components/stat-card'
-import { Chip } from '@/components/chip'
+import { Chip, containerTypeTone } from '@/components/chip'
 import { FilterBar, FilterTabs } from '@/components/filter-bar'
 import { OperationPopup } from '@/components/operation-popup'
 import { cn, fmtDate } from '@/lib/utils'
 import { paidUsd } from '@/lib/supplier-debt'
-import { CUSTOMS_CATEGORY, customsAmount, customsDebt, netTons, noAmountReason } from '@/lib/customs-debt'
-import { loadPayments, PayCustoms, PaymentsTable, type Payment } from './payments'
+import { customsAmount, customsDebt, customsLeft, netTons, noAmountReason, paidByShipment } from '@/lib/customs-debt'
+import { loadPayments, PayCustoms, PaymentsTable, type Payment, type PayTarget } from './payments'
 
-type Row = { id: string; container_number: string | null; release_date: string; weight_tons: number | null; estimate?: number | null; client: { name: string } | null }
+type Row = { id: string; container_number: string | null; container_size: number | null; container_type: string | null; release_date: string; weight_tons: number | null; estimate?: number | null; client: { name: string } | null; recipient: { name: string } | null }
 
 const tons = (n: number) => n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
@@ -24,7 +24,7 @@ export async function loadReleased(): Promise<Row[]> {
   const db = createClient()
   const out: Row[] = []
   for (let from = 0; ; from += 1000) {
-    const { data } = await db.from('shipments').select('id, container_number, release_date, weight_tons, client:clients(name)')
+    const { data } = await db.from('shipments').select('id, container_number, container_size, container_type, release_date, weight_tons, client:clients(name), recipient:recipients(name)')
       .not('release_date', 'is', null).order('release_date', { ascending: false }).order('id').range(from, from + 999)
     out.push(...((data as unknown as Row[]) ?? []))
     if (!data || data.length < 1000) break
@@ -52,7 +52,7 @@ function AddWeight({ onSave }: { onSave: (tons: number) => Promise<string | null
   }
   if (value === null) return (
     <button type="button" onClick={() => setValue('')}
-      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed align-middle border-slate-300 px-2 text-[12px] font-medium text-slate-500 hover:border-indigo-400 hover:bg-indigo-50/60 hover:text-indigo-600">
+      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed align-middle border-slate-300 px-2 text-[13px] font-normal text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/60 hover:text-indigo-600">
       <Plus className="size-3.5" aria-hidden="true" />Вес
     </button>
   )
@@ -68,13 +68,14 @@ function AddWeight({ onSave }: { onSave: (tons: number) => Promise<string | null
 }
 
 // Долг за растаможку: released containers × grid price by weight, minus expense operations with the «Растаможка» category.
-// `paying`: the «Оплатить» button lives in the page header.
+// `paying`: the common «Оплатить» button lives in the page header; each row has its own one for that container.
 export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClose: () => void }) {
   const router = useRouter()
   const [rows, setRows] = useState<Row[] | null>(null)
   const [payments, setPayments] = useState<Payment[] | null>(null)
   const [section, setSection] = useState<'containers' | 'payments'>('containers')
   const [openId, setOpenId] = useState<string | null>(null) // the payment opened from the table
+  const [target, setTarget] = useState<PayTarget | null>(null) // the container being paid for
   const [tab, setTab] = useState<'all' | 'sum' | 'none'>('all')
 
   useEffect(() => {
@@ -94,17 +95,18 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
   }
 
   const all = rows ?? []
-  const paid = (payments ?? []).reduce((t, p) => t + paidUsd(p), 0)
-  const { accrued, debt, noAmount } = customsDebt(all, paid)
+  const counted = (payments ?? []).map(p => ({ shipment_id: p.shipment_id, usd: paidUsd(p) }))
+  const { debt, noAmount } = customsDebt(all, counted)
+  const paidFor = paidByShipment(counted)
+  const unpaid = all.filter(s => customsLeft(customsAmount(s), paidFor.get(s.id) ?? 0) !== 0).length
   const visible = tab === 'all' ? all : all.filter(s => (customsAmount(s) == null) === (tab === 'none'))
 
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Stamp} label="Выпущено контейнеров" value={all.length} hint={noAmount ? `${noAmount} без цены` : undefined} />
-        <StatCard icon={Receipt} label="Начислено" value={usd(accrued)} hint="по весу и сетке" />
-        <StatCard icon={Wallet} label="Оплачено" value={usd(paid)} hint={`расходы «${CUSTOMS_CATEGORY}»`} />
-        <StatCard icon={Clock} label="Текущий долг" value={usd(debt)} hint="начислено минус оплаты" />
+      {/* Phone: two tiles a row, compact, without hints — as on «Перевозки». */}
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 max-sm:[&>div]:gap-2 max-sm:[&>div]:p-2.5 max-sm:[&>div>div:first-child]:size-8 max-sm:[&_p:first-child]:text-[16px] max-sm:[&_p>span]:hidden lg:max-xl:[&_p>span]:hidden">
+        <StatCard icon={Stamp} label="Выпущено, не оплачено" value={unpaid} />
+        <StatCard icon={Clock} label="Текущий долг" value={usd(debt)} />
       </div>
 
       <div className="flex gap-5 border-b border-slate-200/70">
@@ -129,34 +131,57 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
         ) : visible.length === 0 ? (
           <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">{{ all: 'Выпущенных контейнеров пока нет', sum: 'Выпущенных контейнеров с ценой нет', none: 'У всех выпущенных есть цена' }[tab]}</p>
         ) : (
-          // On narrow screens the date moves under the container number and the weight is hidden; «+ Вес» takes the place of the «нет веса» chip.
+          // On narrow screens the date moves under the container number (on phones the client too) and the weight is hidden; «+ Вес» takes the place of the price.
+          // Text: one size (13 px), two styles — number and price semibold slate-900, everything else regular slate-600.
+          // Wide screens: columns share the width in percent, so no gap opens after the client.
           <table className="w-full table-fixed text-[13px]">
             <thead>
               <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
-                <th className="w-[136px] pl-4 pr-3 sm:w-[160px]">Контейнер</th>
-                <th className="hidden w-[112px] pr-3 lg:table-cell">Выпущен</th>
-                <th className="pr-3">Клиент</th>
-                <th className="hidden w-[112px] pr-3 text-right lg:table-cell">Вес, т</th>
-                <th className="w-[118px] pr-4 text-right sm:w-[140px]">Цена, $</th>
+                <th className="pl-4 pr-3 sm:w-[148px] xl:w-[270px]">Контейнер</th>
+                <th className="hidden w-[112px] pr-3 lg:table-cell xl:w-[16%]">Выпущен</th>
+                <th className="hidden pr-3 sm:table-cell">Клиент</th>
+                <th className="hidden w-[112px] pr-3 text-right lg:table-cell xl:w-[10%]">Вес, т</th>
+                <th className="w-[106px] pr-3 text-right sm:w-[120px] xl:w-[16%]">Цена, $</th>
+                <th className="w-[52px] pr-4 text-right sm:w-[136px] xl:w-[17%]"><span className="hidden sm:inline">Оплата</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visible.map(s => {
+              {visible.map((s, i) => {
+                const month = new Date(s.release_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')
+                const newMonth = i === 0 || s.release_date.slice(0, 7) !== visible[i - 1].release_date.slice(0, 7)
                 const amount = customsAmount(s), href = `/dashboard/shipments/${s.id}`, weighed = Number(s.weight_tons) > 0
+                const paidHere = paidFor.get(s.id) ?? 0, left = customsLeft(amount, paidHere)
                 return (
-                  <tr key={s.id} onClick={() => router.push(href)} className="h-11 cursor-pointer hover:bg-slate-50/70">
+                  <Fragment key={s.id}>
+                  {newMonth && <tr><td colSpan={6} className="bg-slate-50 px-4 py-2 text-[12px] font-semibold capitalize text-slate-500">{month}<span className="ml-1.5 font-normal text-slate-400">{visible.filter(r => r.release_date.slice(0, 7) === s.release_date.slice(0, 7)).length}</span></td></tr>}
+                  <tr onClick={() => router.push(href)} className="h-11 cursor-pointer hover:bg-slate-50/70">
                     <td className="whitespace-nowrap py-2 pl-4 pr-3">
                       <Link href={href} onClick={e => e.stopPropagation()} className="font-semibold tabular-nums text-slate-900">{s.container_number || 'без номера'}</Link>
-                      <span className="block text-[12px] tabular-nums text-slate-400 lg:hidden">{fmtDate(s.release_date)}</span>
+                      {s.container_size && <Chip className="ml-2 hidden align-middle xl:inline-flex">{s.container_size}ft</Chip>}
+                      {s.container_type && <Chip tone={containerTypeTone(s.container_type)} className="ml-1 hidden align-middle xl:inline-flex">{s.container_type}</Chip>}
+                      <span className="block truncate text-[12px] tabular-nums text-slate-400 xl:hidden"><span className="lg:hidden">{fmtDate(s.release_date)} · </span>{[s.container_size && `${s.container_size}ft`, s.container_type].filter(Boolean).join(' · ')}{s.client && <span className="sm:hidden"> · {s.client.name}</span>}</span>
                     </td>
-                    <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-500 lg:table-cell">{fmtDate(s.release_date)}</td>
-                    <td className="truncate pr-3 font-medium text-slate-800">{s.client?.name ?? <span className="text-slate-300">—</span>}</td>
-                    <td onClick={weighed ? undefined : e => e.stopPropagation()} className="hidden whitespace-nowrap pr-3 text-right font-medium tabular-nums text-slate-800 lg:table-cell">{weighed ? tons(Number(s.weight_tons)) : <AddWeight onSave={t => saveWeight(s.id, t)} />}</td>
-                    <td className="whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-slate-900">
-                      {amount != null ? usd(amount) : <Chip tone="amber" className={weighed ? 'align-middle' : 'hidden align-middle lg:inline-flex'}>{noAmountReason(s)}</Chip>}
+                    <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 lg:table-cell">{fmtDate(s.release_date)}</td>
+                    <td className="hidden truncate pr-3 text-slate-600 sm:table-cell">{s.client?.name ?? <span className="text-slate-300">—</span>}</td>
+                    <td onClick={weighed ? undefined : e => e.stopPropagation()} className="hidden whitespace-nowrap pr-3 text-right tabular-nums text-slate-600 lg:table-cell">{weighed ? tons(Number(s.weight_tons)) : <AddWeight onSave={t => saveWeight(s.id, t)} />}</td>
+                    <td className="whitespace-nowrap pr-3 text-right font-semibold tabular-nums text-slate-900">
+                      {amount != null ? usd(amount) : weighed ? <Chip tone="amber" className="align-middle">{noAmountReason(s)}</Chip> : <span className="hidden font-normal text-slate-300 lg:inline">—</span>}
                       {!weighed && <span onClick={e => e.stopPropagation()} className="lg:hidden"><AddWeight onSave={t => saveWeight(s.id, t)} /></span>}
+                      {paidHere > 0 && left !== 0 && <span className="block text-[12px] font-normal text-slate-400">опл. {usd(paidHere)}</span>}
+                    </td>
+                    <td onClick={e => e.stopPropagation()} className="whitespace-nowrap pr-4 text-right">
+                      {left === 0 ? (
+                        <><Chip tone="green" className="hidden align-middle sm:inline-flex">Оплачен</Chip><Check className="ml-auto size-4 text-emerald-600 sm:hidden" aria-label="Оплачен" /></>
+                      ) : (
+                        <button type="button" disabled={!payments} onClick={() => setTarget({ id: s.id, container_number: s.container_number, client: s.client?.name ?? null, recipient: s.recipient?.name ?? null, left })}
+                          title="Оплатить растаможку" aria-label={`Оплатить растаможку ${s.container_number ?? ''}`}
+                          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 align-middle text-[13px] text-slate-600 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 sm:px-2.5">
+                          <Banknote className="size-4 text-slate-400" aria-hidden="true" /><span className="hidden sm:inline">Оплатить</span>
+                        </button>
+                      )}
                     </td>
                   </tr>
+                  </Fragment>
                 )
               })}
             </tbody>
@@ -166,6 +191,7 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
       )}
 
       {paying && rows && payments && <PayCustoms debt={debt} onClose={onPayClose} onSaved={() => { onPayClose(); setSection('payments'); loadPayments().then(setPayments) }} />}
+      {target && <PayCustoms debt={debt} target={target} onClose={() => setTarget(null)} onSaved={() => { setTarget(null); loadPayments().then(setPayments) }} />}
       {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onChanged={() => loadPayments().then(setPayments)} />}
     </>
   )

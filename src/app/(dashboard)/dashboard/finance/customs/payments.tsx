@@ -7,13 +7,13 @@ import { money } from '@/lib/accounts'
 import { paidUsd } from '@/lib/supplier-debt'
 import { CUSTOMS_CATEGORY } from '@/lib/customs-debt'
 import { Chip } from '@/components/chip'
-import { SearchableSelect } from '@/components/searchable-select'
+import { AccountPicker, MoneyAmount, MoneyCurrencyTag, MoneyDetails, MoneyFooter, MoneyLeftNote, MoneyTextRow, moneyInputCls, moneyLabelCls, uploadReceipts } from '@/components/money-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { cn, fmtDate } from '@/lib/utils'
+import { fmtDate } from '@/lib/utils'
 
 export type Payment = {
-  id: string; date: string; amount: number; currency: string; rate: number | null; account_amount: number | null; description: string | null
-  account: { name: string; currency: string } | null; author: { full_name: string | null } | null
+  id: string; date: string; amount: number; currency: string; rate: number | null; account_amount: number | null; description: string | null; shipment_id: string | null
+  shipment: { container_number: string | null } | null; account: { name: string; currency: string } | null; author: { full_name: string | null } | null
 }
 
 const usd = (n: number) => `$${n.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}`
@@ -21,7 +21,7 @@ const usd = (n: number) => `$${n.toLocaleString('ru-RU', { maximumFractionDigits
 // Payments for customs = expense operations with the «Растаможка» category, newest first.
 export async function loadPayments(): Promise<Payment[]> {
   const { data } = await createClient().from('transactions')
-    .select('id, date, amount, currency, rate, account_amount, description, account:accounts(name, currency), author:profiles(full_name)')
+    .select('id, date, amount, currency, rate, account_amount, description, shipment_id, shipment:shipments(container_number), account:accounts(name, currency), author:profiles(full_name)')
     .eq('type', 'expense').eq('category', CUSTOMS_CATEGORY).order('date', { ascending: false }).order('created_at', { ascending: false })
   return (data as unknown as Payment[]) ?? []
 }
@@ -58,11 +58,11 @@ export function PaymentsTable({ payments, onOpen }: { payments: Payment[]; onOpe
           const paid = paidUsd(p)
           return (
             <tr key={p.id} onClick={() => onOpen(p.id)} className="h-11 cursor-pointer hover:bg-slate-50/70">
-              <td className="whitespace-nowrap py-2 pl-4 pr-3 tabular-nums text-slate-500">
+              <td className="whitespace-nowrap py-2 pl-4 pr-3 tabular-nums text-slate-600">
                 <button type="button" onClick={e => { e.stopPropagation(); onOpen(p.id) }} aria-label={`Открыть оплату от ${fmtDate(p.date)}`}>{fmtDate(p.date)}</button>
               </td>
               <td className="py-2 pr-3">
-                <p className="truncate font-medium text-slate-800">{p.description || CUSTOMS_CATEGORY}</p>
+                <p className="truncate font-semibold text-slate-900">{p.description || [CUSTOMS_CATEGORY, p.shipment?.container_number].filter(Boolean).join(' ')}</p>
                 <div className="text-[12px] text-slate-400 md:hidden"><How p={p} /></div>
               </td>
               <td className="hidden py-2 pr-3 text-slate-600 md:table-cell"><How p={p} /></td>
@@ -85,16 +85,17 @@ export function PaymentsTable({ payments, onOpen }: { payments: Payment[]; onOpe
   )
 }
 
-const labelCls = 'mb-1 block text-[12px] font-medium text-slate-500'
-const inputCls = 'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] text-slate-800 placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-1 focus:ring-indigo-500/30'
-
-// «Оплатить»: the debt is in dollars, so the payment is typed in dollars; from a tenge or dirham account the rate (or what left the account) is asked too.
-export function PayCustoms({ debt, onClose, onSaved }: { debt: number; onClose: () => void; onSaved: () => void }) {
+// «Оплатить» is built like «Принять оплату» (components/money-dialog). The debt is in dollars, so the payment is typed in dollars;
+// from a tenge or dirham account the rate (or what left the account) is asked too.
+// With `target` it pays for one container: the sum left for it is filled in and the operation is tied to the shipment.
+export type PayTarget = { id: string; container_number: string | null; client: string | null; recipient: string | null; left: number | null }
+export function PayCustoms({ debt, target, onClose, onSaved }: { debt: number; target?: PayTarget; onClose: () => void; onSaved: () => void }) {
   const [accounts, setAccounts] = useState<{ id: string; name: string; currency: string }[]>([])
-  const [f, setF] = useState({ amount: '', account_id: '', rate: '', account_amount: '', date: new Date().toLocaleDateString('sv-SE'), description: '' })
+  const [f, setF] = useState({ amount: target?.left ? String(target.left) : '', account_id: '', rate: '', account_amount: '', date: new Date().toLocaleDateString('sv-SE'), description: '' })
+  const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const set = (k: keyof typeof f, v: string) => { setError(''); setF(x => {
+  const set = (k: keyof typeof f) => (v: string) => { setError(''); setF(x => {
     const y = { ...x, [k]: v }
     if (k === 'account_id') { y.rate = ''; y.account_amount = '' } // another account, another currency
     if ((k === 'amount' || k === 'rate') && Number(y.amount) > 0 && Number(y.rate) > 0) y.account_amount = String(Math.round(Number(y.amount) * Number(y.rate) * 100) / 100)
@@ -104,7 +105,8 @@ export function PayCustoms({ debt, onClose, onSaved }: { debt: number; onClose: 
 
   const account = accounts.find(a => a.id === f.account_id)
   const converted = !!account && account.currency !== 'USD'
-  const amount = Number(f.amount), left = debt - amount
+  const amount = Number(f.amount), owed = target ? target.left : debt
+  const left = owed == null || !(amount > 0) ? null : Math.round((owed - amount) * 100) / 100
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
@@ -114,10 +116,13 @@ export function PayCustoms({ debt, onClose, onSaved }: { debt: number; onClose: 
     if ('error' in r) return setError(r.error)
     setSaving(true)
     const db = createClient()
+    const urls = await uploadReceipts(db, `${target?.id ?? 'customs'}/payments`, files)
+    if (typeof urls === 'string') { setSaving(false); return setError(urls) }
     const { data: { user } } = await db.auth.getUser()
     const { error } = await db.from('transactions').insert({
-      type: 'expense', category: CUSTOMS_CATEGORY, date: f.date, amount, currency: 'USD', rate: r.rate,
-      account_id: account.id, account_amount: r.accountAmount, description: f.description.trim() || null, created_by: user?.id ?? null,
+      type: 'expense', category: CUSTOMS_CATEGORY, date: f.date, amount, currency: 'USD', rate: r.rate, account_id: account.id, account_amount: r.accountAmount,
+      description: f.description.trim() || (target ? [CUSTOMS_CATEGORY, target.container_number].filter(Boolean).join(' ') : null),
+      shipment_id: target?.id ?? null, files: urls, created_by: user?.id ?? null,
     })
     if (error) { setSaving(false); return setError('Не удалось записать: ' + error.message) }
     onSaved()
@@ -125,38 +130,31 @@ export function PayCustoms({ debt, onClose, onSaved }: { debt: number; onClose: 
 
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-      <DialogContent className="gap-0 p-0 sm:max-w-[440px]">
+      <DialogContent className="gap-0 p-0 sm:max-w-[460px]">
         <DialogHeader className="gap-1 px-5 pb-4 pt-5">
           <DialogTitle className="font-heading text-[18px] font-bold leading-tight text-slate-900">Оплата растаможки</DialogTitle>
-          <DialogDescription className="text-[13px] text-slate-500">Текущий долг <span className="font-semibold tabular-nums text-slate-900">{usd(debt)}</span></DialogDescription>
+          <DialogDescription className="text-[13px] text-slate-500">
+            {target ? [target.container_number || 'Без номера', target.client || 'без клиента', target.recipient].filter(Boolean).join(' · ') : 'Общая оплата, вычитается из общего долга'}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={save}>
-          <div className="max-h-[70vh] space-y-4 overflow-y-auto px-5 pb-5">
-            <label className="block"><span className={labelCls}>Сумма, $</span>
-              <input autoFocus type="number" step="any" min="0" required inputMode="decimal" placeholder="0" value={f.amount} onChange={e => set('amount', e.target.value)} className={cn(inputCls, 'h-12 text-[20px] font-bold tabular-nums')} />
-              {amount > 0 && <span className={cn('mt-1.5 block text-[12px]', left < 0 ? 'text-amber-600' : 'text-slate-500')}>
-                {left > 0 ? `После оплаты останется долг ${usd(left)}` : left === 0 ? 'Долг будет закрыт полностью' : `Больше текущего долга на ${usd(-left)}`}
-              </span>}
-            </label>
-            <label className="block"><span className={labelCls}>За что</span>
-              <input className={inputCls} value={f.description} onChange={e => set('description', e.target.value)} placeholder="Например: контейнеры за декабрь" />
-            </label>
-            <div><span className={labelCls}>С какого счёта</span>
-              <SearchableSelect placeholder="Выберите счёт" options={accounts.map(a => ({ value: a.id, label: `${a.name} · ${a.currency}` }))} value={f.account_id} onChange={v => set('account_id', v)} />
-            </div>
+          <div className="max-h-[70vh] space-y-5 overflow-y-auto px-5 pb-5">
+            <MoneyAmount label="Сумма оплаты" value={f.amount} onChange={set('amount')} currency={<MoneyCurrencyTag code="USD" />}
+              side={owed == null ? 'нет цены по сетке' : <>{target ? 'осталось' : 'долг'} <span className="font-semibold tabular-nums text-slate-900">{usd(owed)}</span></>}
+              note={<MoneyLeftNote left={left} fmt={usd} closed={target ? 'Контейнер будет оплачен полностью' : 'Долг будет закрыт полностью'} />} />
+            <AccountPicker label="С какого счёта" accounts={accounts} value={f.account_id} onChange={set('account_id')} />
             {converted && (
               <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-100 p-3">
-                <label className="block"><span className={labelCls}>Курс</span><input className={inputCls} type="number" step="any" min="0" value={f.rate} onChange={e => set('rate', e.target.value)} placeholder={`${account.currency} за 1 $`} /></label>
-                <label className="block"><span className={labelCls}>Списано, {account.currency}</span><input className={inputCls} type="number" step="any" min="0" value={f.account_amount} onChange={e => set('account_amount', e.target.value)} placeholder="по курсу" /></label>
+                <label className="block"><span className={moneyLabelCls}>Курс</span><input className={moneyInputCls} type="number" step="any" min="0" value={f.rate} onChange={e => set('rate')(e.target.value)} placeholder={`${account.currency} за 1 $`} /></label>
+                <label className="block"><span className={moneyLabelCls}>Списано, {account.currency}</span><input className={moneyInputCls} type="number" step="any" min="0" value={f.account_amount} onChange={e => set('account_amount')(e.target.value)} placeholder="по курсу" /></label>
               </div>
             )}
-            <label className="block"><span className={labelCls}>Дата оплаты</span><input type="date" required className={cn(inputCls, 'tabular-nums')} value={f.date} onChange={e => set('date', e.target.value)} /></label>
+            <MoneyDetails date={f.date} onDate={set('date')} files={files} onFiles={setFiles}>
+              <MoneyTextRow label="За что" value={f.description} onChange={set('description')} placeholder={target ? [CUSTOMS_CATEGORY, target.container_number].filter(Boolean).join(' ') : 'контейнеры за декабрь'} />
+            </MoneyDetails>
             {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
           </div>
-          <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4">
-            <button type="button" onClick={onClose} className="inline-flex h-10 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50">Отмена</button>
-            <button type="submit" disabled={saving} className="inline-flex h-10 items-center rounded-lg bg-slate-900 px-5 text-[13px] font-semibold text-white hover:bg-slate-800 disabled:opacity-50">{saving ? 'Записываю…' : amount > 0 ? `Оплатить ${usd(amount)}` : 'Оплатить'}</button>
-          </div>
+          <MoneyFooter onCancel={onClose} saving={saving} label={amount > 0 ? `Оплатить ${usd(amount)}` : 'Оплатить'} />
         </form>
       </DialogContent>
     </Dialog>

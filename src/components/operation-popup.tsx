@@ -221,7 +221,8 @@ function OperationEdit({ op, onCancel, onSaved }: { op: Op; onCancel: () => void
     const error = await opRequest({ action: 'update', id: op.id, changes: {
       type: f.type, date: f.date, counterparty: f.counterparty.trim() || null, client_id: f.client_id || null, account_id: f.account_id,
       amount: Number(f.amount), currency: f.currency, rate: r.rate, account_amount: r.accountAmount, category: f.category || null, description: f.description || null,
-      shipment_id: paid ? f.shipment_id : null, shipment_usd: paid ? Number(f.shipment_usd) : null,
+      // An expense keeps the container it was paid for (customs); the form shows the link only for income.
+      shipment_id: paid || (f.type === 'expense' && op.type === 'expense') ? f.shipment_id || null : null, shipment_usd: paid ? Number(f.shipment_usd) : null,
     } })
     setSaving(false)
     if (error) return setError('Не удалось сохранить: ' + error)
