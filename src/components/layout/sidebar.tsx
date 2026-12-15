@@ -95,7 +95,8 @@ export function Sidebar({ unreadCount, taskCount, onNavigate, collapsed = false,
   }
 
   // Staff open client chats; the team chat tab is gone from that section, other roles still get the team chat.
-  const linkFor = (href: string) => href === '/dashboard/messages' && hasRole('admin', 'manager') ? '/dashboard/crm' : href
+  const linkFor = (href: string) => href === '/dashboard/messages' && hasRole('admin', 'manager') ? '/dashboard/crm'
+    : href === '/dashboard/finance' && hasRole('admin') ? '/dashboard/finance/summary' : href // admins start from the finance summary
 
   const isActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard'
