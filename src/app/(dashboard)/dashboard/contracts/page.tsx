@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { FileText, FileCheck2, FileClock, Send, ExternalLink } from 'lucide-react'
+import { FileText, FileCheck2, FileClock, Send, ExternalLink, User, Building2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
@@ -168,8 +168,8 @@ export default function ContractsPage() {
                     {r.container_size && <p className="text-[11.5px] text-slate-500">{r.container_size} фут</p>}
                   </td>
                   <td className="px-3 py-2">
-                    <p className="truncate font-medium text-slate-800" title={r.client?.name}>{r.client?.name || 'Без клиента'}</p>
-                    <p className="truncate text-[11.5px] text-slate-500" title={r.recipient?.name}>{r.recipient?.name || 'Без получателя'}</p>
+                    <p className="flex items-center gap-1.5 font-medium text-slate-800" title={`Клиент: ${r.client?.name ?? '—'}`}><User className="size-3.5 shrink-0 text-slate-400" aria-hidden="true" /><span className="truncate">{r.client?.name || 'Без клиента'}</span></p>
+                    <p className="flex items-center gap-1.5 text-[11.5px] text-slate-500" title={`Поставщик: ${r.recipient?.name ?? '—'}`}><Building2 className="size-3.5 shrink-0 text-slate-400" aria-hidden="true" /><span className="truncate">{r.recipient?.name || 'Без получателя'}</span></p>
                   </td>
                   <td className="px-3 py-2"><p className="truncate text-slate-800">{[r.origin, r.destination_city].filter(Boolean).join(' → ')}</p></td>
                   <td className="px-3 py-2 tabular-nums text-slate-600">{madeOn(r) ? fmtDate(madeOn(r)) : '—'}</td>
