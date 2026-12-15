@@ -8,9 +8,11 @@ import { createClient } from '@/lib/supabase/client'
 import { StatCard } from '@/components/stat-card'
 import { Chip } from '@/components/chip'
 import { FilterBar, FilterTabs } from '@/components/filter-bar'
-import { fmtDate } from '@/lib/utils'
+import { OperationPopup } from '@/components/operation-popup'
+import { cn, fmtDate } from '@/lib/utils'
 import { paidUsd } from '@/lib/supplier-debt'
 import { CUSTOMS_CATEGORY, customsAmount, customsDebt, netTons, noAmountReason } from '@/lib/customs-debt'
+import { loadPayments, PayCustoms, PaymentsTable, type Payment } from './payments'
 
 type Row = { id: string; container_number: string | null; release_date: string; weight_tons: number | null; estimate?: number | null; client: { name: string } | null }
 
@@ -66,16 +68,18 @@ function AddWeight({ onSave }: { onSave: (tons: number) => Promise<string | null
 }
 
 // Долг за растаможку: released containers × grid price by weight, minus expense operations with the «Растаможка» category.
-export function CustomsDebt() {
+// `paying`: the «Оплатить» button lives in the page header.
+export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClose: () => void }) {
   const router = useRouter()
   const [rows, setRows] = useState<Row[] | null>(null)
-  const [paid, setPaid] = useState(0)
+  const [payments, setPayments] = useState<Payment[] | null>(null)
+  const [section, setSection] = useState<'containers' | 'payments'>('containers')
+  const [openId, setOpenId] = useState<string | null>(null) // the payment opened from the table
   const [tab, setTab] = useState<'all' | 'sum' | 'none'>('all')
 
   useEffect(() => {
     loadReleased().then(setRows)
-    createClient().from('transactions').select('amount, currency, account_amount, account:accounts(currency)').eq('type', 'expense').eq('category', CUSTOMS_CATEGORY)
-      .then(({ data }) => setPaid((data ?? []).reduce((t, x) => t + paidUsd(x as never), 0)))
+    loadPayments().then(setPayments)
   }, [])
 
   // The database prices the container from the grid as soon as the weight is saved (customs_charges), so the price is read back.
@@ -90,6 +94,7 @@ export function CustomsDebt() {
   }
 
   const all = rows ?? []
+  const paid = (payments ?? []).reduce((t, p) => t + paidUsd(p), 0)
   const { accrued, debt, noAmount } = customsDebt(all, paid)
   const visible = tab === 'all' ? all : all.filter(s => (customsAmount(s) == null) === (tab === 'none'))
 
@@ -102,6 +107,18 @@ export function CustomsDebt() {
         <StatCard icon={Clock} label="Текущий долг" value={usd(debt)} hint="начислено минус оплаты" />
       </div>
 
+      <div className="flex gap-5 border-b border-slate-200/70">
+        {([['containers', 'Контейнеры'], ['payments', 'Взаиморасчёты']] as const).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}
+            className={cn('-mb-px border-b-2 pb-2.5 text-[13px]', section === key ? 'border-slate-900 font-semibold text-slate-900' : 'border-transparent font-medium text-slate-400 hover:text-slate-700')}>{label}</button>
+        ))}
+      </div>
+
+      {section === 'payments' ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
+          {payments === null ? <div className="skeleton m-4 h-10 rounded-lg" /> : <PaymentsTable payments={payments} onOpen={setOpenId} />}
+        </div>
+      ) : (
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
           <FilterTabs label="Выпущенные контейнеры" value={tab} onChange={setTab}
@@ -146,6 +163,10 @@ export function CustomsDebt() {
           </table>
         )}
       </div>
+      )}
+
+      {paying && rows && payments && <PayCustoms debt={debt} onClose={onPayClose} onSaved={() => { onPayClose(); setSection('payments'); loadPayments().then(setPayments) }} />}
+      {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onChanged={() => loadPayments().then(setPayments)} />}
     </>
   )
 }

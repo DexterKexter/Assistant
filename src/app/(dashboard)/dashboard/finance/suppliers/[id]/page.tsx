@@ -13,13 +13,15 @@ import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { cpKey } from '@/lib/counterparties'
 import { paidUsd, reachedBorder, supplierDebt } from '@/lib/supplier-debt'
-import { cn, fmtDate } from '@/lib/utils'
+import { fmtDate } from '@/lib/utils'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Chip } from '@/components/chip'
+import { AddPriceButton, PriceDialog } from '@/components/price-dialog'
+import { costHints, type CostShip } from '@/lib/cost-hints'
 
-type Ship = {
-  id: string; container_number: string | null; delivery_cost: number | null; client: { name: string } | null
-  departure_date: string | null; arrival_date: string | null; customs_date: string | null; delivery_date: string | null; is_completed: boolean | null
+type Ship = CostShip & {
+  container_number: string | null; client: { name: string } | null
+  arrival_date: string | null; customs_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
 type Show = 'all' | 'owed' | 'before'
 
@@ -64,12 +66,24 @@ async function loadShipments(carrierId: string): Promise<Ship[]> {
   const out: Ship[] = []
   for (let from = 0; ; from += 1000) {
     const { data } = await createClient().from('shipments')
-      .select('id, container_number, delivery_cost, client:clients(name), departure_date, arrival_date, customs_date, delivery_date, is_completed')
+      .select('id, container_number, delivery_cost, origin, destination_city, container_size, container_type, client:clients(name), departure_date, arrival_date, customs_date, delivery_date, is_completed')
       .eq('carrier_id', carrierId).order('departure_date', { ascending: false, nullsFirst: true }).order('id').range(from, from + 999)
     out.push(...((data as unknown as Ship[]) ?? []))
     if (!data || data.length < 1000) return out
   }
 }
+
+// Past costs of other suppliers on the same route, for the price hints.
+async function loadOthers(s: Ship, carrierId: string): Promise<CostShip[]> {
+  if (!s.origin || !s.destination_city || !s.container_size) return []
+  const { data } = await createClient().from('shipments').select('id, delivery_cost, origin, destination_city, container_size, container_type, departure_date')
+    .neq('carrier_id', carrierId).gt('delivery_cost', 0).eq('origin', s.origin).eq('destination_city', s.destination_city).eq('container_size', s.container_size)
+    .order('departure_date', { ascending: false }).limit(1000)
+  return data ?? []
+}
+
+const route = (s: Ship) => [s.origin, s.destination_city].filter(Boolean).join(' → ')
+const kind = (s: Ship) => [s.container_size && `${s.container_size} фт`, s.container_type].filter(Boolean).join(' · ')
 
 // Финансы → Поставщики → one supplier: what we owe it. Separate from the carrier dossier on the «Перевозчики» tab.
 // Owed once the container reached the KZ border; payments are expense operations to this supplier (lib/supplier-debt).
@@ -80,6 +94,7 @@ export default function SupplierFinancePage() {
   const [payments, setPayments] = useState<{ date: string; usd: number }[]>([])
   const [show, setShow] = useState<Show>('owed')
   const [search, setSearch] = useState('')
+  const [pricing, setPricing] = useState<Ship | null>(null) // the shipment whose cost is being typed in
   const { openShipment, selectedId } = useShipmentModal()
 
   useEffect(() => {
@@ -113,8 +128,8 @@ export default function SupplierFinancePage() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard icon={Container} label="Перевозок" value={all.length} />
         <StatCard icon={Truck} label="В пути" value={onTheWay} />
-        <StatCard icon={DollarSign} label="Общая задолженность" value={usd(debt.total)} hint={paid ? `оплачено ${usd(paid)}` : 'оплат нет'} />
-        <StatCard icon={Clock} label="Текущая задолженность" value={usd(debt.current)} hint="дошли до границы РК" />
+        <StatCard icon={DollarSign} label="Общий долг" value={usd(debt.total)} hint={paid ? `оплачено ${usd(paid)}` : 'оплат нет'} />
+        <StatCard icon={Clock} label="Текущий долг" value={usd(debt.current)} hint="с границы" />
       </div>
 
       {ships && <SupplierChart ships={ships} payments={payments} />}
@@ -133,28 +148,45 @@ export default function SupplierFinancePage() {
         ) : visible.length === 0 ? (
           <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Перевозок нет'}</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
-            {visible.map(s => {
-              const atBorder = reachedBorder(s)
-              return (
-                <li key={s.id}>
-                  <button type="button" onClick={() => openShipment(s.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50/70">
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
-                      <p className="truncate text-[12px] text-slate-400">{[s.client?.name, s.departure_date && `отправлен ${fmtDate(s.departure_date)}`].filter(Boolean).join(' · ')}</p>
-                    </div>
-                    <Chip tone={atBorder ? 'amber' : 'gray'}>{atBorder ? 'к оплате' : 'в пути'}</Chip>
-                    <p className={cn('w-[96px] shrink-0 text-right text-[14px] font-semibold tabular-nums', s.delivery_cost == null ? 'text-slate-300' : 'text-slate-900')}>
-                      {s.delivery_cost == null ? '—' : usd(s.delivery_cost)}
-                    </p>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          // Phones keep the container, client and price; route, date and status appear as the screen widens.
+          <table className="w-full table-fixed text-[13px]">
+            <thead>
+              <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
+                <th className="w-[148px] pl-4 pr-3 sm:w-[190px]">Контейнер</th>
+                <th className="pr-3">Клиент</th>
+                <th className="hidden w-[220px] pr-3 xl:table-cell">Маршрут</th>
+                <th className="hidden w-[104px] pr-3 lg:table-cell">Отправлен</th>
+                <th className="hidden w-[116px] pr-3 sm:table-cell">Статус</th>
+                <th className="w-[100px] pr-4 text-right sm:w-[116px]">Цена, $</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visible.map(s => {
+                const atBorder = reachedBorder(s)
+                return (
+                  <tr key={s.id} onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
+                    <td className="whitespace-nowrap py-2.5 pl-4 pr-3">
+                      <button type="button" onClick={e => { e.stopPropagation(); openShipment(s.id) }} className="font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</button>
+                      <span className="block text-[12px] text-slate-400">{kind(s) || '—'}</span>
+                    </td>
+                    <td className="truncate pr-3 text-slate-700">{s.client?.name || <span className="text-slate-300">—</span>}</td>
+                    <td className="hidden truncate pr-3 text-slate-600 xl:table-cell">{route(s) || <span className="text-slate-300">—</span>}</td>
+                    <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 lg:table-cell">{s.departure_date ? fmtDate(s.departure_date) : <span className="text-slate-300">—</span>}</td>
+                    <td className="hidden pr-3 sm:table-cell"><Chip tone={atBorder ? 'amber' : 'gray'}>{atBorder ? 'к оплате' : 'до границы'}</Chip></td>
+                    <td className="whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-slate-900">
+                      {s.delivery_cost ? usd(s.delivery_cost) : <AddPriceButton onClick={() => setPricing(s)} />}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         )}
       </div>
+      {pricing && <PriceDialog title="Цена поставщика" description={`Сколько мы платим ${name}.`} field="delivery_cost" row={pricing}
+        detail={[route(pricing), kind(pricing), pricing.departure_date && fmtDate(pricing.departure_date)].filter(Boolean).join(' · ')}
+        loadHints={async () => costHints(pricing, all, await loadOthers(pricing, id))} onClose={() => setPricing(null)}
+        onSaved={delivery_cost => { setShips(l => l && l.map(x => (x.id === pricing.id ? { ...x, delivery_cost } : x))); setPricing(null) }} />}
     </div>
   )
 }

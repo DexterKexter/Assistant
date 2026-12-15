@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { Plus, Table2, Trash2 } from 'lucide-react'
+import { Banknote, Plus, Table2, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
 import { PageAction, PageHeader } from '@/components/page-header'
@@ -38,6 +38,7 @@ export default function CustomsPage() {
   const [draft, setDraft] = useState(emptyDraft)
   const [error, setError] = useState('')
   const [gridOpen, setGridOpen] = useState(false)
+  const [paying, setPaying] = useState(false)
   const db = createClient()
 
   useEffect(() => {
@@ -78,8 +79,9 @@ export default function CustomsPage() {
       <FinanceTabs />
       <PageHeader title="Растаможка" subtitle="Долг по выпущенным контейнерам">
         {allowed && <PageAction icon={Table2} variant="secondary" onClick={() => setGridOpen(true)}>Сетка цен</PageAction>}
+        {allowed && <PageAction icon={Banknote} onClick={() => setPaying(true)}>Оплатить</PageAction>}
       </PageHeader>
-      {allowed && <CustomsDebt />}
+      {allowed && <CustomsDebt paying={paying} onPayClose={() => setPaying(false)} />}
       {/* The price grid is edited in a popup. No initial focus: it would drop open the first row's list. */}
       <Dialog open={gridOpen} onOpenChange={setGridOpen}>
         <DialogContent initialFocus={false} className="flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">

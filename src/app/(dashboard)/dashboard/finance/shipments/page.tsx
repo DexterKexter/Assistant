@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { Fragment, createElement, useEffect, useState } from 'react'
-import { Container, Wallet, BadgeCheck, HandCoins, ArrowDown, ArrowUp, Plus, Paperclip, X } from 'lucide-react'
+import { Container, Wallet, BadgeCheck, HandCoins, ArrowDown, ArrowUp, Paperclip, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
 import { PageHeader } from '@/components/page-header'
@@ -16,6 +16,7 @@ import { bookedAmount } from '@/lib/income'
 import { safeName } from '@/lib/loading-sheet'
 import { CURRENCIES, money } from '@/lib/accounts'
 import { SearchableSelect } from '@/components/searchable-select'
+import { AddPriceButton, PriceDialog, type PriceHint } from '@/components/price-dialog'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Row = {
@@ -52,9 +53,8 @@ async function loadShipments(): Promise<Row[]> {
 // Price hints for a shipment without one: what was charged before, the closest match first.
 // ponytail: no formula, just the latest earlier price per kind of match; average or trend if that proves too crude.
 type Past = { client_id: string | null; origin: string | null; destination_city: string | null; container_size: number | null; price: number; departure_date: string | null }
-type Hint = { label: string; price: number; count: number; date: string | null }
 const PAST = 'client_id, origin, destination_city, container_size, price, departure_date'
-async function priceHints(id: string): Promise<Hint[]> {
+async function priceHints(id: string): Promise<PriceHint[]> {
   const db = createClient()
   const { data: me } = await db.from('shipments').select(PAST).eq('id', id).maybeSingle<Past>()
   if (!me) return []
@@ -67,82 +67,12 @@ async function priceHints(id: string): Promise<Hint[]> {
   const sameRoute = (p: Past) => routed && p.origin === me.origin && p.destination_city === me.destination_city && p.container_size === me.container_size
   const own = (mine?.data ?? []) as Past[], others = ((route?.data ?? []) as Past[]).filter(p => p.client_id !== me.client_id && sameRoute(p))
   const where = `${me.origin} → ${me.destination_city}${me.container_size ? `, ${me.container_size} ft` : ''}`
-  const hint = (label: string, list: Past[]): Hint[] => (list.length ? [{ label, price: list[0].price, count: list.length, date: list[0].departure_date }] : [])
+  const hint = (label: string, list: Past[]): PriceHint[] => (list.length ? [{ label, price: list[0].price, note: `${list.length > 1 ? `последняя из ${list.length}` : 'одна перевозка'}${list[0].departure_date ? ` · ${fmtDate(list[0].departure_date)}` : ''}` }] : [])
   return [
     ...hint(`Этот клиент, ${where}`, own.filter(sameRoute)),
     ...hint('Этот клиент, прошлая перевозка', own),
     ...hint(`Другие клиенты, ${where}`, others),
   ].filter((h, i, all) => all.findIndex(x => x.price === h.price) === i) // the same figure once
-}
-
-// «+ Цена» in an empty price cell opens this window: the client's price for one shipment, in dollars.
-function PriceDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: (price: number) => void }) {
-  const [value, setValue] = useState('')
-  const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [hints, setHints] = useState<Hint[] | null>(null)
-  useEffect(() => { priceHints(row.id).then(setHints) }, [row.id])
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const price = Number(value)
-    if (!(price > 0)) return setError('Впишите сумму больше нуля')
-    setSaving(true)
-    // .select() returns nothing when RLS silently blocks the update.
-    const { data, error } = await createClient().from('shipments').update({ price }).eq('id', row.id).select('id')
-    setSaving(false)
-    if (error || !data?.length) return setError('Не удалось сохранить: ' + (error?.message ?? 'нет прав'))
-    onSaved(price)
-  }
-  return (
-    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-      <DialogContent className="gap-5 p-5 sm:max-w-[400px]">
-        <DialogHeader className="gap-1">
-          <DialogTitle className="font-heading text-[18px] font-bold leading-tight text-slate-900">Цена клиенту</DialogTitle>
-          <DialogDescription className="text-[13px] text-slate-500">Сколько клиент платит за эту перевозку.</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={save} className="space-y-4">
-          <div className="flex items-center gap-3 rounded-xl bg-slate-100 p-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-500"><Container className="size-4" aria-hidden="true" /></div>
-            <div className="min-w-0">
-              <p className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-slate-900">{row.container_number || 'Без номера'}</p>
-              <p className="truncate text-[12px] text-slate-500">{[row.client?.name || 'Без клиента', `загрузка ${fmtDate(row.departure_date)}`].join(' · ')}</p>
-            </div>
-          </div>
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500">Цена, $</span>
-            <div className="relative">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[15px] text-slate-400">$</span>
-              <input autoFocus required type="number" min="0" step="any" inputMode="decimal" placeholder="0" value={value} onChange={e => { setValue(e.target.value); setError('') }}
-                className="h-11 w-full rounded-lg border border-slate-200 bg-white pl-7 pr-3 text-[17px] font-semibold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-300 focus:border-indigo-300 focus:outline-none focus:ring-1 focus:ring-indigo-500/30" />
-            </div>
-          </label>
-          {hints === null ? <div className="skeleton h-11 w-full rounded-lg" /> : hints.length > 0 && (
-            <div>
-              <p className="mb-1 text-[11px] font-medium uppercase tracking-wider text-slate-500">По прошлым перевозкам</p>
-              <div className="space-y-1.5">
-                {hints.map(h => (
-                  <button key={h.label} type="button" onClick={() => { setValue(String(h.price)); setError('') }}
-                    className={cn('flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left hover:border-indigo-300 hover:bg-indigo-50/50',
-                      Number(value) === h.price ? 'border-indigo-300 bg-indigo-50/50' : 'border-slate-200 bg-white')}>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium text-slate-800">{h.label}</span>
-                      <span className="block text-[12px] text-slate-500">{h.count > 1 ? `последняя из ${h.count}` : 'одна перевозка'}{h.date ? ` · ${fmtDate(h.date)}` : ''}</span>
-                    </span>
-                    <span className="shrink-0 whitespace-nowrap text-[14px] font-semibold tabular-nums text-slate-900">{usd(h.price)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-            <button type="button" onClick={onClose} className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50">Отмена</button>
-            <button type="submit" disabled={saving} className="inline-flex h-9 items-center justify-center rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-50">{saving ? 'Сохраняю…' : 'Сохранить'}</button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
 }
 
 const labelCls = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'
@@ -429,10 +359,7 @@ export default function FinanceShipmentsPage() {
                       <td key={k} className={cn('px-2 py-2.5 text-right tabular-nums md:px-3', k === 'debt' && 'max-md:pr-4', k === 'paid' && 'hidden md:table-cell',
                         v[k] == null ? 'text-slate-300' : k === 'debt' ? (v[k]! > 0 ? 'font-semibold text-red-600' : 'text-slate-400') : k === 'price' ? 'font-medium text-slate-900' : 'text-slate-600')}>
                         {v[k] != null ? usd(v[k]!) : k === 'price'
-                          ? <button type="button" onClick={e => { e.stopPropagation(); setPricing(s) }}
-                              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-slate-300 px-2 text-[12px] font-medium text-slate-500 hover:border-indigo-400 hover:bg-indigo-50/60 hover:text-indigo-600">
-                              <Plus className="size-3.5" aria-hidden="true" />Цена
-                            </button>
+                          ? <AddPriceButton onClick={() => setPricing(s)} />
                           : '—'}
                       </td>
                     ))}
@@ -465,7 +392,8 @@ export default function FinanceShipmentsPage() {
       </div>
       {paying && <PayDialog row={paying} onClose={() => setPaying(null)}
         onSaved={usd => { setRows(r => r && r.map(x => (x.id === paying.id ? { ...x, paid: x.paid + usd } : x))); setPaying(null) }} />}
-      {pricing && <PriceDialog row={pricing} onClose={() => setPricing(null)}
+      {pricing && <PriceDialog title="Цена клиенту" description="Сколько клиент платит за эту перевозку." field="price" row={pricing}
+        detail={[pricing.client?.name || 'Без клиента', `загрузка ${fmtDate(pricing.departure_date)}`].join(' · ')} loadHints={() => priceHints(pricing.id)} onClose={() => setPricing(null)}
         onSaved={price => { setRows(r => r && r.map(x => (x.id === pricing.id ? { ...x, price } : x))); setPricing(null) }} />}
     </div>
   )
