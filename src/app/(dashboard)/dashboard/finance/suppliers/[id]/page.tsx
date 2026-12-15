@@ -78,7 +78,7 @@ export default function SupplierFinancePage() {
   const [name, setName] = useState('')
   const [ships, setShips] = useState<Ship[] | null>(null)
   const [payments, setPayments] = useState<{ date: string; usd: number }[]>([])
-  const [show, setShow] = useState<Show>('all')
+  const [show, setShow] = useState<Show>('owed')
   const [search, setSearch] = useState('')
   const { openShipment, selectedId } = useShipmentModal()
 
@@ -122,9 +122,9 @@ export default function SupplierFinancePage() {
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
           <FilterTabs label="Перевозки" value={show} onChange={setShow} options={[
+            { key: 'owed', label: 'На границе', count: owed.length },
+            { key: 'before', label: 'В пути', count: all.length - owed.length },
             { key: 'all', label: 'Все', count: all.length },
-            { key: 'owed', label: 'Дошли до границы', count: owed.length },
-            { key: 'before', label: 'До границы', count: all.length - owed.length },
           ]} />
           <SearchInput value={search} onChange={setSearch} placeholder="Контейнер или клиент" />
         </FilterBar>
@@ -144,7 +144,7 @@ export default function SupplierFinancePage() {
                       <p className="truncate text-[13px] font-semibold tabular-nums text-slate-900">{s.container_number || '—'}</p>
                       <p className="truncate text-[12px] text-slate-400">{[s.client?.name, s.departure_date && `отправлен ${fmtDate(s.departure_date)}`].filter(Boolean).join(' · ')}</p>
                     </div>
-                    <Chip tone={atBorder ? 'amber' : 'gray'}>{atBorder ? 'к оплате' : 'до границы'}</Chip>
+                    <Chip tone={atBorder ? 'amber' : 'gray'}>{atBorder ? 'к оплате' : 'в пути'}</Chip>
                     <p className={cn('w-[96px] shrink-0 text-right text-[14px] font-semibold tabular-nums', s.delivery_cost == null ? 'text-slate-300' : 'text-slate-900')}>
                       {s.delivery_cost == null ? '—' : usd(s.delivery_cost)}
                     </p>
