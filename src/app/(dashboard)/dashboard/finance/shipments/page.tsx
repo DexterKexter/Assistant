@@ -13,6 +13,7 @@ import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
 import { Select, SelectContent, SelectTrigger } from '@/components/ui/select'
+import { OperationPopup } from '@/components/operation-popup'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { pdfNo } from '@/lib/contract'
 import { bookedAmount } from '@/lib/income'
@@ -26,6 +27,11 @@ type Row = {
   id: string; container_number: string | null; departure_date: string; client_id: string | null; client: { name: string } | null; price: number | null
   contract_no: string | null; contract_pdf: string | null // number typed on the site, or read from the uploaded file's name
   paid: number // client payments tied to this shipment, USD
+}
+// A client payment tied to a shipment; `usd` = dollars it closes.
+type Pay = {
+  id: string; date: string; amount: number; currency: string; shipment_id: string; shipment_usd: number | null; usd: number
+  shipment: { container_number: string | null; client: { name: string } | null } | null; account: { name: string } | null
 }
 type Show = 'all' | 'debt' | 'paid' | 'part' | 'unpaid' | 'unpriced'
 
@@ -44,7 +50,7 @@ const STATES: Partial<Record<Show, PayState>> = { unpaid: UNPAID, part: PART, pa
 const payState = (s: Row) => (s.price == null ? null : debt(s)! <= 0 ? PAID : s.paid > 0 ? PART : UNPAID)
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
 // The database returns at most 1000 rows per request: read page by page.
-async function loadShipments(): Promise<Row[]> {
+async function loadShipments(): Promise<{ rows: Row[]; pays: Pay[] }> {
   const out: Row[] = []
   for (let from = 0; ; from += 1000) {
     const q = createClient().from('shipments').select(COLS).not('departure_date', 'is', null) // only what is already loaded
@@ -54,10 +60,12 @@ async function loadShipments(): Promise<Row[]> {
     if (!data || data.length < 1000) break
   }
   // One payment belongs to one shipment; dollars it closes are typed in, a plain USD payment counts as is.
-  const { data: pays } = await createClient().from('transactions').select('shipment_id, shipment_usd, amount, currency').eq('type', 'income').not('shipment_id', 'is', null)
+  const { data } = await createClient().from('transactions').select('id, date, amount, currency, shipment_id, shipment_usd, shipment:shipments(container_number, client:clients(name)), account:accounts(name)')
+    .eq('type', 'income').not('shipment_id', 'is', null).order('date', { ascending: false }).order('created_at', { ascending: false })
+  const pays = ((data as unknown as Pay[]) ?? []).map(t => ({ ...t, usd: Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0)) }))
   const paid = new Map<string, number>()
-  for (const t of pays ?? []) paid.set(t.shipment_id, (paid.get(t.shipment_id) ?? 0) + Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0)))
-  return out.map(s => ({ ...s, paid: paid.get(s.id) ?? 0 }))
+  for (const t of pays) paid.set(t.shipment_id, (paid.get(t.shipment_id) ?? 0) + t.usd)
+  return { rows: out.map(s => ({ ...s, paid: paid.get(s.id) ?? 0 })), pays }
 }
 
 // Price hints for a shipment without one: what was charged before, the closest match first.
@@ -91,7 +99,7 @@ const inputCls = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 
 // «Принять оплату» on a row: the client's payment for this one shipment becomes an income operation.
 // Money reaches an account in its own currency (same rule as the bot, bookedAmount); how many dollars of the
 // shipment's price it closes is typed in by hand unless the payment itself is in dollars.
-function PayDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: (usd: number) => void }) {
+function PayDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: () => void }) {
   const owed = Math.max(debt(row) ?? 0, 0)
   const [accounts, setAccounts] = useState<{ id: string; name: string; currency: string }[]>([])
   const [f, setF] = useState({ account_id: '', amount: owed ? String(owed) : '', currency: 'USD', rate: '', account_amount: '', shipment_usd: '', date: new Date().toLocaleDateString('sv-SE') })
@@ -137,7 +145,7 @@ function PayDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; o
     })
     setSaving(false)
     if (error) return setError('Не удалось записать: ' + error.message)
-    onSaved(usdPaid)
+    onSaved()
   }
 
   // What is left of the debt once this payment is counted.
@@ -262,6 +270,48 @@ function PayDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; o
   )
 }
 
+// «Операции»: the client payments behind «Оплачено», newest first. A row opens the operation (edit, delete).
+function PaysTable({ pays, onOpen }: { pays: Pay[]; onOpen: (id: string) => void }) {
+  return (
+    // Phones: container over client and date, the sum on the right.
+    <table className="w-full table-fixed text-[13px]">
+      <thead className="max-md:hidden">
+        <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
+          <th className="w-[112px] pl-4 pr-3">Дата</th><th className="w-[142px] pr-3">Контейнер</th><th className="pr-3">Клиент</th>
+          <th className="hidden w-[26%] pr-3 lg:table-cell">Куда пришли</th><th className="w-[130px] pr-4 text-right">Сумма, $</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {pays.map(p => {
+          const client = p.shipment?.client?.name || 'Без клиента'
+          return (
+            <tr key={p.id} onClick={() => onOpen(p.id)} className="h-11 cursor-pointer hover:bg-slate-50/70">
+              <td className="hidden whitespace-nowrap pl-4 pr-3 tabular-nums text-slate-600 md:table-cell">{fmtDate(p.date)}</td>
+              <td className="py-3 pr-3 max-md:pl-4 md:py-2">
+                <button type="button" onClick={e => { e.stopPropagation(); onOpen(p.id) }} aria-label={`Открыть оплату ${p.shipment?.container_number ?? ''} от ${fmtDate(p.date)}`}
+                  className="whitespace-nowrap font-semibold tabular-nums text-slate-900 max-md:text-[14px]">{p.shipment?.container_number || 'Без номера'}</button>
+                <p className="mt-1 truncate text-slate-500 md:hidden">{fmtDate(p.date)} · {client}</p>
+              </td>
+              <td className="hidden truncate pr-3 text-slate-600 md:table-cell">{client}</td>
+              <td className="hidden truncate pr-3 text-slate-600 lg:table-cell">{p.account?.name ?? 'Без счёта'}</td>
+              <td className="w-[120px] whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-slate-900 max-md:text-[14px]">
+                {usd(p.usd)}
+                {p.currency !== 'USD' && <span className="block text-[12px] font-normal text-slate-400">{money(p.amount, p.currency)}</span>}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+      <tfoot>
+        <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold">
+          <td className="py-3 pl-4 pr-3 text-slate-500">Итого · {pays.length}</td><td className="hidden md:table-cell" colSpan={2} /><td className="hidden lg:table-cell" />
+          <td className="whitespace-nowrap pr-4 text-right tabular-nums text-slate-900">{usd(pays.reduce((t, p) => t + p.usd, 0))}</td>
+        </tr>
+      </tfoot>
+    </table>
+  )
+}
+
 // Rows come sorted by the loading date, so a month is a run of neighbours.
 const groupByMonth = (rows: Row[]) => rows.reduce<{ title: string; rows: Row[] }[]>((groups, s) => {
   const title = new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')
@@ -273,6 +323,9 @@ const groupByMonth = (rows: Row[]) => rows.reduce<{ title: string; rows: Row[] }
 // Финансы → Перевозки: every shipment — the client's price, what is paid and what is owed.
 export default function FinanceShipmentsPage() {
   const [rows, setRows] = useState<Row[] | null>(null)
+  const [pays, setPays] = useState<Pay[]>([])
+  const [section, setSection] = useState<'shipments' | 'pays'>('shipments')
+  const [openId, setOpenId] = useState<string | null>(null) // the payment opened from the list
   const [show, setShow] = useState<Show>('all')
   const [search, setSearch] = useState('')
   const [paying, setPaying] = useState<Row | null>(null) // the shipment a payment is being taken for
@@ -280,10 +333,12 @@ export default function FinanceShipmentsPage() {
   const [asc, setAsc] = useState(false) // loading date: new first unless flipped
   const { openShipment, selectedId } = useShipmentModal()
 
-  useEffect(() => { loadShipments().then(setRows) }, [selectedId]) // selectedId: the price may change in the shipment window
+  const load = () => { loadShipments().then(d => { setRows(d.rows); setPays(d.pays) }) }
+  useEffect(load, [selectedId]) // selectedId: the price may change in the shipment window
 
   const q = search.trim().toLowerCase()
   const found = (rows ?? []).filter(s => !q || [s.container_number, s.client?.name, s.contract_no ?? pdfNo(s.contract_pdf)].some(v => v?.toLowerCase().includes(q)))
+  const foundPays = pays.filter(p => !q || [p.shipment?.container_number, p.shipment?.client?.name].some(v => v?.toLowerCase().includes(q)))
   const priced = found.filter(s => s.price != null)
   const owing = priced.filter(s => debt(s)! > 0)
   const shown = show === 'debt' ? owing : STATES[show] ? found.filter(s => payState(s) === STATES[show]) : show === 'unpriced' ? found.filter(s => s.price == null) : found
@@ -300,20 +355,27 @@ export default function FinanceShipmentsPage() {
         <StatCard icon={Container} label="Перевозок" value={found.length} />
         <StatCard icon={Wallet} label="Цена клиентам" value={usd(sum(priced, s => s.price!))} hint={`${priced.length} с ценой`} />
         <StatCard icon={BadgeCheck} label="Оплачено" value={usd(sum(found, s => s.paid))} />
-        <StatCard icon={HandCoins} label="Долг клиентов" value={usd(sum(owing, s => debt(s)!))} hint={`${owing.length} с долгом`} />
+        <StatCard icon={HandCoins} label="Долг клиентов" value={usd(sum(owing, s => debt(s)!))} hint={owing.length} />
+      </div>
+
+      <div className="flex gap-5 border-b border-slate-200/70">
+        {([['shipments', 'Контейнеры'], ['pays', 'Операции']] as const).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}
+            className={cn('-mb-px border-b-2 pb-2.5 text-[13px]', section === key ? 'border-slate-900 font-semibold text-slate-900' : 'border-transparent font-medium text-slate-400 hover:text-slate-700')}>{label}</button>
+        ))}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
           {/* Phones have no room for the tabs: the menu beside the search holds the same filters and shares their value. */}
-          <div className="max-md:hidden">
+          {section === 'shipments' && <div className="max-md:hidden">
             <FilterTabs label="Оплата" value={show} onChange={setShow} options={[
-              { key: 'all', label: 'Все', count: found.length }, { key: 'debt', label: 'Должны', count: owing.length }, { key: 'paid', label: 'Оплачено', count: priced.length - owing.length }, { key: 'unpriced', label: 'Без цены', count: found.length - priced.length },
+              { key: 'all', label: 'Все', count: found.length }, { key: 'debt', label: 'Должны', count: owing.length }, { key: 'part', label: 'Частично', count: found.filter(s => payState(s) === PART).length }, { key: 'paid', label: 'Оплачено', count: priced.length - owing.length }, { key: 'unpriced', label: 'Без цены', count: found.length - priced.length },
             ]} />
-          </div>
+          </div>}
           <div className="flex w-full gap-2 md:w-auto">
             <SearchInput value={search} onChange={setSearch} placeholder="Номер, клиент" className="min-w-0 flex-1 md:flex-none" />
-            <Select value={show} onValueChange={v => setShow(v as Show)}>
+            {section === 'shipments' && <Select value={show} onValueChange={v => setShow(v as Show)}>
               {/* Icon only; dark while a filter is on. The kit's chevron is hidden. */}
               <SelectTrigger aria-label="Статус оплаты" title="Статус оплаты"
                 className={cn('w-9 shrink-0 justify-center px-0 focus-visible:border-slate-400 focus-visible:ring-2 focus-visible:ring-slate-200 data-[size=default]:h-9 [&>svg:last-child]:hidden',
@@ -334,12 +396,14 @@ export default function FinanceShipmentsPage() {
                   </SelectPrimitive.Item>
                 ))}
               </SelectContent>
-            </Select>
+            </Select>}
           </div>
         </FilterBar>
 
         {rows === null ? (
           <div className="space-y-2 p-4">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-14 w-full rounded-lg" />)}</div>
+        ) : section === 'pays' ? (
+          foundPays.length ? <PaysTable pays={foundPays} onOpen={setOpenId} /> : <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Оплат по перевозкам пока нет'}</p>
         ) : visible.length === 0 ? (
           <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Перевозок нет'}</p>
         ) : (
@@ -348,7 +412,7 @@ export default function FinanceShipmentsPage() {
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
               <col className="md:w-[200px]" /><col className="hidden w-[110px] md:table-column" /><col className="hidden w-[100px] md:table-column" /><col className="hidden md:table-column" />
-              {MONEY.map(([k]) => <col key={k} className={k === 'debt' ? 'w-[172px] md:w-[130px]' : 'hidden w-[130px] md:table-column'} />)}
+              {MONEY.map(([k]) => <col key={k} className={k === 'debt' ? 'w-[172px] md:w-[110px]' : 'hidden w-[110px] md:table-column'} />)}
               <col className="hidden w-[160px] md:table-column" />
             </colgroup>
             <thead className="max-md:hidden">
@@ -396,7 +460,7 @@ export default function FinanceShipmentsPage() {
                     <td className={cn('hidden whitespace-nowrap px-3 py-2.5 tabular-nums md:table-cell', no ? 'text-slate-700' : 'text-slate-300')}>{no ? `№ ${no}` : '—'}</td>
                     <td className="hidden px-3 py-2.5 md:table-cell">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[12px] font-semibold text-slate-600">{(s.client?.name || '?').charAt(0).toUpperCase()}</div>
+                        <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[12px] font-semibold text-slate-600 2xl:flex">{(s.client?.name || '?').charAt(0).toUpperCase()}</div>
                         <p className="truncate font-medium text-slate-800">{s.client?.name || 'Без клиента'}</p>
                       </div>
                     </td>
@@ -451,7 +515,8 @@ export default function FinanceShipmentsPage() {
         )}
       </div>
       {paying && <PayDialog row={paying} onClose={() => setPaying(null)}
-        onSaved={usd => { setRows(r => r && r.map(x => (x.id === paying.id ? { ...x, paid: x.paid + usd } : x))); setPaying(null) }} />}
+        onSaved={() => { load(); setPaying(null) }} />}
+      {openId && <OperationPopup id={openId} onClose={() => setOpenId(null)} onChanged={load} />}
       {pricing && <PriceDialog title="Цена клиенту" description="Сколько клиент платит за эту перевозку." field="price" row={pricing}
         detail={[pricing.client?.name || 'Без клиента', `загрузка ${fmtDate(pricing.departure_date)}`].join(' · ')} loadHints={() => priceHints(pricing.id)} onClose={() => setPricing(null)}
         onSaved={price => { setRows(r => r && r.map(x => (x.id === pricing.id ? { ...x, price } : x))); setPricing(null) }} />}
