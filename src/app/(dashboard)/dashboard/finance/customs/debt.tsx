@@ -16,7 +16,7 @@ type Row = { id: string; container_number: string | null; release_date: string; 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
 
 // Released containers, page by page (the database returns at most 1000 rows per request), with the grid price for those that have a weight.
-async function loadReleased(): Promise<Row[]> {
+export async function loadReleased(): Promise<Row[]> {
   const db = createClient()
   const out: Row[] = []
   for (let from = 0; ; from += 1000) {

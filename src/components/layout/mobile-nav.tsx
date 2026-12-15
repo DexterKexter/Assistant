@@ -98,7 +98,8 @@ export function MobileNav({ unreadCount, taskCount }: { unreadCount: number; tas
   }
 
   // Same as the sidebar: staff open the WhatsApp CRM; other roles keep the team chat.
-  const linkFor = (href: string) => href === '/dashboard/messages' && hasRole('admin', 'manager') ? '/dashboard/crm' : href
+  const linkFor = (href: string) => href === '/dashboard/messages' && hasRole('admin', 'manager') ? '/dashboard/crm'
+    : href === '/dashboard/finance' && hasRole('admin') ? '/dashboard/finance/summary' : href // admins start from the finance summary
   // Same rights as the sidebar; until the profile loads only «Ещё» is shown, so nobody sees a flash of another role's menu.
   const role = profile?.role
   const allowed = role && ROLE_ALLOWED[role]
