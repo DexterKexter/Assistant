@@ -95,7 +95,7 @@ export function MoneyItems({ label, options, items, onChange }: {
           </div>
         ))}
         {/* Remounted after each pick (key): the field empties and the list closes instead of keeping the picked label. */}
-        <SearchableSelect key={items.length} placeholder={items.length ? 'Добавить ещё' : 'Выбрать — или оставить общей оплатой'} options={options.filter(o => !picked.has(o.value))} value="" onChange={add} />
+        <SearchableSelect key={items.length} placeholder={items.length ? 'Добавить ещё' : 'Выбрать — или оставить общей оплатой'} options={options.filter(o => !picked.has(o.value)).map(o => ({ value: o.value, label: `${o.label} · ${o.amount ? `$${o.amount.toLocaleString('ru-RU')}` : 'нет цены'}` }))} value="" onChange={add} />
       </div>
     </div>
   )
