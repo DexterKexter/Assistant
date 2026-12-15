@@ -958,6 +958,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                       <p className="text-[12px] font-medium text-slate-800 truncate">Договор</p>
                       <p className="text-[10px] text-slate-400">PDF</p>
                     </div>
+                    <Chip tone="green" className="ml-auto">Подписан</Chip>
                   </button>
                   {canUploadDocs && (
                     <button onClick={async () => {
@@ -975,11 +976,11 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
               {!shipment.contract_pdf && (shipment as { contract?: { draft_pdf?: string | null } }).contract?.draft_pdf && (() => {
                 const url = (shipment as { contract?: { draft_pdf?: string | null } }).contract!.draft_pdf!
                 return (
-                  <button type="button" onClick={() => setPreviewPdf({ url, name: 'Договор (не подписан)' })} className="flex w-full items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2 text-left">
-                    <div className="w-7 h-6 rounded-md bg-gradient-to-b from-slate-100 to-slate-200 flex items-center justify-center shrink-0"><FileText className="w-3 h-3 text-slate-500" /></div>
-                    <div className="min-w-0">
-                      <p className="text-[12px] font-medium text-slate-800 truncate">Договор (не подписан)</p>
-                      <p className="text-[10px] text-slate-400">PDF</p>
+                  <button type="button" onClick={() => setPreviewPdf({ url, name: 'Договор (не подписан)' })} className="flex w-full items-center gap-2.5 p-2 rounded-lg bg-amber-50 hover:bg-amber-100/70 border border-amber-200 mb-2 text-left">
+                    <div className="w-7 h-6 rounded-md bg-amber-100 flex items-center justify-center shrink-0"><FileText className="w-3 h-3 text-amber-700" /></div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12px] font-semibold text-amber-900 truncate">Договор не подписан</p>
+                      <p className="text-[10px] text-amber-700">PDF · ждём подпись клиента</p>
                     </div>
                   </button>
                 )
