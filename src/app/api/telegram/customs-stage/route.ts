@@ -1,13 +1,10 @@
 import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
-import { CUSTOMS_STAGES } from '@/lib/customs-job'
 import { autoPhotos, autoText, sendAuto, type AutoShip } from '@/lib/auto-notify'
 import { fmtDate } from '@/lib/utils'
-import { owned } from '@/lib/cargo-requests'
 
 // ponytail: group id hardcoded; move to env if the group ever changes.
 const RASTAMOZHKA_CHAT = -1006035003727
-const STAGE_EMOJI: Record<string, string> = { customs: '🛃', released: '✅', truck: '🚚', delivered: '🏁' }
 const CORRIDOR: Record<string, string> = { green: '🟢 зелёный', yellow: '🟡 жёлтый', red: '🔴 красный' }
 
 type Row = {
@@ -19,36 +16,27 @@ type Row = {
   } | null
 }
 
-// One plain sentence with the real dates from the card, not the moment someone pressed the button:
-// «Сегодня, 09.12.2026, контейнер … заехал на таможню» or «Контейнер … приехал на границу 05.12.2026 · отметили сегодня».
+// A title line, then one emoji line per fact. Dates are the card's, not the moment someone pressed the button;
+// a date entered later says when it was marked.
+const TITLE: Record<string, string> = { customs: '🛃 На таможне', released: '✅ Выпущен с таможни' }
 const stageText = (r: Row) => {
   const s = r.shipment
   const marked = new Date(r.changed_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
-  const box = `${s?.container_number ?? 'без номера'}${s?.container_size ? ` (${s.container_size}'${owned(s.container_type)})` : owned(s?.container_type)}`
-  const a = s?.arrival_date, c = s?.customs_date
-  // [what happened, its date]; the border date is added in front when the container reached customs on a later day.
-  const [what, date] = r.stage === 'released' ? ['выпущен с таможни', s?.release_date ?? marked]
-    : r.stage === 'customs' ? (c ? ['заехал на таможню', c] : a ? ['приехал на границу', a] : ['на таможне', marked])
-    : [CUSTOMS_STAGES.find(x => x.key === r.stage)?.label.toLowerCase() ?? r.stage, marked]
-  const border = r.stage === 'customs' && a && c && a < c ? `приехал на границу ${fmtDate(a)}, ` : ''
-  const head = date === marked
-    ? `Сегодня, ${fmtDate(date)}, контейнер ${box} ${border}${what}`
-    : `Контейнер ${box} ${border}${what} ${fmtDate(date)} · отметили сегодня`
+  const corridor = CORRIDOR[s?.customs_corridor ?? '']
+  const date = r.stage === 'released' ? s?.release_date : r.stage === 'customs' ? s?.customs_date : null
   const by = r.author?.full_name || r.author?.email
-  if (r.stage === 'corridor') return [
-    `${CORRIDOR[s?.customs_corridor ?? '']?.slice(0, 2) ?? '🚦'} Контейнер ${box} — ${CORRIDOR[s?.customs_corridor ?? '']?.slice(3) ?? 'новый'} коридор`,
-    `Пункт: ${s?.destination_station ?? '—'}${s?.destination_city ? ` → ${s.destination_city}` : ''}`,
-    `Получатель: ${s?.recipient?.name ?? '—'}`,
-    ...(by ? [`Отметил: ${by}`] : []),
-  ].join('\n')
   return [
-    `${STAGE_EMOJI[r.stage] ?? '•'} ${head}`,
-    `Пункт: ${s?.destination_station ?? '—'}${s?.destination_city ? ` → ${s.destination_city}` : ''}`,
-    `Получатель: ${s?.recipient?.name ?? '—'}`,
+    r.stage === 'corridor' ? `${corridor ? `${corridor.slice(0, 2)} ${corridor[3].toUpperCase()}${corridor.slice(4)}` : '🚦 Новый'} коридор` : TITLE[r.stage] ?? r.stage,
+    '',
+    `📦 ${[s?.container_number ?? 'без номера', s?.container_size && `${s.container_size}'`, s?.container_type].filter(Boolean).join(' · ')}`,
+    ...(date ? [`📅 ${fmtDate(date)}${date !== marked ? ` · отметили ${fmtDate(marked)}` : ''}`] : []),
+    ...(r.stage === 'customs' && s?.arrival_date && date && s.arrival_date < date ? [`🇰🇿 На границе с ${fmtDate(s.arrival_date)}`] : []),
+    `🛂 ${s?.destination_station ?? '—'}${s?.destination_city ? ` → ${s.destination_city}` : ''}`,
+    `🏢 ${s?.recipient?.name ?? '—'}`,
     // Corridor matters only while at customs; after release the weight does.
-    ...(r.stage === 'customs' ? [`Коридор: ${CORRIDOR[s?.customs_corridor ?? ''] ?? 'не указан'}`] : []),
-    ...(r.stage === 'released' && s?.gross_kg ? [`Брутто: ${Number(s.gross_kg).toLocaleString('ru-RU')} кг`] : []),
-    ...(by ? [`Отметил: ${by}`] : []),
+    ...(r.stage === 'customs' ? [`🚦 Коридор: ${corridor?.slice(3) ?? 'не указан'}`] : []),
+    ...(r.stage === 'released' && s?.gross_kg ? [`⚖️ Брутто: ${Number(s.gross_kg).toLocaleString('ru-RU')} кг`] : []),
+    ...(by ? [`👤 Отметил: ${by}`] : []),
   ].join('\n')
 }
 

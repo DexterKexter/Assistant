@@ -420,24 +420,20 @@ export function blMessages(rows: { container_number: string | null; container_si
   const port = rows[0].destination_station ?? 'Актау'
   // «≈ через 5 дн. в Актау Порт (14.12)» — counted from today, not from loading.
   const arrives = `${days > 0 ? `≈ через ${days} дн.` : '≈ уже'} в ${port} (${ru(eta).slice(0, 5)})`
-  const head = [
-    `🚢 Коносамент — ${rows.length} конт.${first.vessel ? ` · судно ${first.vessel}` : ''}`,
-    `📅 Погрузка на судно: ${ru(loaded)}`,
-    `🇰🇿 ${arrives}`,
-  ]
-  // One block per container; weight = cargo gross from the BL, else the shipment's net.
-  const box = (r: (typeof rows)[number], extra: string) => {
+  // Short: the ship and when it lands, then each container on its own block.
+  const head = [`🚢 Коносамент — ${rows.length} конт.${first.vessel ? ` · судно ${first.vessel}` : ''}`, `🇰🇿 ${arrives}`]
+  const box = (r: (typeof rows)[number]) => {
     const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
-    return ['', `📦 ${r.container_number ?? '—'} · ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '—')}${owned(r.container_type)}`, `👤 ${r.client ?? '—'}`, extra, `⚖️ ${w ? `${w.toLocaleString('ru-RU')} кг` : '—'}`].join('\n')
+    return ['', `📦 ${[r.container_number ?? '—', r.bl.type ?? (r.container_size ? `${r.container_size}'` : null), r.container_type].filter(Boolean).join(' · ')}`,
+      `👤 ${r.client ?? '—'}`, ...(w ? [`⚖️ ${w.toLocaleString('ru-RU')} кг`] : [])].join('\n')
   }
   return {
-    declarants: [...head, ...rows.map(r => box(r, `🏢 Получатель: ${r.bl.consignee ?? '—'}`)),
-      '', '📝 Нужно подготовить декларацию · карточки на сайте → Таможня'].join('\n'),
+    declarants: [...head, ...rows.map(box)].join('\n'),
     // Truck people need only: which container, whose, where to, how heavy, when it lands.
     auto: [`🚢 На судне, ${arrives}`, ...rows.map(r => {
       const w = r.bl.cargo_kg ?? (r.weight_tons ? Math.round(r.weight_tons * 1000) : null)
       return `📦 ${[`${r.container_number ?? '—'} ${r.bl.type ?? (r.container_size ? `${r.container_size}'` : '')}${owned(r.container_type)}`.trim(), r.client && `👤 ${r.client}`, r.destination_city && `📍 ${r.destination_city}`, w && `⚖️ ${(w / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} т`].filter(Boolean).join(' · ')}`
-    })].join('\n'),
+    })].join('\n\n'),
   }
 }
 
