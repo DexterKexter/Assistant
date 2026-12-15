@@ -10,12 +10,14 @@ import { type Client, type Shipment, type Transaction, getShipmentStatus } from 
 import { fmtDate } from '@/lib/utils'
 import {
   ArrowLeft, Phone, MapPin, Globe, Ship, Package, TrendingUp, Calendar, ArrowDownLeft, ArrowUpRight,
-  DollarSign, Clock, Container, Truck, CheckCircle2,
-  Pencil, X as XIcon, Save, MessageSquare, User, Bell, BellOff
+  DollarSign, Container, Truck, CheckCircle2,
+  Pencil, X as XIcon, Save, MessageSquare, User, Bell, BellOff,
+  HandCoins,
 } from 'lucide-react'
 import { useProfile } from '@/lib/useProfile'
 import { StatCard } from '@/components/stat-card'
 import { Chip } from '@/components/chip'
+import { AddPriceButton, PriceDialog } from '@/components/price-dialog'
 import { FilterBar, SearchInput } from '@/components/filter-bar'
 
 export default function ClientDetailPage() {
@@ -24,8 +26,11 @@ export default function ClientDetailPage() {
   const { openShipment } = useShipmentModal()
   const [client, setClient] = useState<Client | null>(null)
   const [shipments, setShipments] = useState<Shipment[]>([])
+  const [pricing, setPricing] = useState<Shipment | null>(null) // «+ Цена» opened for this shipment
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
+  const [debt, setDebt] = useState(0)
+  const [paidBy, setPaidBy] = useState<Record<string, number>>({})
   const [activityYear, setActivityYear] = useState<string>('all')
   const [shipmentSearch, setShipmentSearch] = useState('')
 
@@ -102,11 +107,18 @@ export default function ClientDetailPage() {
   useEffect(() => {
     const supabase = createClient()
     const load = async () => {
-      const [{ data: c }, { data: sh }, { data: tr }] = await Promise.all([
+      const [{ data: c }, { data: sh }, { data: tr }, { data: pays }] = await Promise.all([
         supabase.from('clients').select('*').eq('id', id).single(),
-        supabase.from('shipments').select('id, container_number, container_size, origin, destination_station, destination_city, loading_date, departure_date, export_date, via_date, port, via, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, client_id, carrier:carriers(name)').eq('client_id', id).order('departure_date', { ascending: false }),
+        supabase.from('shipments').select('id, container_number, container_size, origin, destination_station, destination_city, loading_date, departure_date, export_date, via_date, port, via, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, client_id, price, carrier:carriers(name)').eq('client_id', id).order('departure_date', { ascending: false }),
         supabase.from('transactions').select('id, type, amount, date').eq('client_id', id).order('date', { ascending: false }),
+        // Payments for this client's shipments, counted in dollars the same way as Finance → Перевозки.
+        supabase.from('transactions').select('shipment_id, amount, currency, shipment_usd, shipment:shipments!inner(client_id)').eq('type', 'income').eq('shipment.client_id', id),
       ])
+      const paid: Record<string, number> = {}
+      for (const t of pays ?? []) paid[t.shipment_id!] = (paid[t.shipment_id!] ?? 0) + Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0))
+      // Current debt: what is still unpaid on every priced shipment of the client; overpayments do not offset other shipments.
+      setPaidBy(paid)
+      setDebt((sh ?? []).reduce((sum, s) => sum + (s.price == null ? 0 : Math.max(s.price - (paid[s.id] ?? 0), 0)), 0))
       setClient(c)
       setShipments((sh || []) as any)
       setTransactions((tr || []) as unknown as Transaction[])
@@ -206,6 +218,7 @@ export default function ClientDetailPage() {
 
   const q = shipmentSearch.trim().toLowerCase()
   const visibleShipments = shipments.filter(s => !q || [s.container_number, s.origin, s.destination_city, s.destination_station].some(v => v?.toLowerCase().includes(q)))
+  const usd = (n: number) => `$${n.toLocaleString('ru-RU')}`
   const month = (d?: Date | null) => d ? d.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '') : '—'
   const initials = client.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
 
@@ -380,7 +393,7 @@ export default function ClientDetailPage() {
           <StatCard icon={Ship} label="Всего перевозок" value={analytics.total} />
           <StatCard icon={CheckCircle2} label="Доставлено" value={analytics.delivered} />
           <StatCard icon={Truck} label="В пути" value={analytics.inTransit} />
-          <StatCard icon={Clock} label="Среднее время" value={`${analytics.avgDays} д`} />
+          <StatCard icon={HandCoins} label="Текущий долг" value={`$${debt.toLocaleString('ru-RU')}`} />
         </div>
       )}
 
@@ -461,26 +474,40 @@ export default function ClientDetailPage() {
             <thead className="max-md:hidden">
               <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
                 <th className="w-[150px] pl-4 pr-3">Контейнер</th>
-                <th className="w-[80px] pr-3">Размер</th>
-                <th className="pr-3">Маршрут</th>
-                <th className="w-[110px] pr-3">Загрузка</th>
-                <th className="w-[150px] pr-4 text-right">Статус</th>
+                <th className="w-[80px] pr-3 max-lg:hidden">Размер</th>
+                <th className="pr-3 max-lg:hidden">Маршрут</th>
+                <th className="w-[110px] pr-3 max-lg:hidden">Загрузка</th>
+                <th className="w-[130px] pr-3">Статус</th>
+                <th className="w-[110px] pr-3 text-right">Цена</th>
+                <th className="w-[110px] pr-3 text-right max-lg:hidden">Оплачено</th>
+                <th className="w-[110px] pr-4 text-right">Долг</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visibleShipments.map(s => {
                 const status = getShipmentStatus(s, client.is_russia)
+                // Same colours as Finance → Перевозки: paid green, part paid amber, nothing paid red; no price — no figure.
+                const price = (s as { price?: number | null }).price ?? null
+                const paid = paidBy[s.id] ?? 0
+                const owe = price == null ? null : price - paid
+                const oweCls = owe == null ? '' : owe <= 0 ? 'text-emerald-700' : paid > 0 ? 'text-amber-700' : 'text-red-600'
                 const route = `${s.origin || '?'} → ${s.destination_city || s.destination_station || '?'}`
                 return (
                   <tr key={s.id} onClick={() => openShipment(s.id)} className="h-11 cursor-pointer hover:bg-slate-50/70">
                     <td className="py-2.5 pl-4 pr-3">
                       <p className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{s.container_number || 'Без номера'}</p>
-                      <p className="mt-0.5 truncate text-[12px] text-slate-500 md:hidden">{route}</p>
+                      <p className="mt-0.5 truncate text-[12px] text-slate-500 lg:hidden">{route}</p>
                     </td>
-                    <td className="hidden pr-3 md:table-cell">{s.container_size ? <Chip>{s.container_size}ft</Chip> : <span className="text-slate-300">—</span>}</td>
-                    <td className="hidden truncate pr-3 text-slate-700 md:table-cell">{route}</td>
-                    <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 md:table-cell">{fmtDate(s.departure_date)}</td>
-                    <td className="whitespace-nowrap pr-4 text-right"><Chip tone={status.tone}>{status.label}</Chip></td>
+                    <td className="hidden pr-3 lg:table-cell">{s.container_size ? <Chip>{s.container_size}ft</Chip> : <span className="text-slate-300">—</span>}</td>
+                    <td className="hidden truncate pr-3 text-slate-700 lg:table-cell">{route}</td>
+                    <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 lg:table-cell">{fmtDate(s.departure_date)}</td>
+                    <td className="whitespace-nowrap pr-3 max-md:pr-4 max-md:text-right">
+                      <Chip tone={status.tone}>{status.label}</Chip>
+                      {owe != null && <p className={`mt-0.5 text-[12px] font-medium tabular-nums md:hidden ${oweCls}`}>{owe > 0 ? `долг ${usd(owe)}` : 'оплачено'}</p>}
+                    </td>
+                    <td className="hidden whitespace-nowrap pr-3 text-right tabular-nums text-slate-700 md:table-cell" onClick={price == null ? e => e.stopPropagation() : undefined}>{price == null ? <AddPriceButton onClick={() => setPricing(s)} /> : usd(price)}</td>
+                    <td className="hidden whitespace-nowrap pr-3 text-right tabular-nums text-slate-700 lg:table-cell">{paid ? usd(paid) : <span className="text-slate-300">—</span>}</td>
+                    <td className={`hidden whitespace-nowrap pr-4 text-right font-semibold tabular-nums md:table-cell ${oweCls}`}>{owe == null ? <span className="font-normal text-slate-300">—</span> : usd(Math.max(owe, 0))}</td>
                   </tr>
                 )
               })}
@@ -490,6 +517,13 @@ export default function ClientDetailPage() {
       </div>
     </div>
     {canEdit && chatOpen && <ClientChat client={client} onClose={() => setChatOpen(false)} />}
+    {pricing && <PriceDialog title="Цена клиенту" description="Сколько клиент платит за эту перевозку." field="price" row={pricing}
+      detail={[client.name, `загрузка ${fmtDate(pricing.departure_date)}`].join(' · ')} loadHints={async () => []} onClose={() => setPricing(null)}
+      onSaved={price => {
+        setShipments(r => r.map(x => (x.id === pricing.id ? { ...x, price } : x)))
+        setDebt(d => d + Math.max(price - (paidBy[pricing.id] ?? 0), 0))
+        setPricing(null)
+      }} />}
     </div>
   )
 }
