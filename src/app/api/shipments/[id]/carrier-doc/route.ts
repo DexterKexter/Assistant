@@ -1,16 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
-import { toEnglish } from '@/lib/english-doc'
+import { ownerCode } from '@/lib/cargo-requests'
 import { tgSendFile } from '@/lib/telegram'
 
-export const maxDuration = 120 // the translation
+// Carrier groups read English: the KZ border crossing by its Latin name.
+const BORDER: Record<string, string> = { 'Актау Порт': 'Aktau Port', 'Алтынколь': 'Altynkol', 'Сары-агаш': 'Saryagash', 'Темир-Баба': 'Temir-Baba' }
 
-// An invoice or packing list attached to a shipment is posted to its carrier's Telegram group as «Packing list», with an English copy.
+// An invoice or packing list attached to a shipment is posted to its carrier's Telegram group as it is, one file.
 // User session: RLS decides who may read the shipment and carrier.
 export async function POST(req: Request, ctx: RouteContext<'/api/shipments/[id]/carrier-doc'>) {
   const { id } = await ctx.params
   const { url } = await req.json()
   const supabase = await createClient()
-  const { data: s } = await supabase.from('shipments').select('container_number, excel_files, carrier:carriers(telegram_chat_id)').eq('id', id).maybeSingle()
+  const { data: s } = await supabase.from('shipments').select('container_number, container_type, destination_station, excel_files, carrier:carriers(telegram_chat_id)').eq('id', id).maybeSingle()
   // Only a file that really belongs to this shipment, so the route can't be used to relay arbitrary URLs.
   if (!s || !(s.excel_files as string[] | null)?.includes(url)) return new Response('not found', { status: 404 })
   const chat = (s.carrier as unknown as { telegram_chat_id: number | null } | null)?.telegram_chat_id
@@ -18,12 +19,10 @@ export async function POST(req: Request, ctx: RouteContext<'/api/shipments/[id]/
 
   const file = await fetch(url)
   if (!file.ok) return new Response('file not found', { status: 502 })
-  const original = { ext: new URL(url).pathname.match(/\.\w+$/)?.[0].toLowerCase() ?? '', bytes: new Uint8Array(await file.arrayBuffer()) }
-  // Not translated (an old .xls, the model is down): the carrier still gets the paper, as it is.
-  const doc = (await toEnglish(original.bytes, original.ext).catch(e => { console.error('carrier doc in English', e); return null })) ?? original
-  const name = `Packing list ${s.container_number ?? ''}`.trim()
-  // A PDF or photo is rebuilt as an .xlsx table: the carrier gets the original first, the English table after it.
-  if (doc.ext !== original.ext) await tgSendFile(chat, name + original.ext, original.bytes, `📦 ${name}`)
-  const res = await tgSendFile(chat, name + (doc.ext !== original.ext ? ' (English)' : '') + doc.ext, doc.bytes, doc.ext !== original.ext ? `🇬🇧 ${name} — English` : `📦 ${name}`)
+  const ext = new URL(url).pathname.match(/\.\w+$/)?.[0].toLowerCase() ?? ''
+  const name = `Packing List-Invoice ${s.container_number ?? ''}`.trim()
+  const border = s.destination_station && (BORDER[s.destination_station] ?? s.destination_station)
+  const caption = [`📦 Packing List/Invoice ${s.container_number ?? ''}`.trim(), [ownerCode(s.container_type), border && `Border: ${border}`].filter(Boolean).join(' · ')].filter(Boolean).join('\n')
+  const res = await tgSendFile(chat, name + ext, new Uint8Array(await file.arrayBuffer()), caption)
   return Response.json({ sent: res.ok })
 }
