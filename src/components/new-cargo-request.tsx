@@ -6,6 +6,7 @@ import { ContainerArt, containerTypeColor } from '@/components/container-art'
 import { SearchableSelect } from '@/components/searchable-select'
 import { createClient } from '@/lib/supabase/client'
 import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-requests'
+import { SaleSwitch } from '@/components/sale-switch'
 import { topValues, type Habit } from '@/lib/client-habits'
 import { nextHints, type RouteRow } from '@/lib/route-suggest'
 
@@ -249,8 +250,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
               <div>
                 <p className={labelCls}>Тип</p>
                 <div className="flex flex-wrap gap-1">{CONTAINER_TYPES.map(([v, cls]) => pill(v, draft.container_type === v, () => set('container_type', v), cls))}</div>
-                {/* Bought to sell on later, whatever the type: the carrier sees it as SOC. A second click clears it. */}
-                <div className="mt-1.5">{pill('На продажу · SOC', draft.for_sale === 'true', () => set('for_sale', draft.for_sale === 'true' ? '' : 'true'))}</div>
+                <SaleSwitch checked={draft.for_sale === 'true'} onChange={v => set('for_sale', v ? 'true' : '')} />
               </div>
               <div>
                 <p className={labelCls}>Доставка после таможни</p>

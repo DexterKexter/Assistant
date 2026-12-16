@@ -8,6 +8,7 @@ import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
 import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Clock, Calendar, Tag, Box, Anchor, ArrowRight, Copy } from 'lucide-react'
 import { Place } from '@/components/place'
+import { SaleSwitch } from '@/components/sale-switch'
 import { RoutePoint } from '@/components/shipment-route-point'
 import { shipmentDateBounds, shipmentDateError, type ShipmentDateField } from '@/lib/shipment-dates'
 import { CONTAINER_NUMBER_PATTERN, editContainerNumber } from '@/lib/container-number'
@@ -743,11 +744,7 @@ export default function ShipmentsPage() {
                           </button>
                         ))}
                       </div>
-                      {/* Bought to sell on later, whatever the type: the carrier sees it as SOC. A second click clears it. */}
-                      <button type="button" aria-pressed={newRow.for_sale === 'true'} onClick={() => setNew('for_sale', newRow.for_sale === 'true' ? '' : 'true')}
-                        className={`mt-1.5 h-7 rounded-full border text-[11px] font-medium transition-all px-2.5 ${newRow.for_sale === 'true' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'}`}>
-                        На продажу · SOC
-                      </button>
+                      <SaleSwitch checked={newRow.for_sale === 'true'} onChange={v => setNew('for_sale', v ? 'true' : '')} />
                     </div>
                     <div className="col-span-2">
                       <p className="text-[11px] text-slate-500 font-medium mb-1 uppercase tracking-wider">Дата загрузки</p>
