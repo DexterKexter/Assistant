@@ -58,6 +58,7 @@ export interface Shipment {
   container_number: string | null
   container_size: number | null
   container_type: string | null
+  for_sale?: boolean // bought to sell on: the carrier sees SOC
   cargo_description: string | null
   origin: string | null
   destination_station: string | null

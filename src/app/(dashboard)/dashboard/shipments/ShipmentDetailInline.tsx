@@ -276,6 +276,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
       container_number: shipment.container_number || '',
       container_size: shipment.container_size || '',
       container_type: shipment.container_type || '',
+      for_sale: shipment.for_sale ? 'true' : '',
       cargo_description: shipment.cargo_description || '',
       client_id: shipment.client_id || '',
       recipient_id: shipment.recipient_id || '',
@@ -362,6 +363,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
       if (key === 'is_completed') {
         newVal = !!val
       }
+      if (key === 'for_sale') newVal = val === 'true'
       if (key === 'client_id' || key === 'carrier_id' || key === 'truck_carrier_id' || key === 'recipient_id' || key === 'sender_id') {
         newVal = val === '' ? null : val
       }
@@ -641,6 +643,9 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                 displayValue={shipment.container_size ? `${shipment.container_size}ft` : '—'} />
               <EditField icon={<FileText className="w-3.5 h-3.5" />} label="Тип" field="container_type" type="select"
                 options={[...new Set([...CONTAINER_TYPES, ...(shipment.container_type ? [shipment.container_type] : [])])].map(t => ({ value: t, label: t }))} />
+              {/* Bought to sell on later, whatever the type: the carrier sees it as SOC. */}
+              <EditField icon={<FileText className="w-3.5 h-3.5" />} label="На продажу" field="for_sale" type="select"
+                options={[{ value: '', label: 'Нет' }, { value: 'true', label: 'Да · SOC' }]} displayValue={shipment.for_sale ? 'Да · SOC' : 'Нет'} />
               <EditField icon={<Package className="w-3.5 h-3.5" />} label="Груз" field="cargo_description" type="ref" refCategory="cargo" />
               {/* Latest status from the carrier's Telegram group (set by the bot), read-only. */}
               {!editing && shipment.tracking_status && (

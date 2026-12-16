@@ -82,7 +82,7 @@ export const stationEn = (station: string, nameEn?: string | null) => nameEn || 
 // No client name/phone: those stay inside STI Logistics.
 // SOC = shipper owned (we buy it / it is ours), COC = carrier owned (goes back to the line). Unknown types: nothing.
 const OWNER: Record<string, string> = { 'Выкупной': 'SOC', 'Собственный': 'SOC', 'Возвратный': 'COC', 'Sinorail': 'COC' }
-// «На продажу»: a Sinorail container we buy and sell on to Sinorail — ours while it travels, so SOC.
+// «На продажу»: a container we buy and sell on later (e.g. to Sinorail) — ours while it travels, so SOC.
 export const ownerCode = (type?: string | null, forSale?: boolean | null) => forSale ? 'SOC' : (type && OWNER[type]) || null
 // « · Выкупной» after a container in staff messages: the type as picked on the site.
 export const owned = (type?: string | null) => type ? ` · ${type}` : ''

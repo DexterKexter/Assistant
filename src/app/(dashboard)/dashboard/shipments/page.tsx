@@ -396,7 +396,7 @@ export default function ShipmentsPage() {
     const numFields = ['container_size', 'delivery_cost', 'price']
     for (const [k, v] of Object.entries(newRow)) {
       if (!v) continue
-      payload[k] = numFields.includes(k) ? Number(v) : v
+      payload[k] = numFields.includes(k) ? Number(v) : k === 'for_sale' ? v === 'true' : v
       if (k === 'client_id' || k === 'carrier_id' || k === 'recipient_id') {
         payload[k] = v || null
       }
@@ -743,6 +743,11 @@ export default function ShipmentsPage() {
                           </button>
                         ))}
                       </div>
+                      {/* Bought to sell on later, whatever the type: the carrier sees it as SOC. A second click clears it. */}
+                      <button type="button" aria-pressed={newRow.for_sale === 'true'} onClick={() => setNew('for_sale', newRow.for_sale === 'true' ? '' : 'true')}
+                        className={`mt-1.5 h-7 rounded-full border text-[11px] font-medium transition-all px-2.5 ${newRow.for_sale === 'true' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'}`}>
+                        На продажу · SOC
+                      </button>
                     </div>
                     <div className="col-span-2">
                       <p className="text-[11px] text-slate-500 font-medium mb-1 uppercase tracking-wider">Дата загрузки</p>
