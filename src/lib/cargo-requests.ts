@@ -53,6 +53,7 @@ export interface CargoRequest {
   carrier_provided_by?: string | null
   cargo_request_replies?: { id: string; author: string; text: string; created_at: string }[]
   container_type?: string | null
+  for_sale?: boolean | null
   transport?: 'rail' | 'truck' | null // delivery from customs to the destination city
   via?: string | null
   weight_kg?: number | string | null
@@ -81,17 +82,18 @@ export const stationEn = (station: string, nameEn?: string | null) => nameEn || 
 // No client name/phone: those stay inside STI Logistics.
 // SOC = shipper owned (we buy it / it is ours), COC = carrier owned (goes back to the line). Unknown types: nothing.
 const OWNER: Record<string, string> = { 'Выкупной': 'SOC', 'Собственный': 'SOC', 'Возвратный': 'COC', 'Sinorail': 'COC' }
-export const ownerCode = (type?: string | null) => (type && OWNER[type]) || null
+// «На продажу»: a Sinorail container we buy and sell on to Sinorail — ours while it travels, so SOC.
+export const ownerCode = (type?: string | null, forSale?: boolean | null) => forSale ? 'SOC' : (type && OWNER[type]) || null
 // « · Выкупной» after a container in staff messages: the type as picked on the site.
 export const owned = (type?: string | null) => type ? ` · ${type}` : ''
 
 export function carrierRequestText(r: {
-  request_number?: number; container_size: number; container_type?: string | null; container_owner?: string | null; weight_kg?: number | string | null
+  request_number?: number; container_size: number; container_type?: string | null; for_sale?: boolean | null; container_owner?: string | null; weight_kg?: number | string | null
   yard?: string | null; loading_date?: string | null; via?: string | null; shipper_phone?: string | null; maps_url?: string | null
 }): string {
   return [
     `🚛 STI Logistics${r.request_number ? ` — request #${r.request_number.toString().padStart(4, '0')}` : ''}`,
-    `📦 Pls provide 1x${r.container_size === 20 ? '20DC' : r.container_size === 45 ? '45HQ' : '40HQ'}${[r.container_owner, ownerCode(r.container_type)].filter(Boolean).map(x => ` · ${x}`).join('')}`,
+    `📦 Pls provide 1x${r.container_size === 20 ? '20DC' : r.container_size === 45 ? '45HQ' : '40HQ'}${[r.container_owner, ownerCode(r.container_type, r.for_sale)].filter(Boolean).map(x => ` · ${x}`).join('')}`,
     r.weight_kg && `⚖️ ${r.weight_kg} KG`,
     r.yard && `📍 ${r.yard} yard`,
     r.maps_url && `🗺 ${r.maps_url}`,

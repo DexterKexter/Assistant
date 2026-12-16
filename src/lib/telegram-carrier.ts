@@ -95,7 +95,7 @@ const kg = (n: number) => `${n.toLocaleString('ru-RU')} kg`
 
 type Request = {
   id: string; request_number: number; shipment_id: string | null; carrier_provided_at: string | null; container_number: string | null
-  client_id: string | null; container_size: number; container_type: string | null; origin: string | null; destination: string | null
+  client_id: string | null; container_size: number; container_type: string | null; for_sale: boolean; origin: string | null; destination: string | null
   carrier_id: string | null; sender_id: string | null; sender_name: string | null; loading_date: string | null
   created_by: string | null; sender: { name: string } | null
   port: string | null; transit: string | null; station: string | null; delivery_cost: number | null; price: number | null
@@ -110,7 +110,7 @@ async function ensureShipment(db: SupabaseClient, r: Request, container: string)
   let id = (opens ?? []).find(o => !(o.cargo_requests as unknown[] | null)?.length)?.id as string | undefined
   if (!id) {
     const { data, error } = await db.from('shipments').insert({
-      client_id: r.client_id, container_number: container, container_size: r.container_size, container_type: r.container_type,
+      client_id: r.client_id, container_number: container, container_size: r.container_size, container_type: r.container_type, for_sale: r.for_sale,
       origin: r.origin, port: r.port, via: r.transit, destination_station: r.station, destination_city: r.destination, delivery_cost: r.delivery_cost, price: r.price, carrier_id: r.carrier_id, sender_id: r.sender_id,
       sender_name: r.sender_name ?? r.sender?.name ?? null, manager_id: r.created_by,
       loading_date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date()), // the fact: the day the carrier reported it, not the request's planned date
@@ -216,7 +216,7 @@ type Cb = { id: string; data: string; from: { id: number; first_name?: string; l
 const stamp = (cb: Cb, footer: string) =>
   tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `${(cb.message.text ?? '').replace(/\n\n(Confirm|Подтвердить)\?$/, '')}\n\n${footer}` })
 
-const REQUEST_COLS = 'id, request_number, shipment_id, carrier_provided_at, container_number, client_id, container_size, container_type, origin, destination, carrier_id, sender_id, sender_name, loading_date, created_by, port, transit, station, delivery_cost, price, sender:senders(name)'
+const REQUEST_COLS = 'id, request_number, shipment_id, carrier_provided_at, container_number, client_id, container_size, container_type, for_sale, origin, destination, carrier_id, sender_id, sender_name, loading_date, created_by, port, transit, station, delivery_cost, price, sender:senders(name)'
 
 export async function providedButton(cb: Cb) {
   const [, action, author, number, container, tare] = cb.data.split(':')

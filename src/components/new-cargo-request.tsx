@@ -9,7 +9,7 @@ import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-re
 import { topValues, type Habit } from '@/lib/client-habits'
 import { nextHints, type RouteRow } from '@/lib/route-suggest'
 
-const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_name: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', container_owner: '', transport: '', via: '', cargo: '' }
+const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_name: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', for_sale: '', container_owner: '', transport: '', via: '', cargo: '' }
 const CONTAINER_TYPES = [
   ['Выкупной', 'bg-indigo-500 text-white border-indigo-500'], ['Возвратный', 'bg-amber-500 text-white border-amber-500'],
   ['Малшы', 'bg-violet-500 text-white border-violet-500'], ['Sinorail', 'bg-indigo-500 text-white border-indigo-500'],
@@ -162,7 +162,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
       const shipper_phone = draft.shipper_phone.trim() || null
       const { cargo, ...fields } = draft
       const row = {
-        ...fields, container_type: draft.container_type || null, client_id: draft.client_id || null, client_name: draft.client_name.trim(), container_number: draft.container_number || null,
+        ...fields, container_type: draft.container_type || null, for_sale: draft.container_type === 'Sinorail' && draft.for_sale === 'true', client_id: draft.client_id || null, client_name: draft.client_name.trim(), container_number: draft.container_number || null,
         loading_date: draft.loading_date || null, supplier: carrier?.name ?? null, carrier_id: draft.carrier_id || null,
         sender_id: null, sender_name: draft.sender_name || null, shipper_phone, weight_kg: draft.weight_kg ? Number(draft.weight_kg) : null,
         container_size: Number(draft.container_size), container_owner: draft.container_owner || null, transport: draft.transport || null,
@@ -249,6 +249,8 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
               <div>
                 <p className={labelCls}>Тип</p>
                 <div className="flex flex-wrap gap-1">{CONTAINER_TYPES.map(([v, cls]) => pill(v, draft.container_type === v, () => set('container_type', v), cls))}</div>
+                {/* Sinorail bought from the carrier to sell on: the carrier sees it as SOC. */}
+                {draft.container_type === 'Sinorail' && <div className="mt-1.5">{pill('На продажу · SOC', draft.for_sale === 'true', () => set('for_sale', draft.for_sale === 'true' ? '' : 'true'))}</div>}
               </div>
               <div>
                 <p className={labelCls}>Доставка после таможни</p>
@@ -309,7 +311,7 @@ export function NewCargoRequest({ onClose, onCreated, chat, habits = [], footer,
           {willPost && (
             <div>
               <p className={sectionCls}>Уйдёт в Telegram-группу перевозчика</p>
-              <pre className={`${cardCls} whitespace-pre-wrap break-words font-sans text-[13px] leading-snug text-slate-700`}>{carrierRequestText({ ...draft, via, container_size: Number(draft.container_size), yard: senderRef?.name_en || draft.sender_name, shipper_phone: draft.shipper_phone || senderRef?.phone, maps_url: senderRef?.maps_url })}</pre>
+              <pre className={`${cardCls} whitespace-pre-wrap break-words font-sans text-[13px] leading-snug text-slate-700`}>{carrierRequestText({ ...draft, for_sale: draft.container_type === 'Sinorail' && draft.for_sale === 'true', via, container_size: Number(draft.container_size), yard: senderRef?.name_en || draft.sender_name, shipper_phone: draft.shipper_phone || senderRef?.phone, maps_url: senderRef?.maps_url })}</pre>
             </div>
           )}
           {!editId && <p className="px-1 text-[12px] text-slate-500">Ссылка для настоящей отправки клиенту появится на следующем этапе.</p>}
