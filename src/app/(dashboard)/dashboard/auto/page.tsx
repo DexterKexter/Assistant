@@ -10,7 +10,7 @@ import { Chip, type ChipTone } from '@/components/chip'
 import { PhotoViewer } from '@/components/photo-viewer'
 import { StatCard } from '@/components/stat-card'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
-import { docLabel } from '@/lib/doc-label'
+import { docLabels } from '@/lib/doc-label'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { AUTO_STAGES, autoStage, autoStageDate, plates, plateText, type AutoStage } from '@/lib/auto-delivery'
@@ -375,7 +375,7 @@ export default function AutoPage() {
                     {docs.map((u, i) => (
                       <li key={u} className="flex items-center rounded-xl bg-slate-100 hover:bg-slate-200/70">
                         <a href={u} target="_blank" rel="noopener noreferrer" className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 px-3 text-[13px] font-medium text-slate-900">
-                          <FileText className="size-4 shrink-0 text-slate-500" aria-hidden="true" /><span className="truncate">{docLabel(u, i)}</span>
+                          <FileText className="size-4 shrink-0 text-slate-500" aria-hidden="true" /><span className="truncate">{docLabels(docs)[i]}</span>
                         </a>
                         <span className="shrink-0 pr-3 text-[11px] uppercase text-slate-500">{u.match(/\.(\w{2,4})(?:$|\?)/)?.[1]}</span>
                       </li>

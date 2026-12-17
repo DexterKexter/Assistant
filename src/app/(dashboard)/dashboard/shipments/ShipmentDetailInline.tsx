@@ -7,7 +7,7 @@ import { itemsTotal } from '@/lib/loading-sheet'
 import { fmtDate } from '@/lib/utils'
 import { ShipmentChecklist } from '@/components/shipment-checklist'
 import { PhotoViewer } from '@/components/photo-viewer'
-import { docLabel } from '@/lib/doc-label'
+import { docFileName, docLabels } from '@/lib/doc-label'
 import { ShipmentTimeline, type PlaceField, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
@@ -854,6 +854,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
       {tab === 'documents' && (() => {
         const photos = shipment.photos || []
         const excelFiles = shipment.excel_files || []
+        const labels = docLabels(excelFiles)
         const hasFiles = shipment.contract_pdf || (shipment as { contract?: { draft_pdf?: string | null } }).contract?.draft_pdf || excelFiles.length || shipment.packing_list?.length
         const curPhoto = photos[photoIdx] || null
         // Height: the tab fits one screen with the seal tiles above and the comment box below (300px = header, tabs, tiles, comments).
@@ -995,13 +996,13 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                 return (
                 <div key={i} className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2">
                   {isPdf ? (
-                    <button onClick={() => setPreviewPdf({ url, name: docLabel(url, i) })} className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
+                    <button onClick={() => setPreviewPdf({ url, name: labels[i] })} className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
                       <div className="w-7 h-6 rounded-md bg-gradient-to-b from-slate-100 to-slate-200 flex items-center justify-center shrink-0">
                         <FileText className="w-3 h-3 text-slate-500" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[12px] font-medium text-slate-800 truncate">{docLabel(url, i)}</p>
-                        <p className="text-[10px] text-slate-400">PDF</p>
+                        <p className="text-[12px] font-medium text-slate-800 truncate">{labels[i]}</p>
+                        <p className="text-[10px] text-slate-400 truncate">PDF · {docFileName(url)}</p>
                       </div>
                     </button>
                   ) : (
@@ -1010,14 +1011,14 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                       <FileText className="w-3 h-3 text-slate-500" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[12px] font-medium text-slate-800 truncate">{docLabel(url, i)}</p>
-                      <p className="text-[10px] text-slate-400">Файл</p>
+                      <p className="text-[12px] font-medium text-slate-800 truncate">{labels[i]}</p>
+                      <p className="text-[10px] text-slate-400 truncate">{docFileName(url)}</p>
                     </div>
                   </a>
                   )}
                   {canUploadDocs && (
                     <button onClick={async () => {
-                      if (!(await confirmDialog(`Удалить «${docLabel(url, i)}»?`))) return
+                      if (!(await confirmDialog(`Удалить «${labels[i]}»?`))) return
                       const supabase = createClient()
                       const newFiles = excelFiles.filter((_, j) => j !== i)
                       await supabase.from('shipments').update({ excel_files: newFiles.length ? newFiles : null }).eq('id', shipment.id)
@@ -1065,31 +1066,44 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                       </select>
                       {fileDocName && (
                         <label className={`flex items-center justify-center gap-1.5 w-full h-8 bg-indigo-50 rounded-lg text-[11px] font-medium text-indigo-600 hover:bg-indigo-100 transition-colors cursor-pointer ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                          <Upload className="w-3 h-3" /> {uploading ? 'Загрузка...' : 'Выбрать файл'}
-                          <input type="file" className="hidden" onChange={async (e) => {
-                            const file = e.target.files?.[0]
-                            if (!file || !shipment) return
+                          <Upload className="w-3 h-3" /> {uploading ? 'Загрузка...' : fileDocName === 'contract_pdf' ? 'Выбрать файл' : 'Выбрать файлы'}
+                          <input type="file" multiple={fileDocName !== 'contract_pdf'} className="hidden" onChange={async (e) => {
+                            const files = Array.from(e.target.files ?? [])
                             e.target.value = ''
-                            // Our own unsigned contract is not «the signed one»: it stays a draft until the client signs.
-                            if (fileDocName === 'contract_pdf' && await isOurUnsigned(file, (shipment as { contract?: { draft_pdf?: string | null } }).contract?.draft_pdf)) { alert(UNSIGNED_ERROR); return }
-                            setUploading(true)
+                            if (!files.length || !shipment) return
                             const supabase = createClient()
-                            const path = `${shipment.id}/files/${Date.now()}_${fileDocName}_${safeName(file.name)}`
-                            await supabase.storage.from('shipment-docs').upload(path, file)
-                            const { data: { publicUrl } } = supabase.storage.from('shipment-docs').getPublicUrl(path)
-
+                            const upload = async (file: File, n: number) => {
+                              const path = `${shipment.id}/files/${Date.now() + n}_${fileDocName}_${safeName(file.name)}`
+                              const { error } = await supabase.storage.from('shipment-docs').upload(path, file)
+                              return error ? null : supabase.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
+                            }
                             if (fileDocName === 'contract_pdf') {
-                              await supabase.from('shipments').update({ contract_pdf: publicUrl }).eq('id', shipment.id)
-                              setShipment({ ...shipment, contract_pdf: publicUrl })
+                              // Our own unsigned contract is not «the signed one»: it stays a draft until the client signs.
+                              if (await isOurUnsigned(files[0], (shipment as { contract?: { draft_pdf?: string | null } }).contract?.draft_pdf)) { alert(UNSIGNED_ERROR); return }
+                              setUploading(true)
+                              const publicUrl = await upload(files[0], 0)
+                              if (publicUrl) {
+                                await supabase.from('shipments').update({ contract_pdf: publicUrl }).eq('id', shipment.id)
+                                setShipment({ ...shipment, contract_pdf: publicUrl })
+                              }
                             } else {
-                              const newFiles = [...(shipment.excel_files || []), publicUrl]
+                              setUploading(true)
+                              // Several papers of one type at once (e.g. a few customs declarations): one row each, numbered in the list.
+                              const urls = (await Promise.all(files.map(upload))).filter((u): u is string => !!u)
+                              const before = shipment.excel_files || []
+                              const newFiles = [...before, ...urls]
                               // The file's type ticks its item in the checklist (date = today).
                               const mark = ({ excel: 'packing_at', invoice: 'invoice_at', bl: 'bl_at', requisites: 'requisites_at' } as Record<string, string>)[fileDocName]
-                              const patch = { excel_files: newFiles, ...(mark ? { [mark]: new Date().toLocaleDateString('sv-SE') } : {}) }
+                              const patch = { excel_files: newFiles, ...(mark && urls.length ? { [mark]: new Date().toLocaleDateString('sv-SE') } : {}) }
                               await supabase.from('shipments').update(patch).eq('id', shipment.id)
                               setShipment({ ...shipment, ...patch })
-                              // An invoice or packing list goes to the carrier's Telegram group as the packing list.
-                              if (fileDocName === 'invoice' || fileDocName === 'excel') fetch(`/api/shipments/${shipment.id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: publicUrl }) })
+                              // An invoice or packing list goes to the carrier's Telegram group. If one was already there,
+                              // the carrier is told this one replaces it and the previous file is no longer valid.
+                              if (fileDocName === 'invoice' || fileDocName === 'excel') {
+                                const replaces = before.some(u => /_(invoice|excel)_/i.test(u))
+                                for (const url of urls) await fetch(`/api/shipments/${shipment.id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, replaces }) }).catch(() => {})
+                              }
+                              if (urls.length < files.length) alert(`Не загрузилось файлов: ${files.length - urls.length} из ${files.length}`)
                             }
                             setUploading(false)
                             setShowFileUpload(false)

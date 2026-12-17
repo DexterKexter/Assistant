@@ -72,15 +72,17 @@ export default function CustomsJobsPage() {
     createClient().from('shipments').select(DECL_COLS).not('declarant_request_at', 'is', null).is('declaration_at', null)
       .order('declarant_request_at').limit(200).then(({ data }) => setDecls((data as unknown as Decl[]) ?? []))
   }, [selectedId, version])
-  // The declaration file goes into the shipment's documents; attaching it closes the card.
+  // The declaration files (one or several) go into the shipment's documents, labelled «Таможенная декларация N»; attaching them closes the card.
   const [uploading, setUploading] = useState<string | null>(null)
-  const declared = async (id: string, file: File) => {
+  const declared = async (id: string, files: File[]) => {
     setUploading(id); setError('')
-    const db = createClient(), path = `${id}/declaration/${Date.now()}_${safeName(file.name)}`
-    const up = await db.storage.from('shipment-docs').upload(path, file, { contentType: file.type || undefined })
+    const db = createClient()
+    const paths = files.map((f, n) => `${id}/declaration/${Date.now() + n}_${safeName(f.name)}`)
+    const ups = await Promise.all(files.map((f, n) => db.storage.from('shipment-docs').upload(paths[n], f, { contentType: f.type || undefined })))
+    const up = ups.find(u => u.error) ?? ups[0]
     const { data: s } = up.error ? { data: null } : await db.from('shipments').select('excel_files').eq('id', id).single()
     const { error } = up.error ? up : await db.from('shipments').update({
-      excel_files: [...(s?.excel_files ?? []), db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl],
+      excel_files: [...(s?.excel_files ?? []), ...paths.map(p => db.storage.from('shipment-docs').getPublicUrl(p).data.publicUrl)],
       declaration_at: new Date().toLocaleDateString('sv-SE'),
     }).eq('id', id)
     setUploading(null)
@@ -232,8 +234,8 @@ export default function CustomsJobsPage() {
                   <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-500">{days} дн.</span>
                   {canDeclare && (
                     <label className={cn('flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[12px] font-medium text-white hover:bg-slate-800', uploading === d.id && 'pointer-events-none opacity-60')}>
-                      <Paperclip className="size-3.5" /> {uploading === d.id ? 'Загружаем…' : 'Прикрепить декларацию'}
-                      <input type="file" className="hidden" accept=".pdf,.xls,.xlsx,.doc,.docx,image/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) declared(d.id, f) }} />
+                      <Paperclip className="size-3.5" /> {uploading === d.id ? 'Загружаем…' : 'Прикрепить декларации'}
+                      <input type="file" multiple className="hidden" accept=".pdf,.xls,.xlsx,.doc,.docx,image/*" onChange={e => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; if (fs.length) declared(d.id, fs) }} />
                     </label>
                   )}
                 </li>
