@@ -99,19 +99,21 @@ export default function CustomsJobsPage() {
   const setCorridor = (j: Job, v: Corridor | null) =>
     patchJob(j.id, v === 'green' && !j.release_date ? { customs_corridor: v, release_date: today() } : { customs_corridor: v }, 'Коридор')
   const setRelease = (id: string, d: string | null) => patchJob(id, { release_date: d }, 'Выпуск')
-  // «Выпущен»: a window to attach the release document; it goes into the shipment's files and sets the release date.
-  const [releasing, setReleasing] = useState<{ job: Job; date: string; file: File | null } | null>(null)
+  // «Выпущен»: a window to attach the release documents (one or several); they go into the shipment's files and set the release date.
+  const [releasing, setReleasing] = useState<{ job: Job; date: string; files: File[] } | null>(null)
   const [releaseSaving, setReleaseSaving] = useState(false)
   const release = async (e: FormEvent) => {
     e.preventDefault()
-    if (!releasing?.file) return
-    const { job, date, file } = releasing
+    if (!releasing?.files.length) return
+    const { job, date, files } = releasing
     setReleaseSaving(true); setError('')
-    const db = createClient(), path = `${job.id}/release/${Date.now()}_${safeName(file.name)}`
-    const up = await db.storage.from('shipment-docs').upload(path, file, { contentType: file.type || undefined })
+    const db = createClient()
+    const paths = files.map((f, n) => `${job.id}/release/${Date.now() + n}_${safeName(f.name)}`)
+    const ups = await Promise.all(files.map((f, n) => db.storage.from('shipment-docs').upload(paths[n], f, { contentType: f.type || undefined })))
+    const up = ups.find(u => u.error) ?? ups[0]
     const { data: s } = up.error ? { data: null } : await db.from('shipments').select('excel_files').eq('id', job.id).single()
     const { error } = up.error ? up : await db.from('shipments').update({
-      excel_files: [...(s?.excel_files ?? []), db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl],
+      excel_files: [...(s?.excel_files ?? []), ...paths.map(p => db.storage.from('shipment-docs').getPublicUrl(p).data.publicUrl)],
       release_date: date,
     }).eq('id', job.id)
     setReleaseSaving(false)
@@ -173,7 +175,7 @@ export default function CustomsJobsPage() {
       <input type="date" aria-label="Дата выпуска" value={j.release_date} onChange={e => setRelease(j.id, e.target.value || null)} className="absolute inset-0 cursor-pointer opacity-0" />
     </label>
   ) : canDeclare && st === 'customs' ? (
-    <button type="button" onClick={() => { setError(''); setReleasing({ job: j, date: today(), file: null }) }} title="Таможня выпустила груз — приложить документ о выпуске"
+    <button type="button" onClick={() => { setError(''); setReleasing({ job: j, date: today(), files: [] }) }} title="Таможня выпустила груз — приложить документ о выпуске"
       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50">
       <ShieldCheck aria-hidden="true" className="size-3.5 text-slate-400" />Выпущен
     </button>
@@ -378,17 +380,17 @@ export default function CustomsJobsPage() {
             <div className="space-y-3 px-5 py-4">
               <label className="block"><span className={label}>Дата выпуска</span><input type="date" required className={inp} value={releasing.date} onChange={e => setReleasing({ ...releasing, date: e.target.value })} /></label>
               <label className="block">
-                <span className={label}>Документ о выпуске *</span>
+                <span className={label}>Документы о выпуске *</span>
                 <span className="flex h-20 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 bg-white/60 px-3 text-[13px] text-slate-500 hover:border-indigo-300">
-                  {releasing.file ? <><FileText className="size-4 shrink-0 text-slate-600" /><span className="truncate text-slate-700">{releasing.file.name}</span></> : <><Paperclip className="size-4" />Выбрать файл</>}
+                  {releasing.files.length ? <><FileText className="size-4 shrink-0 text-slate-600" /><span className="truncate text-slate-700">{releasing.files.length === 1 ? releasing.files[0].name : `Файлов: ${releasing.files.length} · ${releasing.files.map(f => f.name).join(', ')}`}</span></> : <><Paperclip className="size-4" />Выбрать файлы</>}
                 </span>
-                <input type="file" required accept="image/*,.pdf,.doc,.docx,.xls,.xlsx" className="sr-only" onChange={e => setReleasing({ ...releasing, file: e.target.files?.[0] ?? null })} />
+                <input type="file" required multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx" className="sr-only" onChange={e => setReleasing({ ...releasing, files: Array.from(e.target.files ?? []) })} />
               </label>
               {error && <p role="alert" className="px-1 text-[13px] text-red-600">{error}</p>}
             </div>
             <div className="flex items-center gap-2 border-t border-white/60 bg-white/20 px-5 pt-3">
               <button type="button" onClick={() => setReleasing(null)} className="h-10 flex-1 rounded-xl border border-white/80 bg-white/60 text-[13px] font-medium text-slate-600 active:bg-white/90">Отмена</button>
-              <button type="submit" disabled={releaseSaving || !releasing.file} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 text-[13px] font-semibold text-white shadow-md shadow-indigo-500/25 active:bg-indigo-700 disabled:opacity-50">
+              <button type="submit" disabled={releaseSaving || !releasing.files.length} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 text-[13px] font-semibold text-white shadow-md shadow-indigo-500/25 active:bg-indigo-700 disabled:opacity-50">
                 <ShieldCheck className="size-3.5" /> {releaseSaving ? 'Сохраняем…' : 'Выпущен'}
               </button>
             </div>
