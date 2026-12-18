@@ -26,6 +26,27 @@ export function cleanItems(raw: unknown): { items: PackingItem[] } | { error: st
   return { items }
 }
 
+// The client types the list as plain text, one item per line: «Двигатели 120», «2 двери», «Капот 1, 35 кг».
+// A line with a quantity becomes a row; a line without one is kept as a note, so nothing the client wrote is lost.
+const N = String.raw`\d+(?:[.,]\d+)?`
+export function parseListText(text: string): { rows: { name: string; qty: string; weight_kg: string }[]; notes: string } {
+  const rows: { name: string; qty: string; weight_kg: string }[] = [], notes: string[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    let line = raw.trim().replace(/^[-–—•*]\s*/, '')
+    if (!line) continue
+    const w = line.match(new RegExp(String.raw`[\s,;]+(${N})\s*(?:кг|kg)\.?$`, 'i'))
+    if (w) line = line.slice(0, w.index).trim()
+    const end = line.match(new RegExp(String.raw`^(.*\S)[\s\-–—:=x×х]+(${N})\s*(?:шт|штук|pcs|pc|мест)?\.?$`, 'i'))
+    const start = end ? null : line.match(new RegExp(String.raw`^(${N})\s*(?:шт|штук|pcs|pc|x|×|х)?\.?\s+(.*\S)$`, 'i'))
+    const name = (end?.[1] ?? start?.[2] ?? '').replace(/[\s\-–—:=,;]+$/, ''), qty = end?.[2] ?? start?.[1]
+    if (name && qty && /\p{L}/u.test(name)) rows.push({ name, qty, weight_kg: w?.[1] ?? '' })
+    else notes.push(raw.trim())
+  }
+  return { rows, notes: notes.join('\n') }
+}
+export const listText = (items: { name: string; qty: number | string | null; weight_kg: number | string | null }[]) =>
+  items.map(i => [i.name, i.qty ?? ''].join(' ').trim() + (i.weight_kg != null && i.weight_kg !== '' ? `, ${i.weight_kg} кг` : '')).join('\n')
+
 export function itemsTotal(items: PackingItem[]) {
   return { rows: items.length, qty: items.reduce((s, i) => s + i.qty, 0), weight: items.reduce((s, i) => s + (i.weight_kg ?? 0), 0) }
 }
