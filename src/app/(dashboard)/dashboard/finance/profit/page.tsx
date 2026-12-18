@@ -2,8 +2,8 @@
 
 export const dynamic = 'force-dynamic'
 
-import { Fragment, useEffect, useState } from 'react'
-import { BadgeCheck, Container, Hourglass, ReceiptText, TrendingUp } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { BadgeCheck, ChevronRight, Container, Hourglass, ReceiptText, TrendingUp } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { useShipmentModal } from '@/lib/shipment-modal'
@@ -69,8 +69,10 @@ const stage = (s: Ship): { label: string; tone: ChipTone } =>
 //   strong — what the row is and what it earned (container number, margin, totals): 13 px semibold, slate-900
 //   body   — everything read along the row (client, price, every cost): 13 px regular, slate-700
 //   note   — second lines and captions: 12 px regular, slate-500
+// A month card's header is the same three, one size up (15 px) for the month name and its three figures.
 // Column headers are FilterBar-grade 12 px medium slate-500; an empty value is a pale dash.
 const strong = 'font-semibold text-slate-900', body = 'font-normal text-slate-700', note = 'text-[12px] font-normal text-slate-500'
+const containers = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'контейнер' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'контейнера' : 'контейнеров')
 const money = (n: number | null) => (n == null ? <span className="text-slate-300">—</span> : usd(n))
 // Cost columns from laptops up; «Доп.» and the loading date only where there is room.
 const wide = 'hidden lg:table-cell', extra = 'hidden xl:table-cell', dateCol = 'hidden 2xl:table-cell'
@@ -110,7 +112,7 @@ export default function ProfitPage() {
   const q = search.trim().toLowerCase()
   const tab = picked ?? (count('received') ? 'received' : 'expected') // opens on what there is to look at
   const rows = data.ships.filter(s => profitState(s) === tab && (!q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q))))
-  const sum = (f: (s: Ship) => number) => rows.reduce((t, s) => t + f(s), 0)
+  const months = [...Map.groupBy(rows, s => s.departure_date.slice(0, 7))] // rows come newest first, so do the months
   const noCustoms = data.ships.filter(s => profitState(s) !== 'unknown' && s.customs == null).length
 
   return (
@@ -137,109 +139,103 @@ export default function ProfitPage() {
         </ul>
       </section>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
-        <FilterBar className="border-b border-slate-100 px-4 py-3">
-          <FilterTabs label="Контейнеры" value={tab} onChange={setTab} options={[
-            { key: 'received', label: 'Оплачены', count: count('received') },
-            { key: 'expected', label: 'Ждём оплату', count: count('expected') },
-            { key: 'unknown', label: 'Не посчитано', count: count('unknown') },
-          ]} />
-          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент" />
-        </FilterBar>
-        {rows.length === 0 ? <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Контейнеров нет'}</p> : (
-          <table className="w-full table-fixed text-[13px]">
-            <colgroup>
-              <col className="md:w-[200px] lg:w-[150px] xl:w-[200px]" /><col className="hidden w-[110px] 2xl:table-column" /><col className="hidden md:table-column" />
-              <col className="hidden w-[110px] md:table-column lg:w-[96px] xl:w-[110px]" />
-              <col className="hidden w-[122px] lg:table-column" /><col className="hidden w-[108px] lg:table-column xl:w-[116px]" /><col className="hidden w-[100px] lg:table-column" /><col className="hidden w-[90px] xl:table-column" />
-              <col className="w-[150px] md:w-[120px] lg:w-[104px] xl:w-[120px]" />
-            </colgroup>
-            <thead className="max-md:hidden">
-              <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
-                <th className="!pl-4 text-left">Контейнер</th>
-                <th className={cn('text-left', dateCol)}>Загрузка</th>
-                <th className={cn('text-left', clientCol)}>Клиент</th>
-                <th className="text-right">Цена</th>
-                <th className={cn('text-right', wide)} title="Цена поставщика за доставку до Казахстана">Доставка до РК</th>
-                <th className={cn('text-right', wide)}>Растаможка</th>
-                <th className={cn('text-right', wide)} title="Доставка на авто до клиента">Авто</th>
-                <th className={cn('text-right', extra)} title="Доп. расходы">Доп.</th>
-                <th className="!pr-4 text-right">{tab === 'unknown' ? 'Чего нет' : 'Маржа'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rows.map((s, i) => {
-                const margin = (s.price ?? 0) - profitCost(s)
-                const ym = s.departure_date.slice(0, 7), inMonth = rows.filter(r => r.departure_date.slice(0, 7) === ym)
-                const newMonth = i === 0 || rows[i - 1].departure_date.slice(0, 7) !== ym
-                const st = stage(s), client = s.client?.name || 'Без клиента'
-                const paidNote = tab === 'expected' && s.paid > 0 ? `оплачено ${usd(s.paid)} из ${usd(s.price!)}` : null
-                const result = tab === 'unknown'
-                  ? <Chip tone="amber" className="align-middle">{profitGap(s)}</Chip>
-                  : <span className={cn(strong, 'max-md:text-[14px]', margin < 0 && 'text-red-600')}>{usd(margin)}</span>
-                return (
-                  <Fragment key={s.id}>
-                  {newMonth && (
-                    <tr className="bg-slate-50/80">
-                      {/* Hidden cells take no column, so the filler cells follow the same breakpoints as the columns: 2, 4, 7, 8, 9. */}
-                      <td colSpan={2} className="px-4 py-2 text-[12px] font-semibold text-slate-700 first-letter:uppercase">
-                        {new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}
-                        <span className={note}> · {inMonth.length}{tab !== 'unknown' && ` · маржа ${usd(inMonth.reduce((t, r) => t + (r.price ?? 0) - profitCost(r), 0))}`}</span>
-                      </td>
-                      <td colSpan={2} className="hidden md:table-cell" /><td colSpan={3} className="hidden lg:table-cell" />
-                      <td className="hidden xl:table-cell" /><td className="hidden 2xl:table-cell" />
-                    </tr>
-                  )}
-                  <tr onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
-                    <td className="py-3 pl-4 pr-2 md:px-4 md:py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex lg:hidden xl:flex"><Container className="size-4" aria-hidden="true" /></div>
-                        <div className="min-w-0">
-                          <p className={cn('whitespace-nowrap tabular-nums max-md:text-[14px]', strong, !s.container_number && 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
-                          <p className={cn('mt-1 truncate md:hidden', note)}>{client}</p>
-                          <Chip tone={st.tone} className="mt-0.5 max-md:hidden">{st.label}</Chip>
-                        </div>
-                      </div>
-                    </td>
-                    <td className={cn('whitespace-nowrap px-3 tabular-nums', body, dateCol)}>{fmtDate(s.departure_date)}</td>
-                    <td className={cn('px-3', clientCol)}>
-                      <p className={cn('truncate', body)}>{client}</p>
-                      {paidNote && <p className={cn('truncate', note)}>{paidNote}</p>}
-                    </td>
-                    <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums md:table-cell', body)}>{money(s.price)}</td>
-                    <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{money(s.delivery_cost || null)}</td>
-                    <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{s.customs == null && tab !== 'unknown' ? <Chip tone="amber" className="align-middle">нет суммы</Chip> : money(s.customs)}</td>
-                    <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>
-                      {money(s.truck_cost || null)}
-                      {!!s.additional_cost && <span className={cn('block xl:hidden', note)}>доп. {usd(s.additional_cost)}</span>}
-                    </td>
-                    <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, extra)}>{money(s.additional_cost || null)}</td>
-                    <td className="whitespace-nowrap py-3 pl-2 pr-4 text-right tabular-nums md:py-2.5 md:pl-3">
-                      {result}
-                      <span className="mt-1 block md:hidden"><Chip tone={st.tone}>{st.label}</Chip></span>
-                    </td>
+      <FilterBar>
+        <FilterTabs label="Контейнеры" value={tab} onChange={setTab} options={[
+          { key: 'received', label: 'Оплачены', count: count('received') },
+          { key: 'expected', label: 'Ждём оплату', count: count('expected') },
+          { key: 'unknown', label: 'Не посчитано', count: count('unknown') },
+        ]} />
+        <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент" />
+      </FilterBar>
+      {rows.length === 0 && <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Контейнеров нет'}</p>}
+
+      {/* One card per loading month: the header says what the month brought, the containers open on click.
+          Native <details>: the newest month starts open, a search opens every month it found something in. */}
+      {months.map(([ym, list], i) => {
+        const revenue = list.reduce((t, r) => t + (r.price ?? 0), 0), cost = list.reduce((t, r) => t + profitCost(r), 0)
+        return (
+          <details key={ym} open={i === 0 || !!q} className="group rounded-2xl bg-slate-100">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+              <div className="mr-auto flex items-center gap-2">
+                <ChevronRight className="size-4 shrink-0 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
+                <span className={cn('inline-block text-[15px] first-letter:uppercase', strong)}>{new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</span>
+                <span className={note}>{list.length} {containers(list.length)}</span>
+              </div>
+              {tab !== 'unknown' && (
+                <dl className="grid w-full grid-cols-3 gap-4 pl-6 md:flex md:w-auto md:gap-8 md:pl-0 md:text-right">
+                  <div><dt className={note}>Выручка</dt><dd className={cn('text-[15px] tabular-nums', body)}>{usd(revenue)}</dd></div>
+                  <div><dt className={note}>Затраты</dt><dd className={cn('text-[15px] tabular-nums', body)}>{usd(cost)}</dd></div>
+                  <div><dt className={note}>Прибыль</dt><dd className={cn('text-[15px] tabular-nums', strong, revenue < cost && 'text-red-600')}>{usd(revenue - cost)}</dd></div>
+                </dl>
+              )}
+            </summary>
+            <div className="mx-1.5 mb-1.5 overflow-hidden rounded-xl bg-white">
+              <table className="w-full table-fixed text-[13px]">
+                <colgroup>
+                  <col className="md:w-[200px] lg:w-[150px] xl:w-[200px]" /><col className="hidden w-[110px] 2xl:table-column" /><col className="hidden md:table-column" />
+                  <col className="hidden w-[110px] md:table-column lg:w-[96px] xl:w-[110px]" />
+                  <col className="hidden w-[122px] lg:table-column" /><col className="hidden w-[108px] lg:table-column xl:w-[116px]" /><col className="hidden w-[100px] lg:table-column" /><col className="hidden w-[90px] xl:table-column" />
+                  <col className="w-[150px] md:w-[120px] lg:w-[104px] xl:w-[120px]" />
+                </colgroup>
+                <thead className="max-md:hidden">
+                  <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
+                    <th className="!pl-4 text-left">Контейнер</th>
+                    <th className={cn('text-left', dateCol)}>Загрузка</th>
+                    <th className={cn('text-left', clientCol)}>Клиент</th>
+                    <th className="text-right">Цена</th>
+                    <th className={cn('text-right', wide)} title="Цена поставщика за доставку до Казахстана">Доставка до РК</th>
+                    <th className={cn('text-right', wide)}>Растаможка</th>
+                    <th className={cn('text-right', wide)} title="Доставка на авто до клиента">Авто</th>
+                    <th className={cn('text-right', extra)} title="Доп. расходы">Доп.</th>
+                    <th className="!pr-4 text-right">{tab === 'unknown' ? 'Чего нет' : 'Маржа'}</th>
                   </tr>
-                  </Fragment>
-                )
-              })}
-            </tbody>
-            {tab !== 'unknown' && (
-              <tfoot>
-                <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold text-slate-900 [&>td]:whitespace-nowrap [&>td]:px-3 [&>td]:py-3 [&>td]:text-right [&>td]:tabular-nums">
-                  <td className={cn('!pl-4 !text-left', note)}>Итого · {rows.length}</td>
-                  <td className={dateCol} /><td className={clientCol} />
-                  <td className="hidden md:table-cell">{usd(sum(s => s.price ?? 0))}</td>
-                  <td className={wide}>{usd(sum(s => s.delivery_cost ?? 0))}</td>
-                  <td className={wide}>{usd(sum(s => s.customs ?? 0))}</td>
-                  <td className={wide}>{usd(sum(s => s.truck_cost ?? 0))}</td>
-                  <td className={extra}>{usd(sum(s => s.additional_cost ?? 0))}</td>
-                  <td className="!pr-4">{usd(sum(s => (s.price ?? 0) - profitCost(s)))}</td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        )}
-      </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {list.map(s => {
+                    const margin = (s.price ?? 0) - profitCost(s)
+                    const st = stage(s), client = s.client?.name || 'Без клиента'
+                    const paidNote = tab === 'expected' && s.paid > 0 ? `оплачено ${usd(s.paid)} из ${usd(s.price!)}` : null
+                    const result = tab === 'unknown'
+                      ? <Chip tone="amber" className="align-middle">{profitGap(s)}</Chip>
+                      : <span className={cn(strong, 'max-md:text-[14px]', margin < 0 && 'text-red-600')}>{usd(margin)}</span>
+                    return (
+                      <tr key={s.id} onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
+                        <td className="py-3 pl-4 pr-2 md:px-4 md:py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex lg:hidden xl:flex"><Container className="size-4" aria-hidden="true" /></div>
+                            <div className="min-w-0">
+                              <p className={cn('whitespace-nowrap tabular-nums max-md:text-[14px]', strong, !s.container_number && 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
+                              <p className={cn('mt-1 truncate md:hidden', note)}>{client}</p>
+                              <Chip tone={st.tone} className="mt-0.5 max-md:hidden">{st.label}</Chip>
+                            </div>
+                          </div>
+                        </td>
+                        <td className={cn('whitespace-nowrap px-3 tabular-nums', body, dateCol)}>{fmtDate(s.departure_date)}</td>
+                        <td className={cn('px-3', clientCol)}>
+                          <p className={cn('truncate', body)}>{client}</p>
+                          {paidNote && <p className={cn('truncate', note)}>{paidNote}</p>}
+                        </td>
+                        <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums md:table-cell', body)}>{money(s.price)}</td>
+                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{money(s.delivery_cost || null)}</td>
+                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{s.customs == null && tab !== 'unknown' ? <Chip tone="amber" className="align-middle">нет суммы</Chip> : money(s.customs)}</td>
+                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>
+                          {money(s.truck_cost || null)}
+                          {!!s.additional_cost && <span className={cn('block xl:hidden', note)}>доп. {usd(s.additional_cost)}</span>}
+                        </td>
+                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, extra)}>{money(s.additional_cost || null)}</td>
+                        <td className="whitespace-nowrap py-3 pl-2 pr-4 text-right tabular-nums md:py-2.5 md:pl-3">
+                          {result}
+                          <span className="mt-1 block md:hidden"><Chip tone={st.tone}>{st.label}</Chip></span>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )
+      })}
     </div>
   )
 }
