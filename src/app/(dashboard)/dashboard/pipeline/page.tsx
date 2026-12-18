@@ -254,7 +254,7 @@ export default function PipelinePage() {
                       <Link href={card.href} draggable={false} onClick={e => openCard(e, card)} className="block overflow-hidden rounded-xl border border-slate-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-slate-300 hover:shadow-md">
                         <div className="flex items-start gap-2">
                           <p className="min-w-0 flex-1 truncate text-[13.5px] font-semibold leading-5 text-slate-900">{card.title}</p>
-                          {card.total !== undefined ? <Chip dark icon={Ship} title="Общее время в пути с загрузки">в пути {card.total} дн.</Chip> : card.size && <Chip>{card.size}</Chip>}
+                          {card.size && <Chip>{card.size}</Chip>}
                         </div>
                         {card.note && <p className="text-[11.5px] tabular-nums text-slate-400">{card.note}</p>}
                         <p className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-slate-800">
@@ -264,9 +264,8 @@ export default function PipelinePage() {
                         </p>
                         {card.mono && <p className="mt-2 truncate text-[12px] leading-[18px] text-slate-500"><span className="font-mono text-[13px] font-medium text-slate-800">{card.mono}</span>{card.kind && ` · ${card.kind}`}</p>}
                         {card.line && <p className="mt-2 flex items-center gap-1.5 text-[12px] leading-[18px] text-slate-600"><Package className="size-3.5 shrink-0 text-slate-400" aria-label="Товар" /><span className="truncate">{card.line}</span></p>}
-                        {(card.chip?.[2] || (card.total !== undefined && card.size)) && (
+                        {card.chip?.[2] && (
                           <p className="mt-2 flex gap-1.5">
-                            {card.total !== undefined && card.size && <Chip>{card.size}</Chip>}
                             {card.chip?.[2] && <Chip icon={card.chip[0]} title={`${card.chip[1]}: ${card.chip[2]}`} className="min-w-0 shrink">{card.chip[2]}</Chip>}
                                                       </p>
                         )}
@@ -274,6 +273,7 @@ export default function PipelinePage() {
                           <div className={cn('-mx-3 -mb-3 mt-3 flex items-center gap-1.5 px-3 py-1.5 text-white', { late: 'bg-red-600', soon: 'bg-orange-500', warn: 'bg-amber-500', ok: 'bg-emerald-600', plain: 'bg-slate-500' }[card.due.tone])}>
                             <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
                             <span className="text-[12px] font-bold tabular-nums">{card.due.date.slice(0, 5)}</span>
+                            {card.total !== undefined && <span title="Общее время в пути с загрузки" className="mx-auto inline-flex shrink-0 items-center gap-1 text-[12px] font-bold tabular-nums"><Ship className="size-3.5" aria-hidden="true" />{card.total} дн.</span>}
                             <span className="ml-auto inline-flex min-w-0 items-center gap-1 text-[12px] font-bold">
                               {createElement(card.due.tone === 'plain' ? Clock : dueIcon(card.due.days), { className: 'size-3.5 shrink-0', 'aria-hidden': true })}<span className="truncate first-letter:uppercase">{card.due.text}</span>
                             </span>
