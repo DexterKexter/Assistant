@@ -19,7 +19,7 @@ import { Chip } from '@/components/chip'
 
 // The board has no data of its own: every card is a cargo request or a shipment,
 // and its column is derived from that record. Dragging a shipment card just edits its dates.
-type Card = { id: string; stage?: Stage; note?: string; href: string; title: string; from: string; to: string; size?: string; mono?: string; kind?: string; line?: string; chip?: Fact; due?: { date: string; days: number; text: string; tone: 'late' | 'soon' | 'warn' | 'ok' | 'plain' } }
+type Card = { id: string; stage?: Stage; note?: string; href: string; title: string; from: string; to: string; size?: string; mono?: string; kind?: string; line?: string; chip?: Fact; total?: number; due?: { date: string; days: number; text: string; tone: 'late' | 'soon' | 'warn' | 'ok' | 'plain' } }
 // icon, what it means (tooltip), value
 type Fact = [typeof Ship, string, string | null | undefined]
 type Column = { key: string; title: string; hint?: string; icon: typeof Ship; cards: Card[]; total: number; more?: string }
@@ -169,6 +169,8 @@ export default function PipelinePage() {
           // At the border the card reads "where it stands → where it goes next".
           from: (atBorder ? s.destination_station : s.origin) || '—', to: s.destination_city || '—',
           size: s.container_size ? `${s.container_size} ft` : undefined, chip: chip[stage], due,
+          // Whole trip so far: from loading (or departure) to delivery or today. Not shown while still loading.
+          total: stage === 'loading' || !(s.loading_date || s.departure_date) ? undefined : days(s.loading_date || s.departure_date, s.delivery_date ? new Date(s.delivery_date).getTime() : now),
         }
       }
       // Stage names as everywhere else; the typical points sit under the title.
@@ -262,8 +264,11 @@ export default function PipelinePage() {
                         </p>
                         {card.mono && <p className="mt-2 truncate text-[12px] leading-[18px] text-slate-500"><span className="font-mono text-[13px] font-medium text-slate-800">{card.mono}</span>{card.kind && ` · ${card.kind}`}</p>}
                         {card.line && <p className="mt-2 flex items-center gap-1.5 text-[12px] leading-[18px] text-slate-600"><Package className="size-3.5 shrink-0 text-slate-400" aria-label="Товар" /><span className="truncate">{card.line}</span></p>}
-                        {card.chip?.[2] && (
-                          <p className="mt-2"><Chip icon={card.chip[0]} title={card.chip[1]}>{card.chip[2]}</Chip></p>
+                        {(card.chip?.[2] || card.total !== undefined) && (
+                          <p className="mt-2 flex flex-wrap gap-1.5">
+                            {card.chip?.[2] && <Chip icon={card.chip[0]} title={card.chip[1]}>{card.chip[2]}</Chip>}
+                            {card.total !== undefined && <Chip icon={Ship} title="Общее время в пути с загрузки">в пути {card.total} дн.</Chip>}
+                          </p>
                         )}
                         {card.due && (
                           <div className={cn('-mx-3 -mb-3 mt-3 flex items-center gap-1.5 px-3 py-1.5 text-white', { late: 'bg-red-600', soon: 'bg-orange-500', warn: 'bg-amber-500', ok: 'bg-emerald-600', plain: 'bg-slate-500' }[card.due.tone])}>
