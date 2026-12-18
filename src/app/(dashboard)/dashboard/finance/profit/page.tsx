@@ -68,8 +68,8 @@ const stage = (s: Ship): { label: string; tone: ChipTone } =>
 const money = (n: number | null) => (n == null ? <span className="text-slate-300">—</span> : usd(n))
 // Cost columns from laptops up; «Доп.» and the loading date only where there is room.
 const wide = 'hidden lg:table-cell', extra = 'hidden xl:table-cell', dateCol = 'hidden 2xl:table-cell'
-// Between 1024 and 1280 px the cost columns leave no room for the client: the name moves under the container number.
-const clientCol = 'hidden md:table-cell lg:hidden xl:table-cell'
+// The client always has its own column from tablets up; under the number only on phones.
+const clientCol = 'hidden md:table-cell'
 
 // Финансы → Прибыль: what the containers earned, split into money already received and money still expected. Admins only.
 export default function ProfitPage() {
@@ -143,10 +143,10 @@ export default function ProfitPage() {
         {rows.length === 0 ? <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Контейнеров нет'}</p> : (
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="md:w-[200px] lg:w-auto xl:w-[200px]" /><col className="hidden w-[110px] 2xl:table-column" /><col className="hidden md:table-column lg:hidden xl:table-column" />
-              <col className="hidden w-[110px] md:table-column" />
-              <col className="hidden w-[120px] lg:table-column" /><col className="hidden w-[116px] lg:table-column" /><col className="hidden w-[100px] lg:table-column" /><col className="hidden w-[90px] xl:table-column" />
-              <col className="w-[150px] md:w-[120px]" />
+              <col className="md:w-[200px] lg:w-[150px] xl:w-[200px]" /><col className="hidden w-[110px] 2xl:table-column" /><col className="hidden md:table-column" />
+              <col className="hidden w-[110px] md:table-column lg:w-[96px] xl:w-[110px]" />
+              <col className="hidden w-[122px] lg:table-column" /><col className="hidden w-[108px] lg:table-column xl:w-[116px]" /><col className="hidden w-[100px] lg:table-column" /><col className="hidden w-[90px] xl:table-column" />
+              <col className="w-[150px] md:w-[120px] lg:w-[104px] xl:w-[120px]" />
             </colgroup>
             <thead className="max-md:hidden">
               <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
@@ -175,22 +175,22 @@ export default function ProfitPage() {
                   <Fragment key={s.id}>
                   {newMonth && (
                     <tr className="bg-slate-50/80">
-                      {/* Hidden cells take no column, so the filler cells follow the same breakpoints as the columns: 2, 4, 6, 8, 9. */}
+                      {/* Hidden cells take no column, so the filler cells follow the same breakpoints as the columns: 2, 4, 7, 8, 9. */}
                       <td colSpan={2} className="px-4 py-2 text-[12px] font-semibold text-slate-600 first-letter:uppercase">
                         {new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}
                         <span className="font-normal text-slate-400"> · {inMonth.length}{tab !== 'unknown' && ` · маржа ${usd(inMonth.reduce((t, r) => t + (r.price ?? 0) - profitCost(r), 0))}`}</span>
                       </td>
-                      <td colSpan={2} className="hidden md:table-cell" /><td colSpan={2} className="hidden lg:table-cell" />
-                      <td colSpan={2} className="hidden xl:table-cell" /><td className="hidden 2xl:table-cell" />
+                      <td colSpan={2} className="hidden md:table-cell" /><td colSpan={3} className="hidden lg:table-cell" />
+                      <td className="hidden xl:table-cell" /><td className="hidden 2xl:table-cell" />
                     </tr>
                   )}
                   <tr onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
                     <td className="py-3 pl-4 pr-2 md:px-4 md:py-2.5">
                       <div className="flex items-center gap-2.5">
-                        <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex"><Container className="size-4" aria-hidden="true" /></div>
+                        <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex lg:hidden xl:flex"><Container className="size-4" aria-hidden="true" /></div>
                         <div className="min-w-0">
                           <p className={cn('whitespace-nowrap font-semibold tabular-nums max-md:text-[14px]', s.container_number ? 'text-slate-900' : 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
-                          <p className="mt-1 truncate text-slate-500 md:hidden lg:mt-0 lg:block lg:text-[12px] xl:hidden">{client}{paidNote && ` · ${paidNote}`}</p>
+                          <p className="mt-1 truncate text-slate-500 md:hidden">{client}</p>
                           <Chip tone={st.tone} className="mt-0.5 max-md:hidden">{st.label}</Chip>
                         </div>
                       </div>
