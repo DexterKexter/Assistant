@@ -260,7 +260,7 @@ export default function ProfitPage() {
           <li>«Получено» — клиент оплатил контейнер полностью. Частично оплаченные и неоплаченные — в «Ожидается».</li>
           <li>Общие расходы — расходы из «Операций» без контейнера, кроме растаможки и оплат поставщикам.</li>
           {noCustoms > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />У {noCustoms} контейнеров нет суммы растаможки (нет веса или веса нет в сетке) — их маржа завышена на её сумму.</li>}
-          {totals.unknown > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{totals.unknown} контейнеров без цены клиенту или поставщика. Им подставлена примерная цена «≈» — середина цен прошлых контейнеров с тем же маршрутом и размером. В карточки наверху примерные суммы не входят.</li>}
+          {totals.unknown > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{totals.unknown} контейнеров без цены клиенту или поставщика. Им подставлена примерная цена «≈» — середина цен контейнеров с тем же маршрутом и размером за три месяца до загрузки. В карточки наверху примерные суммы не входят.</li>}
           {notUsd > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{notUsd} расходов не в долларах — в сумму не вошли.</li>}
         </ul>
       </section>

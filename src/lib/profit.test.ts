@@ -15,12 +15,15 @@ assert.equal(profitGap(noPrice), 'нет цены клиенту')
 assert.equal(profitGap(noSupplier), 'нет цены поставщика')
 assert.deepEqual(profitTotals([paid, part, noPrice, noSupplier], 500), { received: 1500, expected: 1500, overheads: 500, net: 1000, unknown: 2 })
 
-const dubai = { origin: 'Дубай', destination_station: 'Актау Порт', container_size: 40 }
+const dubai = { origin: 'Дубай', destination_station: 'Актау Порт', container_size: 40, departure_date: '2026-12-10' }
 const est = priceEstimator([
-  { ...dubai, price: 16000, delivery_cost: 7000 }, { ...dubai, price: 17000, delivery_cost: 7400 }, { ...dubai, price: 30000, delivery_cost: null },
-  { ...dubai, destination_station: 'Сары-агаш', price: null, delivery_cost: 9000 },
+  { ...dubai, departure_date: '2026-10-01', price: 16000, delivery_cost: 7000 }, { ...dubai, departure_date: '2026-11-01', price: 17000, delivery_cost: 7400 },
+  { ...dubai, departure_date: '2026-12-01', price: 30000, delivery_cost: null },
+  { ...dubai, departure_date: '2026-11-20', destination_station: 'Сары-агаш', price: null, delivery_cost: 9000 },
+  { ...dubai, departure_date: '2023-02-01', price: 5000, delivery_cost: 2000 }, { ...dubai, departure_date: '2026-12-20', price: 99000, delivery_cost: 99000 },
 ])
-assert.deepEqual(est(dubai), { price: 17000, delivery_cost: 7400 }) // medians; the outlier 30000 does not pull the price up
+assert.deepEqual(est(dubai), { price: 17000, delivery_cost: 7400 }) // medians of the three months behind: 2023 and later loads stay out
 assert.deepEqual(est({ ...dubai, destination_station: 'Сары-агаш' }), { price: 17000, delivery_cost: 7400 }) // under 3 on the route → same origin and size
 assert.deepEqual(est({ ...dubai, container_size: 20 }), { price: null, delivery_cost: null })
+assert.deepEqual(est({ ...dubai, departure_date: '2025-06-01' }), { price: null, delivery_cost: null }) // nothing in its three months
 console.log('profit ok')
