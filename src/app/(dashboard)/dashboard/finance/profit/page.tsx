@@ -15,10 +15,11 @@ import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { cpKey } from '@/lib/counterparties'
 import { paidUsd } from '@/lib/supplier-debt'
 import { CUSTOMS_CATEGORY } from '@/lib/customs-debt'
-import { profitCost, profitGap, profitState, profitTotals, type ProfitShipment, type ProfitState } from '@/lib/profit'
+import { priceEstimator, profitCost, profitGap, profitState, profitTotals, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
 import { cn, fmtDate } from '@/lib/utils'
 
-type Ship = ProfitShipment & {
+type Ship = ProfitShipment & Route & {
+  guess: { price: number | null; delivery_cost: number | null } // what past containers like it cost
   id: string; container_number: string | null; client: { name: string } | null; customs_cost: number | null
   departure_date: string; arrival_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
@@ -32,7 +33,7 @@ async function load(): Promise<Data> {
   // Every loaded container. The database returns at most 1000 rows per request: read page by page.
   const ships: Ship[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('shipments').select('id, container_number, client:clients(name), price, delivery_cost, customs_cost, truck_cost, additional_cost, departure_date, arrival_date, delivery_date, is_completed')
+    const { data, error } = await db.from('shipments').select('id, container_number, origin, destination_station, container_size, client:clients(name), price, delivery_cost, customs_cost, truck_cost, additional_cost, departure_date, arrival_date, delivery_date, is_completed')
       .not('departure_date', 'is', null).order('departure_date', { ascending: false }).order('id').range(from, from + 999)
     if (error) throw error
     ships.push(...(data as unknown as Ship[]))
@@ -54,9 +55,10 @@ async function load(): Promise<Data> {
     const { data: est } = await db.rpc('customs_estimates', { ids: ships.slice(i, i + 500).map(x => x.id) })
     for (const e of (est as { id: string; amount: number }[] | null) ?? []) charge.set(e.id, Number(e.amount))
   }
+  const guess = priceEstimator(ships)
   const suppliers = new Set(carriers.data!.map(c => cpKey({ counterparty: c.name, client: null })))
   return {
-    ships: ships.map(x => ({ ...x, customs: charge.get(x.id) ?? x.customs_cost, paid: paid.get(x.id) ?? 0 })),
+    ships: ships.map(x => ({ ...x, customs: charge.get(x.id) ?? x.customs_cost, paid: paid.get(x.id) ?? 0, guess: guess(x) })),
     // Общие расходы: not tied to a container, not customs and not a supplier — those are already in the containers' costs.
     overheads: (exp.data as unknown as (Expense & { shipment_id: string | null })[]).filter(t => !t.shipment_id && t.category !== CUSTOMS_CATEGORY && !suppliers.has(cpKey(t))),
   }
@@ -79,6 +81,130 @@ const money = (n: number | null) => (n == null ? <span className="text-slate-300
 const wide = 'hidden lg:table-cell', extra = 'hidden xl:table-cell', dateCol = 'hidden 2xl:table-cell'
 // The client always has its own column from tablets up; under the number only on phones.
 const clientCol = 'hidden md:table-cell'
+
+// Money of one container. Missing prices are filled with the guess from past containers like it (approx = true);
+// null when even a guess is impossible.
+function calc(s: Ship) {
+  const revenue = s.price ?? s.guess.price, delivery = s.delivery_cost || s.guess.delivery_cost
+  if (revenue == null || !delivery) return null
+  return { revenue, cost: profitCost({ ...s, delivery_cost: delivery }), approx: profitState(s) === 'unknown' }
+}
+// A guessed amount is paler and wears «≈», so it is never read as a recorded one.
+const approx = (real: number | null, guess?: number | null) =>
+  real != null ? usd(real) : guess ? <span className="text-slate-400" title="Примерно, по прошлым контейнерам">≈ {usd(guess)}</span> : money(null)
+
+const STAGES = ['В пути', 'На границе', 'Доставлен'] as const
+
+// One card per loading month: the header says what the month brought, the containers open on click.
+// Native <details>; the rows are rendered only while the card is open — there are two thousand of them.
+function MonthCard({ ym, list, open, onOpen }: { ym: string; list: Ship[]; open: boolean; onOpen: (id: string) => void }) {
+  const [opened, setOpened] = useState(open)
+  const [search, setSearch] = useState('')
+  const [st, setSt] = useState<'all' | typeof STAGES[number]>('all')
+  const sums = list.map(calc).filter(c => c != null), guessed = sums.filter(c => c.approx).length, gaps = list.length - sums.length
+  const revenue = sums.reduce((t, c) => t + c.revenue, 0), cost = sums.reduce((t, c) => t + c.cost, 0)
+  const q = search.trim().toLowerCase(), pre = guessed ? '≈ ' : ''
+  const rows = list.filter(s => (st === 'all' || stage(s).label === st) && (!q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q))))
+  return (
+    <details open={opened || open} onToggle={e => setOpened(e.currentTarget.open)} className="group rounded-2xl bg-slate-100">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-3 p-4 [&::-webkit-details-marker]:hidden">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
+        <div className="mr-auto min-w-0">
+          <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</p>
+          <p className={cn('mt-0.5', note)}>{list.length} {containers(list.length)}{guessed > 0 && ` · ${guessed} примерно`}{gaps > 0 && ` · ${gaps} без цен`}</p>
+        </div>
+        {sums.length > 0 && (
+          // Fixed-width figures: the three numbers stand in the same place on every card, so months compare by eye.
+          <dl className="order-last grid w-full grid-cols-3 gap-3 lg:order-none lg:flex lg:w-auto lg:gap-0 lg:divide-x lg:divide-slate-200">
+            {([['Выручка', Banknote, revenue], ['Затраты', ReceiptText, cost], ['Прибыль', TrendingUp, revenue - cost]] as const).map(([label, Icon, value], k) => (
+              <div key={label} className="lg:w-[148px] lg:px-4 lg:text-right">
+                <dt className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500 lg:justify-end"><Icon className="size-3.5" aria-hidden="true" />{label}</dt>
+                <dd className={cn('mt-0.5 whitespace-nowrap font-heading leading-6 tracking-tight tabular-nums', k < 2 ? 'text-[15px] font-semibold text-slate-600' : 'text-[18px] font-bold text-slate-900', value < 0 && 'text-red-600')}>{pre}{usd(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <ChevronDown className="size-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      {(opened || open) && (
+        <div className="mx-1.5 mb-1.5 overflow-hidden rounded-xl bg-white">
+          <FilterBar className="border-b border-slate-100 px-4 py-3">
+            <FilterTabs label="Этап" value={st} onChange={setSt} options={[
+              { key: 'all', label: 'Все', count: list.length },
+              ...STAGES.map(k => ({ key: k, label: k, count: list.filter(s => stage(s).label === k).length })),
+            ]} />
+            <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент" />
+          </FilterBar>
+          {rows.length === 0 ? <p className="px-6 py-10 text-center text-[13px] font-medium text-slate-500">Ничего не найдено</p> : (
+            <table className="w-full table-fixed text-[13px]">
+          <colgroup>
+            <col className="md:w-[200px] lg:w-[150px] xl:w-[200px]" /><col className="hidden w-[110px] 2xl:table-column" /><col className="hidden md:table-column" />
+            <col className="hidden w-[110px] md:table-column lg:w-[96px] xl:w-[110px]" />
+            <col className="hidden w-[122px] lg:table-column" /><col className="hidden w-[108px] lg:table-column xl:w-[116px]" /><col className="hidden w-[100px] lg:table-column" /><col className="hidden w-[90px] xl:table-column" />
+            <col className="w-[150px] md:w-[120px] lg:w-[104px] xl:w-[120px]" />
+          </colgroup>
+          <thead className="max-md:hidden">
+            <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
+              <th className="!pl-4 text-left">Контейнер</th>
+              <th className={cn('text-left', dateCol)}>Загрузка</th>
+              <th className={cn('text-left', clientCol)}>Клиент</th>
+              <th className="text-right">Цена</th>
+              <th className={cn('text-right', wide)} title="Цена поставщика за доставку до Казахстана">Доставка до РК</th>
+              <th className={cn('text-right', wide)}>Растаможка</th>
+              <th className={cn('text-right', wide)} title="Доставка на авто до клиента">Авто</th>
+              <th className={cn('text-right', extra)} title="Доп. расходы">Доп.</th>
+              <th className="!pr-4 text-right">Маржа</th>
+            </tr>
+          </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map(s => {
+                  const c = calc(s), margin = c ? c.revenue - c.cost : 0
+                  const st = stage(s), client = s.client?.name || 'Без клиента'
+                  const unknown = profitState(s) === 'unknown'
+                  const paidNote = !unknown && s.paid > 0 && s.paid < s.price! ? `оплачено ${usd(s.paid)} из ${usd(s.price!)}` : null
+                  const result = !c
+                    ? <Chip tone="amber" className="align-middle">{profitGap(s)}</Chip>
+                    : <span className={cn('max-md:text-[14px]', c.approx ? 'font-medium text-slate-500' : strong, margin < 0 && 'text-red-600')}>{c.approx && '≈ '}{usd(margin)}</span>
+                  return (
+              <tr key={s.id} onClick={() => onOpen(s.id)} className="cursor-pointer hover:bg-slate-50/70">
+                <td className="py-3 pl-4 pr-2 md:px-4 md:py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex lg:hidden xl:flex"><Container className="size-4" aria-hidden="true" /></div>
+                    <div className="min-w-0">
+                      <p className={cn('whitespace-nowrap tabular-nums max-md:text-[14px]', strong, !s.container_number && 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
+                      <p className={cn('mt-1 truncate md:hidden', note)}>{client}</p>
+                      <Chip tone={st.tone} className="mt-0.5 max-md:hidden">{st.label}</Chip>
+                    </div>
+                  </div>
+                </td>
+                <td className={cn('whitespace-nowrap px-3 tabular-nums', body, dateCol)}>{fmtDate(s.departure_date)}</td>
+                <td className={cn('px-3', clientCol)}>
+                  <p className={cn('truncate', body)}>{client}</p>
+                  {paidNote && <p className={cn('truncate', note)}>{paidNote}</p>}
+                </td>
+                <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums md:table-cell', body)}>{approx(s.price, c?.revenue)}</td>
+                <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{approx(s.delivery_cost || null, s.guess.delivery_cost)}</td>
+                <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{s.customs == null && !unknown ? <Chip tone="amber" className="align-middle">нет суммы</Chip> : money(s.customs)}</td>
+                <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>
+                  {money(s.truck_cost || null)}
+                  {!!s.additional_cost && <span className={cn('block xl:hidden', note)}>доп. {usd(s.additional_cost)}</span>}
+                </td>
+                <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, extra)}>{money(s.additional_cost || null)}</td>
+                <td className="whitespace-nowrap py-3 pl-2 pr-4 text-right tabular-nums md:py-2.5 md:pl-3">
+                  {result}
+                  <span className="mt-1 block md:hidden"><Chip tone={st.tone}>{st.label}</Chip></span>
+                </td>
+              </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </details>
+  )
+}
 
 // Финансы → Прибыль: what the containers earned, split into money already received and money still expected. Admins only.
 export default function ProfitPage() {
@@ -134,7 +260,7 @@ export default function ProfitPage() {
           <li>«Получено» — клиент оплатил контейнер полностью. Частично оплаченные и неоплаченные — в «Ожидается».</li>
           <li>Общие расходы — расходы из «Операций» без контейнера, кроме растаможки и оплат поставщикам.</li>
           {noCustoms > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />У {noCustoms} контейнеров нет суммы растаможки (нет веса или веса нет в сетке) — их маржа завышена на её сумму.</li>}
-          {totals.unknown > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{totals.unknown} контейнеров без цены клиенту или поставщика — в прибыль не вошли.</li>}
+          {totals.unknown > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{totals.unknown} контейнеров без цены клиенту или поставщика. Им подставлена примерная цена «≈» — середина цен прошлых контейнеров с тем же маршрутом и размером. В карточки наверху примерные суммы не входят.</li>}
           {notUsd > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{notUsd} расходов не в долларах — в сумму не вошли.</li>}
         </ul>
       </section>
@@ -144,107 +270,13 @@ export default function ProfitPage() {
           { key: 'all', label: 'Все', count: data.ships.length },
           { key: 'received', label: 'Оплачены', count: count('received') },
           { key: 'expected', label: 'Ждём оплату', count: count('expected') },
-          { key: 'unknown', label: 'Не посчитано', count: count('unknown') },
+          { key: 'unknown', label: 'Без цен', count: count('unknown') },
         ]} />
         <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент" />
       </FilterBar>
       {rows.length === 0 && <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Контейнеров нет'}</p>}
 
-      {/* One card per loading month: the header says what the month brought, the containers open on click.
-          Native <details>: the newest month starts open, a search opens every month it found something in. */}
-      {months.map(([ym, list], i) => {
-        // The figures count only containers that have both prices; the rest are named in the note, not added as zeros.
-        const counted = list.filter(r => profitState(r) !== 'unknown'), gaps = list.length - counted.length
-        const revenue = counted.reduce((t, r) => t + (r.price ?? 0), 0), cost = counted.reduce((t, r) => t + profitCost(r), 0)
-        return (
-          <details key={ym} open={i === 0 || !!q} className="group rounded-2xl bg-slate-100">
-            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-3 p-4 [&::-webkit-details-marker]:hidden">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
-              <div className="mr-auto min-w-0">
-                <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</p>
-                <p className={cn('mt-0.5', note)}>{list.length} {containers(list.length)}{gaps > 0 && (counted.length ? ` · ${gaps} не посчитано` : ' · нет цен, не посчитано')}</p>
-              </div>
-              {counted.length > 0 && (
-                // Fixed-width figures: the three numbers stand in the same place on every card, so months compare by eye.
-                <dl className="order-last grid w-full grid-cols-3 gap-3 lg:order-none lg:flex lg:w-auto lg:gap-0 lg:divide-x lg:divide-slate-200">
-                  {([['Выручка', Banknote, revenue], ['Затраты', ReceiptText, cost], ['Прибыль', TrendingUp, revenue - cost]] as const).map(([label, Icon, value], k) => (
-                    <div key={label} className="lg:w-[136px] lg:px-4 lg:text-right">
-                      <dt className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500 lg:justify-end"><Icon className="size-3.5" aria-hidden="true" />{label}</dt>
-                      <dd className={cn('mt-0.5 font-heading leading-6 tracking-tight tabular-nums', k < 2 ? 'text-[15px] font-semibold text-slate-600' : 'text-[18px] font-bold text-slate-900', value < 0 && 'text-red-600')}>{usd(value)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-              <ChevronDown className="size-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
-            </summary>
-            <div className="mx-1.5 mb-1.5 overflow-hidden rounded-xl bg-white">
-              <table className="w-full table-fixed text-[13px]">
-                <colgroup>
-                  <col className="md:w-[200px] lg:w-[150px] xl:w-[200px]" /><col className="hidden w-[110px] 2xl:table-column" /><col className="hidden md:table-column" />
-                  <col className="hidden w-[110px] md:table-column lg:w-[96px] xl:w-[110px]" />
-                  <col className="hidden w-[122px] lg:table-column" /><col className="hidden w-[108px] lg:table-column xl:w-[116px]" /><col className="hidden w-[100px] lg:table-column" /><col className="hidden w-[90px] xl:table-column" />
-                  <col className="w-[150px] md:w-[120px] lg:w-[104px] xl:w-[120px]" />
-                </colgroup>
-                <thead className="max-md:hidden">
-                  <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
-                    <th className="!pl-4 text-left">Контейнер</th>
-                    <th className={cn('text-left', dateCol)}>Загрузка</th>
-                    <th className={cn('text-left', clientCol)}>Клиент</th>
-                    <th className="text-right">Цена</th>
-                    <th className={cn('text-right', wide)} title="Цена поставщика за доставку до Казахстана">Доставка до РК</th>
-                    <th className={cn('text-right', wide)}>Растаможка</th>
-                    <th className={cn('text-right', wide)} title="Доставка на авто до клиента">Авто</th>
-                    <th className={cn('text-right', extra)} title="Доп. расходы">Доп.</th>
-                    <th className="!pr-4 text-right">{tab === 'unknown' ? 'Чего нет' : 'Маржа'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {list.map(s => {
-                    const margin = (s.price ?? 0) - profitCost(s)
-                    const st = stage(s), client = s.client?.name || 'Без клиента'
-                    const unknown = profitState(s) === 'unknown'
-                    const paidNote = !unknown && s.paid > 0 && s.paid < s.price! ? `оплачено ${usd(s.paid)} из ${usd(s.price!)}` : null
-                    const result = unknown
-                      ? <Chip tone="amber" className="align-middle">{profitGap(s)}</Chip>
-                      : <span className={cn(strong, 'max-md:text-[14px]', margin < 0 && 'text-red-600')}>{usd(margin)}</span>
-                    return (
-                      <tr key={s.id} onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
-                        <td className="py-3 pl-4 pr-2 md:px-4 md:py-2.5">
-                          <div className="flex items-center gap-2.5">
-                            <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex lg:hidden xl:flex"><Container className="size-4" aria-hidden="true" /></div>
-                            <div className="min-w-0">
-                              <p className={cn('whitespace-nowrap tabular-nums max-md:text-[14px]', strong, !s.container_number && 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
-                              <p className={cn('mt-1 truncate md:hidden', note)}>{client}</p>
-                              <Chip tone={st.tone} className="mt-0.5 max-md:hidden">{st.label}</Chip>
-                            </div>
-                          </div>
-                        </td>
-                        <td className={cn('whitespace-nowrap px-3 tabular-nums', body, dateCol)}>{fmtDate(s.departure_date)}</td>
-                        <td className={cn('px-3', clientCol)}>
-                          <p className={cn('truncate', body)}>{client}</p>
-                          {paidNote && <p className={cn('truncate', note)}>{paidNote}</p>}
-                        </td>
-                        <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums md:table-cell', body)}>{money(s.price)}</td>
-                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{money(s.delivery_cost || null)}</td>
-                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{s.customs == null && !unknown ? <Chip tone="amber" className="align-middle">нет суммы</Chip> : money(s.customs)}</td>
-                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>
-                          {money(s.truck_cost || null)}
-                          {!!s.additional_cost && <span className={cn('block xl:hidden', note)}>доп. {usd(s.additional_cost)}</span>}
-                        </td>
-                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, extra)}>{money(s.additional_cost || null)}</td>
-                        <td className="whitespace-nowrap py-3 pl-2 pr-4 text-right tabular-nums md:py-2.5 md:pl-3">
-                          {result}
-                          <span className="mt-1 block md:hidden"><Chip tone={st.tone}>{st.label}</Chip></span>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        )
-      })}
+      {months.map(([ym, list], i) => <MonthCard key={ym} ym={ym} list={list} open={i === 0 || !!q} onOpen={openShipment} />)}
     </div>
   )
 }
