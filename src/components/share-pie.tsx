@@ -6,7 +6,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 const SLICES = ['#4f46e5', '#0d9488', '#f59e0b', '#db2777', '#0284c7']
 const REST = '#cbd5e1'
 
-// What a total consists of: a ring with the total inside, the five biggest parts and everything else named under it.
+// What a total consists of: a ring with the total inside, the five biggest parts and everything else named beside it.
 export function SharePie({ title, rows, empty, format }: { title: string; rows: { name: string; sum: number }[]; empty: string; format: (n: number) => string }) {
   const sorted = rows.filter(r => r.sum > 0).sort((a, b) => b.sum - a.sum)
   const all = sorted.reduce((t, r) => t + r.sum, 0)
@@ -17,10 +17,10 @@ export function SharePie({ title, rows, empty, format }: { title: string; rows: 
   ]
   const share = (n: number) => { const p = (n / all) * 100; return p < 1 ? '<1%' : `${Math.round(p)}%` }
   return (
-    <section className="rounded-2xl border border-slate-200/70 bg-white p-4">
+    <section className="flex h-full flex-col rounded-2xl border border-slate-200/70 bg-white p-4">
       <h2 className="mb-3 text-[13px] font-semibold text-slate-900">{title}</h2>
-      {slices.length === 0 ? <p className="py-16 text-center text-[13px] text-slate-500">{empty}</p> : (
-        <div className="flex flex-col items-center gap-3">
+      {slices.length === 0 ? <p className="flex flex-1 items-center justify-center py-10 text-[13px] text-slate-500">{empty}</p> : (
+        <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
           <div className="relative size-[180px] shrink-0">
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
               <span className="font-heading text-[17px] font-bold tabular-nums text-slate-900">{format(all)}</span>
@@ -35,7 +35,7 @@ export function SharePie({ title, rows, empty, format }: { title: string; rows: 
               </PieChart>
             </ResponsiveContainer>
           </div>
-          <ul className="w-full min-w-0">
+          <ul className="w-full min-w-0 flex-1">
             {slices.map(r => (
               <li key={r.name} className="flex items-center gap-2.5 py-1.5 text-[13px]">
                 <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: r.color }} aria-hidden="true" />

@@ -15,7 +15,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Plus, Users, Wallet } from 'lucide-react'
+import Link from 'next/link'
+import { Plus, Users } from 'lucide-react'
 import { TRANSACTION_CATEGORIES, type Client, type Shipment } from '@/types/database'
 import { StatCard } from '@/components/stat-card'
 import { PageHeader, PageAction, PageActionLink } from '@/components/page-header'
@@ -93,7 +94,6 @@ export default function FinancePage() {
     <div className="space-y-5 pb-6">
       <FinanceTabs />
       <PageHeader title="Финансы">
-        <PageActionLink href="/dashboard/finance/accounts" icon={Wallet}>Счета</PageActionLink>
         <PageActionLink href="/dashboard/finance/counterparties" icon={Users}>Контрагенты</PageActionLink>
         <Dialog open={addOpen} onOpenChange={setAddOpen}>
           <DialogTrigger render={<PageAction icon={Plus}>Новая операция</PageAction>} />
@@ -143,20 +143,29 @@ export default function FinancePage() {
 
       {/* The accounts and what is on each now; a click opens the account with its operations. */}
       {accounts.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {accounts.map(a => (
-            <StatCard key={a.id} icon={accountIcon(icons[a.kind])} label={a.name} value={money(a.balance, a.currency)} onClick={() => router.push(`/dashboard/finance/accounts/${a.id}`)} />
-          ))}
-        </div>
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[13px] font-semibold text-slate-900">Счета</h2>
+            <Link href="/dashboard/finance/accounts" className="text-[13px] font-medium text-slate-500 hover:text-slate-900">Все счета</Link>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {accounts.map(a => (
+              <StatCard key={a.id} icon={accountIcon(icons[a.kind])} label={a.name} value={money(a.balance, a.currency)} onClick={() => router.push(`/dashboard/finance/accounts/${a.id}`)} />
+            ))}
+          </div>
+        </section>
       )}
 
       {/* The picture of the money: by month, who pays us, what we spend on. */}
       {transactions.length > 0 && (
-        <div className="grid items-start gap-3 lg:grid-cols-3">
+        <section className="space-y-3 rounded-2xl bg-slate-100 p-3">
+          <h2 className="px-1 pt-1 text-[13px] font-semibold text-slate-900">Приходы и расходы</h2>
           <MonthlyChart rows={inUsd} currency="USD" />
-          <SharePie title="Приходы: от кого" rows={shares('income', t => t.counterparty || t.client?.name || 'Без названия')} empty="Приходов пока нет" format={usd} />
-          <SharePie title="Расходы по категориям" rows={shares('expense', t => t.category || 'Без категории')} empty="Расходов пока нет" format={usd} />
-        </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <SharePie title="Приходы: от кого" rows={shares('income', t => t.counterparty || t.client?.name || 'Без названия')} empty="Приходов пока нет" format={usd} />
+            <SharePie title="Расходы по категориям" rows={shares('expense', t => t.category || 'Без категории')} empty="Расходов пока нет" format={usd} />
+          </div>
+        </section>
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
