@@ -27,7 +27,7 @@ type Column = { key: string; title: string; hint?: string; icon: typeof Ship; ca
 const LIMIT = 15
 const DELIVERED_DAYS = 14
 // Days a card may stay in the column before its strip turns red; set by the owner.
-const MAX_DAYS: Partial<Record<Stage, number>> = { export: 25, transit: 10 }
+const MAX_DAYS: Partial<Record<Stage, number>> = { export: 25, transit: 10, border: 3, customs: 5 }
 const DAY = 86400000
 
 // The later it is, the louder the icon.
