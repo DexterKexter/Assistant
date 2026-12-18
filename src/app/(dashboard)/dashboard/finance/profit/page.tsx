@@ -107,6 +107,10 @@ const FLOW_TONES: Record<keyof typeof FLOW_LABELS, ChipTone> = { clients: 'green
 // Real money of one month: the header says what came in, what went out and what is left; the operations open on click.
 function MoneyCard({ ym, m, ops, open }: { ym: string; m: MonthFlow; ops: (Tx & Flow)[]; open: boolean }) {
   const [opened, setOpened] = useState(open)
+  const [shown, setShown] = useState<string[]>([]) // opened clients
+  // One row per client or payee, the biggest first; its operations open on click.
+  const groups = [...Map.groupBy(ops, o => `${o.type}|${cpKey(o)}`)]
+    .map(([key, list]) => ({ key, list, sum: list.reduce((s, o) => s + (flowUsd(o) ?? 0), 0) })).sort((a, b) => b.sum - a.sum)
   const out = m.suppliers + m.customs + m.truck + m.other
   const parts = ([['поставщикам', m.suppliers], ['растаможка', m.customs], ['авто', m.truck], ['прочее', m.other]] as const).filter(([, v]) => v > 0).map(([l, v]) => `${l} ${usd(v)}`)
   return (
@@ -115,7 +119,7 @@ function MoneyCard({ ym, m, ops, open }: { ym: string; m: MonthFlow; ops: (Tx & 
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
         <div className="mr-auto min-w-0">
           <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{monthName(ym)}</p>
-          <p className={cn('mt-0.5', note)}>{ops.length} операций{parts.length > 0 && ` · ${parts.join(' · ')}`}{m.skipped > 0 && ` · ${m.skipped} не в долларах`}</p>
+          <p className={cn('mt-0.5', note)}>{groups.length} контрагентов · {ops.length} операций{parts.length > 0 && ` · ${parts.join(' · ')}`}{m.skipped > 0 && ` · ${m.skipped} не в долларах`}</p>
         </div>
         <dl className="order-last grid w-full grid-cols-3 gap-3 lg:order-none lg:flex lg:w-auto lg:gap-0 lg:divide-x lg:divide-slate-200">
           {([['Получено', HandCoins, m.clients], ['Оплачено', ReceiptText, out], ['Остаток', TrendingUp, m.clients - out]] as const).map(([label, Icon, value], k) => (
@@ -133,24 +137,37 @@ function MoneyCard({ ym, m, ops, open }: { ym: string; m: MonthFlow; ops: (Tx & 
             <colgroup><col className="w-[104px]" /><col /><col className="hidden w-[130px] md:table-column" /><col className="hidden w-[140px] lg:table-column" /><col className="w-[110px]" /></colgroup>
             <thead className="max-md:hidden">
               <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
-                <th className="!pl-4 text-left">Дата</th><th className="text-left">От кого / кому</th><th className="hidden text-left md:table-cell">Вид</th>
+                <th className="!pl-4 text-left">Операций</th><th className="text-left">От кого / кому</th><th className="hidden text-left md:table-cell">Вид</th>
                 <th className="hidden text-right lg:table-cell" title="Сумма в валюте операции">Сумма</th><th className="!pr-4 text-right">В долларах</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {ops.map(o => {
-                const kind = flowKind(o), v = flowUsd(o)
-                return (
-                  <tr key={o.id} title={o.description || undefined}>
-                    <td className={cn('whitespace-nowrap py-2.5 pl-4 pr-3 tabular-nums', body)}>{fmtDate(o.date)}</td>
-                    <td className="px-3"><p className={cn('truncate', body)}>{o.counterparty || o.client?.name || o.description || 'Без названия'}</p></td>
+            {groups.map(g => {
+              const o1 = g.list[0], kind = flowKind(o1), on = shown.includes(g.key), sign = o1.type === 'expense' ? '−' : '+'
+              const sums = [...Map.groupBy(g.list, o => o.currency)].map(([c, l]) => inCurrency(l.reduce((s, o) => s + Number(o.amount), 0), c)).join(' + ')
+              return (
+                <tbody key={g.key} className="divide-y divide-slate-100 border-t border-slate-100 first:border-t-0">
+                  <tr onClick={() => setShown(on ? shown.filter(k => k !== g.key) : [...shown, g.key])} aria-expanded={on} className="cursor-pointer hover:bg-slate-50/70">
+                    <td className={cn('whitespace-nowrap py-3 pl-4 pr-3 tabular-nums', note)}><ChevronDown className={cn('mr-1.5 inline size-4 text-slate-400 transition-transform', on && 'rotate-180')} aria-hidden="true" />{g.list.length}</td>
+                    <td className="px-3"><p className={cn('truncate', strong)}>{o1.counterparty || o1.client?.name || 'Без названия'}</p></td>
                     <td className="hidden px-3 md:table-cell"><Chip tone={FLOW_TONES[kind]}>{FLOW_LABELS[kind]}</Chip></td>
-                    <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums lg:table-cell', body)}>{inCurrency(o.amount, o.currency)}</td>
-                    <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', strong, o.type === 'expense' && 'text-red-600')}>{v == null ? <span className="text-slate-300">—</span> : `${o.type === 'expense' ? '−' : '+'}${usd(v)}`}</td>
+                    <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums lg:table-cell', body)}>{sums}</td>
+                    <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', strong, sign === '−' && 'text-red-600')}>{sign}{usd(g.sum)}</td>
                   </tr>
-                )
-              })}
-            </tbody>
+                  {on && g.list.map(o => {
+                    const v = flowUsd(o)
+                    return (
+                      <tr key={o.id} className="bg-slate-50/60">
+                        <td className={cn('whitespace-nowrap py-2 pl-4 pr-3 tabular-nums', note)}>{fmtDate(o.date)}</td>
+                        <td className="px-3"><p className={cn('truncate', note)}>{o.description || '—'}</p></td>
+                        <td className="hidden md:table-cell" />
+                        <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums lg:table-cell', note)}>{inCurrency(o.amount, o.currency)}</td>
+                        <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', body)}>{v == null ? <span className="text-slate-300">—</span> : `${sign}${usd(v)}`}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              )
+            })}
           </table>
         </div>
       )}
