@@ -49,18 +49,18 @@
 }
 
 :root {
-  --background: #f8fafc;
+  --background: #f8f9fb;
   --foreground: #0f172a;
   --card: #ffffff;
   --card-foreground: #0f172a;
   --popover: #ffffff;
   --popover-foreground: #0f172a;
-  --primary: #6366f1;
+  --primary: #0f172a;
   --primary-foreground: #ffffff;
   --secondary: #f1f5f9;
   --secondary-foreground: #1e293b;
   --muted: #f1f5f9;
-  --muted-foreground: #94a3b8;
+  --muted-foreground: #64748b;
   --accent: #eef2ff;
   --accent-foreground: #4338ca;
   --destructive: #ef4444;
@@ -73,13 +73,13 @@
   --chart-4: #ef4444;
   --chart-5: #a855f7;
   --radius: 0.75rem;
-  --sidebar: #0f172a;
-  --sidebar-foreground: #94a3b8;
-  --sidebar-primary: #6366f1;
+  --sidebar: #f8f9fb;
+  --sidebar-foreground: #64748b;
+  --sidebar-primary: #0f172a;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1e293b;
-  --sidebar-accent-foreground: #f1f5f9;
-  --sidebar-border: #1e293b;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #0f172a;
+  --sidebar-border: #e2e8f0;
   --sidebar-ring: #6366f1;
 }
 
@@ -108,19 +108,6 @@
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
 ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
-/* ---- Progress Bar ---- */
-.progress-track {
-  height: 6px;
-  border-radius: 99px;
-  background: #f1f5f9;
-  overflow: hidden;
-}
-.progress-fill {
-  height: 100%;
-  border-radius: 99px;
-  transition: width 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
 /* ---- Skeleton Loading ---- */
 .skeleton {
   background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
@@ -133,13 +120,10 @@
   100% { background-position: -200% 0; }
 }
 
-/* ---- Status Dot Pulse ---- */
+/* ---- Status Dot Pulse (shipment-map) ---- */
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(1.8); }
-}
-.dot-pulse {
-  animation: pulse-dot 2s ease-in-out infinite;
 }
 
 /* ---- Fullscreen pages: скрываем верхний header (например /dashboard/agent) ---- */
@@ -156,40 +140,10 @@ html[data-fullscreen="true"] header[data-app-header] {
   animation: shimmer-text 2.4s linear infinite, fade-up 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ---- Card Interactions ---- */
-.card-interactive {
-  transition: all 200ms ease-in-out;
-}
-.card-interactive:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.06);
-}
-
 /* ---- Stagger Fade In ---- */
 @keyframes fade-up {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
-}
-.animate-fade-up {
-  opacity: 0;
-  animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* ---- Badge Soft ---- */
-.badge-soft {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 99px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-}
-.badge-soft .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 99px;
 }
 
 /* ---- Map Tooltip ---- */
@@ -207,10 +161,6 @@ html[data-fullscreen="true"] header[data-app-header] {
   border-top-color: #0f172a !important;
 }
 
-/* Block map interaction but allow tooltips */
-.shipment-map-container .leaflet-grab { cursor: default !important; }
-.shipment-map-container .leaflet-dragging .leaflet-grab { cursor: default !important; }
-
 /* Hide mobile bottom nav (and the AI button) while a chat is open so the message input stays visible */
 html[data-chat-open="true"] nav[data-mobile-nav],
 html[data-chat-open="true"] [data-agent-fab],
@@ -224,9 +174,7 @@ html[data-fullscreen="true"] nav[data-mobile-nav] {
 html:has([data-overlay]) nav[data-mobile-nav],
 html:has([data-overlay]) [data-agent-fab],
 html:has([data-slot="dialog-content"]) nav[data-mobile-nav],
-html:has([data-slot="dialog-content"]) [data-agent-fab],
-html:has([data-slot="sheet-content"]) nav[data-mobile-nav],
-html:has([data-slot="sheet-content"]) [data-agent-fab] {
+html:has([data-slot="dialog-content"]) [data-agent-fab] {
   display: none;
 }
 

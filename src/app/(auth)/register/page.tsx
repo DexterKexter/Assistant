@@ -56,34 +56,34 @@ export default function RegisterPage() {
       <div className="hidden lg:flex w-[45%] bg-[#0f172a] text-white flex-col justify-between p-12 relative overflow-hidden">
         <div className="relative z-10">
           <div className="flex items-center gap-3 mb-16">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/30">
+            <div className="w-10 h-10 rounded-xl bg-white/10 ring-1 ring-white/15 flex items-center justify-center">
               <Ship className="w-5 h-5" />
             </div>
-            <span className="text-xl font-bold tracking-tight">Logistics</span>
+            <span className="text-xl font-bold tracking-tight">STI Logistics</span>
           </div>
           <h1 className="text-4xl font-bold leading-tight tracking-tight max-w-md">
             Управление
             <br />перевозками
             <br />
-            <span className="text-blue-400">без хаоса.</span>
+            <span className="text-indigo-400">без хаоса.</span>
           </h1>
           <p className="text-slate-400 mt-6 max-w-sm leading-relaxed">
             Контейнеры, клиенты, финансы и документы — всё в одном месте.
           </p>
         </div>
-        <p className="text-xs text-slate-600 relative z-10">© 2024 Logistics Dashboard</p>
-        <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-blue-600/5 rounded-full blur-3xl" />
-        <div className="absolute top-20 -right-16 w-64 h-64 bg-blue-600/10 rounded-full blur-2xl" />
+        <p className="text-xs text-slate-600 relative z-10">© {new Date().getFullYear()} STI Logistics</p>
+        <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-indigo-500/5 rounded-full blur-3xl" />
+        <div className="absolute top-20 -right-16 w-64 h-64 bg-indigo-500/10 rounded-full blur-2xl" />
       </div>
 
       {/* Right: form */}
       <div className="flex-1 flex items-center justify-center px-6">
         <div className="w-full max-w-sm">
           <div className="lg:hidden flex items-center gap-3 mb-10">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center">
               <Ship className="w-5 h-5 text-white" />
             </div>
-            <span className="text-xl font-bold text-slate-900">Logistics</span>
+            <span className="text-xl font-bold text-slate-900">STI Logistics</span>
           </div>
 
           <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Регистрация</h2>
@@ -94,7 +94,7 @@ export default function RegisterPage() {
               <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Имя</label>
               <input
                 type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)}
-                className="mt-1.5 w-full h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-all"
+                className="mt-1.5 w-full h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition-all"
                 placeholder="Иван Иванов"
               />
             </div>
@@ -102,7 +102,7 @@ export default function RegisterPage() {
               <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Email</label>
               <input
                 type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-                className="mt-1.5 w-full h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-all"
+                className="mt-1.5 w-full h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition-all"
                 placeholder="email@example.com"
               />
             </div>
@@ -110,15 +110,15 @@ export default function RegisterPage() {
               <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">Пароль</label>
               <input
                 type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)}
-                className="mt-1.5 w-full h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-all"
+                className="mt-1.5 w-full h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition-all"
                 placeholder="Минимум 6 символов"
               />
             </div>
             {error && <p className="text-sm text-red-500 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
-            {info && <p className="text-sm text-blue-600 bg-blue-50 rounded-lg px-3 py-2">{info}</p>}
+            {info && <p className="text-sm text-slate-700 bg-slate-100 rounded-lg px-3 py-2">{info}</p>}
             <button
               type="submit" disabled={loading}
-              className="w-full h-11 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 focus:ring-4 focus:ring-blue-500/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20"
+              className="w-full h-11 bg-slate-900 text-white rounded-xl text-sm font-semibold hover:bg-slate-800 focus:ring-4 focus:ring-slate-900/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {loading ? 'Регистрация...' : <><span>Зарегистрироваться</span><ArrowRight className="w-4 h-4" /></>}
             </button>
@@ -126,7 +126,7 @@ export default function RegisterPage() {
 
           <p className="text-sm text-center text-slate-400 mt-6">
             Уже есть аккаунт?{' '}
-            <Link href="/login" className="text-blue-600 font-medium hover:text-blue-700">Войти</Link>
+            <Link href="/login" className="text-indigo-600 font-medium hover:text-indigo-700">Войти</Link>
           </p>
         </div>
       </div>

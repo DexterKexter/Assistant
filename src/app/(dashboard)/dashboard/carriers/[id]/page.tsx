@@ -235,7 +235,7 @@ export default function CarrierDetailPage() {
                       <div className="flex items-center gap-2">
                         <span className="text-[12px] font-mono font-semibold text-slate-800">{s.container_number || '—'}</span>
                         {s.container_size && <Chip>{s.container_size}ft</Chip>}
-                        {s.delivery_cost && <Chip>${s.delivery_cost.toLocaleString()}</Chip>}
+                        {s.delivery_cost && <span className="text-[12px] tabular-nums text-slate-500">${s.delivery_cost.toLocaleString()}</span>}
                       </div>
                       <p className="text-[11px] text-slate-400 mt-0.5">{s.origin || '?'} → {s.destination_city || s.destination_station || '?'}</p>
                     </div>

@@ -1,11 +1,5 @@
-const TYPE_COLORS: Record<string, string> = {
-  'Выкупной': '#6366f1',
-  'Возвратный': '#f59e0b',
-  'Собственный': '#10b981',
-  'Малшы': '#8b5cf6',
-  'Sinorail': '#3298df',
-}
-export const containerTypeColor = (type: string) => TYPE_COLORS[type] || TYPE_COLORS['Выкупной']
+// Colour comes from the one container-type map in chip.tsx.
+export { containerTypeColor } from '@/components/chip'
 
 // Front view of a container, painted in the container type's colour. Shared by the new shipment and new cargo request windows.
 export function ContainerArt({ size, color, number }: { size: string; color: string; number?: string | null }) {

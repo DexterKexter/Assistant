@@ -568,7 +568,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
           <button onClick={onClose} className="w-8 h-8 rounded-xl bg-white/50 active:bg-white/80 flex items-center justify-center transition-colors shrink-0">
             <X className="w-4 h-4 text-slate-500" />
           </button>
-          <h1 className="text-[16px] sm:text-[18px] font-bold text-slate-900 font-mono truncate">{isCreateMode ? 'Новая перевозка' : shipment.container_number}</h1>
+          <h1 className="text-[16px] sm:text-[18px] font-bold text-slate-900 font-mono whitespace-nowrap">{isCreateMode ? 'Новая перевозка' : shipment.container_number}</h1>
           {!isCreateMode && (
             // White on the glass header, where a gray chip would fade.
             <Chip tone={status.tone} className="bg-white">{status.label}</Chip>
@@ -1269,8 +1269,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
 
       {/* Delete confirmation modal */}
       {showDelete && shipment && (
-        <div data-overlay className="fixed inset-0 z-[1100] bg-black/40 backdrop-blur-sm flex items-center justify-center" onClick={() => setShowDelete(false)}>
-          <div className="bg-white rounded-xl shadow-2xl p-6 w-[400px]" onClick={e => e.stopPropagation()}>
+        <div data-overlay className="fixed inset-0 z-[1100] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowDelete(false)}>
+          <div className="bg-white rounded-xl shadow-2xl p-6 w-full max-w-[400px]" onClick={e => e.stopPropagation()}>
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5 text-red-500" />

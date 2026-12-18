@@ -336,7 +336,7 @@ export default function CustomsJobsPage() {
                           <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400">{createElement(ICONS[st], { className: 'size-4', 'aria-hidden': true })}</div>
                         )}
                         <div className="min-w-0">
-                          <button type="button" onClick={e => { e.stopPropagation(); openShipment(j.id) }} className="block max-w-full truncate text-left font-semibold tabular-nums text-slate-900">{j.container_number || 'Без номера'}</button>
+                          <button type="button" onClick={e => { e.stopPropagation(); openShipment(j.id) }} className="block max-w-full whitespace-nowrap text-left font-semibold tabular-nums text-slate-900">{j.container_number || 'Без номера'}</button>
                           <p className="truncate text-[11.5px] tabular-nums text-slate-500">{[j.container_size && `${j.container_size} фут`, j.gross_kg && `${Number(j.gross_kg).toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')}</p>
                         </div>
                       </div>
@@ -373,7 +373,7 @@ export default function CustomsJobsPage() {
             <div className="flex items-center justify-between border-b border-white/60 px-5 py-3">
               <div className="min-w-0">
                 <p className="font-heading text-[15px] font-bold text-slate-900">Выпуск с таможни</p>
-                <p className="truncate font-mono text-[12px] text-slate-500">{releasing.job.container_number ?? '—'}</p>
+                <p className="whitespace-nowrap font-mono text-[12px] text-slate-500">{releasing.job.container_number ?? '—'}</p>
               </div>
               <button type="button" onClick={() => setReleasing(null)} aria-label="Закрыть" className="flex size-8 items-center justify-center rounded-full bg-white/50 active:bg-white/80"><X className="size-4 text-slate-500" /></button>
             </div>

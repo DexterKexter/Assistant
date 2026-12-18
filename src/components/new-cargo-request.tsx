@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { X, Ship, Filter, Send, Truck, Save, User, Anchor, MapPin, ArrowRight } from 'lucide-react'
 import { ContainerArt, containerTypeColor } from '@/components/container-art'
+import { containerTypeActiveCls } from '@/components/chip'
 import { SearchableSelect } from '@/components/searchable-select'
 import { createClient } from '@/lib/supabase/client'
 import { stationEn, cargoContactError, carrierRequestText } from '@/lib/cargo-requests'
@@ -11,10 +12,7 @@ import { topValues, type Habit } from '@/lib/client-habits'
 import { nextHints, type RouteRow } from '@/lib/route-suggest'
 
 const emptyDraft = { client_id: '', client_name: '', phone: '', container_number: '', origin: '', port: '', transit: '', station: '', destination: '', loading_date: '', supplier: '', carrier_id: '', sender_name: '', shipper_phone: '', weight_kg: '', delivery_cost: '', price: '', container_size: '40', container_type: 'Выкупной', for_sale: '', container_owner: '', transport: '', via: '', cargo: '' }
-const CONTAINER_TYPES = [
-  ['Выкупной', 'bg-indigo-500 text-white border-indigo-500'], ['Возвратный', 'bg-amber-500 text-white border-amber-500'],
-  ['Малшы', 'bg-violet-500 text-white border-violet-500'], ['Sinorail', 'bg-indigo-500 text-white border-indigo-500'],
-] as const
+const CONTAINER_TYPES = ['Выкупной', 'Возвратный', 'Малшы', 'Sinorail'].map(t => [t, containerTypeActiveCls(t)] as const)
 // Classes shared with the new shipment window (shipments/page.tsx).
 const inpCls = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-300'
 const labelCls = 'mb-1 block text-[11px] font-medium uppercase tracking-wider text-slate-500'

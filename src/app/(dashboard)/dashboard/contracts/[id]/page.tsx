@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Save, Download, ExternalLink, Plus, X, Sparkles, Send, FileText, Package, User, Building2, Landmark, FileCheck2, FileDown, Clock, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Save, Download, ExternalLink, Plus, X, Sparkles, Send, FileText, Package, User, Building2, Landmark, FileCheck2, FileDown, type LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { elementToPdf } from '@/lib/doc-pdf'
 import { elementToWord } from '@/lib/doc-word'
 import { cn, fmtDate } from '@/lib/utils'
+import { Chip } from '@/components/chip'
 import { SearchableSelect } from '@/components/searchable-select'
 import { contractMissing, contractStage, editedNote, isOurUnsigned, UNSIGNED_ERROR, UNSIGNED_MARK, pdfNo, amountInWords, fmtMoney, contractTotal, type ContractData, type ContractItem, type Party, type Bank } from '@/lib/contract'
 
@@ -260,22 +261,22 @@ export default function ContractPage() {
 
   const stage = contractStage(ship)
 
-  // Colored status pill next to the number: not sent, sent and signed must never look alike.
+  // Status chip next to the number: not sent, sent and signed differ by the dot colour (red / amber / green).
   const sent = ship.contract?.sent_at && fmtDate(ship.contract.sent_at.slice(0, 10))
-  const [StatusIcon, statusCls, statusText] = stage === 'todo'
-    ? [Send, 'bg-red-50 text-red-700 ring-red-200', 'Не отправлен']
+  const [statusTone, statusText] = stage === 'todo'
+    ? ['red' as const, 'Не отправлен']
     : stage === 'wait'
-      ? [Clock, 'bg-amber-50 text-amber-800 ring-amber-200', `Ждём подпись${sent ? ` · с ${sent}` : ''}`]
-      : [FileCheck2, 'bg-emerald-50 text-emerald-700 ring-emerald-200', 'Подписан']
+      ? ['amber' as const, `Ждём подпись${sent ? ` · с ${sent}` : ''}`]
+      : ['green' as const, 'Подписан']
   // Beside the number on a computer; on a phone the title row is full, so it opens the line under it.
-  const status = (cls: string) => <span title={stage === 'wait' ? (sent ? `Отправлен клиенту ${sent}` : 'Сохранён, клиенту не отправлялся') : undefined} className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-lg font-sans font-semibold tracking-normal ring-1', statusCls, cls)}><StatusIcon className="size-3.5" aria-hidden="true" />{statusText}</span>
+  const status = (cls: string) => <Chip tone={statusTone} title={stage === 'wait' ? (sent ? `Отправлен клиенту ${sent}` : 'Сохранён, клиенту не отправлялся') : undefined} className={cls}>{statusText}</Chip>
 
   return (
     <div className="space-y-4">
       {/* print only the document */}
       <style>{`@media print { @page { size: A4; margin: 15mm } body * { visibility: hidden } #contract-doc, #contract-doc * { visibility: visible } #contract-doc { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; padding: 0 } }`}</style>
-      <PageHeader title={<span className="flex items-center gap-2"><Link href="/dashboard/contracts" aria-label="Назад" className="text-slate-400 hover:text-slate-700"><ArrowLeft className="h-5 w-5" /></Link>Договор № {c.no}{status('h-7 px-2.5 text-[13px] max-sm:hidden')}</span>}
-        subtitle={<span className="flex min-w-0 items-center gap-1.5">{status('h-5 px-1.5 text-[11px] sm:hidden')}<span className="truncate">{ship.container_number ?? ''} · {ship.client?.name ?? '—'}{editedNote(ship.contract) && stage === 'wait' && <span className="font-medium text-amber-700"> · {editedNote(ship.contract)}{ship.contract?.sent_at ? ', у клиента старая версия' : ''}</span>}</span></span>}>
+      <PageHeader title={<span className="flex items-center gap-2"><Link href="/dashboard/contracts" aria-label="Назад" className="text-slate-400 hover:text-slate-700"><ArrowLeft className="h-5 w-5" /></Link>Договор № {c.no}{status('max-sm:hidden')}</span>}
+        subtitle={<span className="flex min-w-0 items-center gap-1.5">{status('sm:hidden')}<span className="truncate">{ship.container_number ?? ''} · {ship.client?.name ?? '—'}{editedNote(ship.contract) && stage === 'wait' && <span className="font-medium text-amber-700"> · {editedNote(ship.contract)}{ship.contract?.sent_at ? ', у клиента старая версия' : ''}</span>}</span></span>}>
         <input ref={signedInput} type="file" accept="application/pdf,image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) saveSigned(f) }} />
         {/* The dark button is always the next step; the rest sit in the gray group. */}
         <div className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5">
@@ -437,7 +438,7 @@ function Doc({ c, buyer, seller, bank, seal }: { c: ContractData; buyer: Party; 
   const cell = 'border border-black p-1.5'
   const H = ({ children }: { children: ReactNode }) => <h4 className="mb-1 mt-4 text-center font-bold">{children}</h4>
   return (
-    <div id="contract-doc" className="rounded-xl bg-white p-10 font-serif text-[12px] leading-snug text-black shadow-sm ring-1 ring-slate-200 [&_p:not(.text-right)]:text-justify">
+    <div id="contract-doc" className="rounded-xl bg-white p-10 font-serif [&_:is(h1,h2,h3,h4)]:font-serif [&_:is(h1,h2,h3,h4)]:tracking-normal text-[12px] leading-snug text-black shadow-sm ring-1 ring-slate-200 [&_p:not(.text-right)]:text-justify">
       <h2 className="text-center text-[15px] font-bold">Договор поставки № {c.no}</h2>
       <div className="mt-3 flex justify-between font-bold"><span>г. {c.city}</span><span>{fmtDate(c.date)}г</span></div>
       <p className="mt-3 indent-8"><b>{buyer.legal_name}</b>{lead(buyer.signer)} именуемый в дальнейшем «Покупатель», с одной стороны, и <b>{seller.legal_name}</b>, именуемое в дальнейшем «Поставщик»{lead(seller.signer)} с другой стороны, именуемые в дальнейшем Стороны, заключили настоящий Договор о нижеследующем:</p>

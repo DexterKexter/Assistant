@@ -129,7 +129,7 @@ export default function PackingPage() {
                       <button key={r.id} type="button" onClick={() => openShipment(r.id)} className="flex w-full items-center gap-3 rounded-xl bg-white p-2 pr-3 text-left shadow-sm transition-shadow hover:shadow-md">
                         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400"><Container className="size-4" aria-hidden="true" /></span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</span>
+                          <span className="block whitespace-nowrap text-[13px] font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</span>
                           <span className="block truncate text-[12px] text-slate-500">{r.client?.name || 'Без клиента'}{r.destination_city && ` → ${r.destination_city}`}</span>
                         </span>
                         {sentChip(r)}
@@ -165,7 +165,7 @@ export default function PackingPage() {
                   <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-500 shadow-sm"><Container className="size-[18px]" aria-hidden="true" /></div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => openShipment(s.id)} className="truncate text-left text-[14px] font-bold tabular-nums text-slate-900 outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-indigo-500/30">{s.container_number || 'Без номера'}</button>
+                      <button type="button" onClick={() => openShipment(s.id)} className="whitespace-nowrap text-left text-[14px] font-bold tabular-nums text-slate-900 outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-indigo-500/30">{s.container_number || 'Без номера'}</button>
                       {s.container_size && <span className="shrink-0 text-[12px] text-slate-500">{s.container_size} ft</span>}
                     </div>
                     <p className="truncate text-[12.5px] font-medium text-slate-800">{s.client?.name || 'Без клиента'}</p>
@@ -201,7 +201,7 @@ export default function PackingPage() {
                       <div className="flex items-center gap-2.5">
                         <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400"><Container className="size-4" aria-hidden="true" /></div>
                         <div className="min-w-0">
-                          <button type="button" onClick={e => { e.stopPropagation(); openShipment(s.id) }} className="block max-w-full truncate text-left font-semibold tabular-nums text-slate-900">{s.container_number || 'Без номера'}</button>
+                          <button type="button" onClick={e => { e.stopPropagation(); openShipment(s.id) }} className="block max-w-full whitespace-nowrap text-left font-semibold tabular-nums text-slate-900">{s.container_number || 'Без номера'}</button>
                           {s.container_size && <p className="text-[11.5px] text-slate-500">{s.container_size} фут</p>}
                         </div>
                       </div>

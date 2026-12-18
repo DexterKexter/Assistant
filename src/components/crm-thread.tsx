@@ -235,7 +235,7 @@ export function CrmThread({ chat, clients, onBack, side = true, onClientCreated 
           {chat.client_id && shipments.map(s => (
             <div key={s.id} className={cn(P.row, 'group flex items-center gap-2 pr-1')}>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-mono text-[12px] font-semibold text-white">{s.container_number || 'без номера'}</p>
+                <p className="whitespace-nowrap font-mono text-[12px] font-semibold text-white">{s.container_number || 'без номера'}</p>
                 <p className="truncate text-[11px] text-slate-400">{shipmentStatusLabel(s, !!client?.is_russia)}</p>
               </div>
               <button onClick={() => send(shipmentStatusText(s, !!client?.is_russia), s.id)} disabled={sending || windowClosed}

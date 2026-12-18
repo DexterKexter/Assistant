@@ -68,7 +68,7 @@ export function CargoRequestDialog({ request: r, onClose, onChanged }: { request
         <div className="flex items-center gap-2 border-b border-white/60 px-5 pb-3 pt-4">
           <button type="button" onClick={onClose} aria-label="Закрыть" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/60 active:bg-white/90"><X className="h-4 w-4 text-slate-500" /></button>
           <div className="ml-1 min-w-0">
-            <p className="truncate font-mono text-[17px] font-bold leading-6 text-slate-900">{r.container_number || 'Контейнер не указан'}</p>
+            <p className="whitespace-nowrap font-mono text-[17px] font-bold leading-6 text-slate-900">{r.container_number || 'Контейнер не указан'}</p>
             <p className="text-[12px] leading-4 text-slate-400">Заявка №{number}</p>
           </div>
           <Chip tone={status.tone}>{status.label}</Chip>

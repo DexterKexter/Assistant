@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import type { Profile, UserRole } from '@/types/database'
 
 type AdminUser = Profile & { last_sign_in_at: string | null }
+import { Chip } from '@/components/chip'
 import { Shield, Users, ChevronDown, Check, Search, UserPlus, Calculator, BookOpen, Stamp, Truck, Bell } from 'lucide-react'
 import Link from 'next/link'
 import { StatCard } from '@/components/stat-card'
@@ -21,15 +22,6 @@ const ROLE_LABELS: Record<UserRole, string> = {
   declarant: 'Декларант',
   auto: 'Авто',
   client: 'Клиент',
-}
-
-const ROLE_COLORS: Record<UserRole, string> = {
-  admin: 'bg-red-50 text-red-600 border-red-100',
-  manager: 'bg-indigo-50 text-indigo-600 border-indigo-100',
-  accountant: 'bg-amber-50 text-amber-600 border-amber-100',
-  declarant: 'bg-sky-50 text-sky-600 border-sky-100',
-  auto: 'bg-slate-50 text-slate-600 border-slate-200',
-  client: 'bg-slate-50 text-slate-600 border-slate-100',
 }
 
 const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
@@ -240,7 +232,7 @@ export default function AdminPage() {
                                 onClick={() => changeRole(user.id, role)}
                                 className={`text-[11px] px-2 py-1 rounded-md border font-medium transition-colors ${
                                   user.role === role
-                                    ? ROLE_COLORS[role]
+                                    ? 'bg-slate-900 text-white border-slate-900'
                                     : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'
                                 }`}
                               >
@@ -252,11 +244,11 @@ export default function AdminPage() {
                           <button
                             onClick={() => !isMe && setEditingId(user.id)}
                             disabled={isMe}
-                            className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md border font-medium transition-colors ${ROLE_COLORS[user.role]} ${
-                              isMe ? 'cursor-default' : 'cursor-pointer hover:opacity-80'
+                            className={`inline-flex items-center gap-1 text-slate-400 transition-colors ${
+                              isMe ? 'cursor-default' : 'cursor-pointer hover:text-slate-700'
                             }`}
                           >
-                            {ROLE_LABELS[user.role]}
+                            <Chip>{ROLE_LABELS[user.role]}</Chip>
                             {!isMe && <ChevronDown className="w-3 h-3" />}
                           </button>
                         )}

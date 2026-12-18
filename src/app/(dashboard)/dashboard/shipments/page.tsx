@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'rea
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
-import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Clock, Calendar, Tag, Box, Anchor, ArrowRight, Copy } from 'lucide-react'
+import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Clock, Calendar, Anchor, ArrowRight, Copy } from 'lucide-react'
 import { Place } from '@/components/place'
 import { SaleSwitch } from '@/components/sale-switch'
 import { RoutePoint } from '@/components/shipment-route-point'
@@ -25,13 +25,11 @@ import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { PageHeader, PageAction } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
-import { Chip, containerTypeTone } from '@/components/chip'
+import { Chip, containerTypeTone, containerTypeActiveCls } from '@/components/chip'
 
 
 // Mobile card: colour and step of each status, and the date that matters for it.
 // Info chip on the gray mobile card: white, icon + text.
-const CHIP = 'inline-flex h-6 max-w-full items-center gap-1 rounded-md bg-white px-2 text-[11px] font-semibold text-slate-700'
-const CHIP_ICON = 'size-3 shrink-0 text-slate-400'
 const STAGE: Record<string, { step: number; dot: string; text: string; since: string }> = {
   loading: { step: 0, dot: 'bg-slate-400', text: 'text-slate-700', since: 'с' },
   export: { step: 1, dot: 'bg-indigo-400', text: 'text-indigo-700', since: 'с' },
@@ -437,6 +435,7 @@ export default function ShipmentsPage() {
         <div className="overflow-x-auto">
         <table className="w-full table-fixed border-separate border-spacing-x-0 border-spacing-y-1" style={{ minWidth: 920 }}>
           <colgroup>{[16, 14, 9, 15, 15, 15, 16].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+          <thead><tr>{['Контейнер', 'Клиент', 'Перевозчик', 'Отправление', 'Граница', 'Доставка', 'Статус'].map(h => <th key={h} scope="col" className="px-3 pb-1 pt-5 text-left text-[12px] font-medium text-slate-500">{h}</th>)}</tr></thead>
           {loading || (shownRequests.length === 0 && shipments.length === 0) ? (
           <tbody className={GROUP}>
             {loading ? (
@@ -456,7 +455,7 @@ export default function ShipmentsPage() {
                 {shownRequests.map(r => (
                   <tr key={r.id} className={ROW} onClick={() => setSelectedRequest(r)}>
                     <td className="px-3 py-2"><div className="flex min-w-0 items-center gap-2">
-                      <span className={`inline-flex min-w-0 items-center gap-1.5 font-mono text-[13px] font-semibold leading-5 tabular-nums ${r.container_number ? 'text-slate-900' : 'text-slate-300'}`}><ClipboardList aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-amber-500" /><span className="truncate">{r.container_number || '—'}</span></span>
+                      <span className={`inline-flex min-w-0 items-center gap-1.5 font-mono text-[13px] font-semibold leading-5 tabular-nums ${r.container_number ? 'text-slate-900' : 'text-slate-300'}`}><ClipboardList aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-amber-500" /><span className="whitespace-nowrap">{r.container_number || '—'}</span></span>
                       <div className="flex min-w-0 items-center gap-1"><Chip>{r.container_size}ft</Chip></div>
                     </div></td>
                     <td className="px-3 py-2"><p className="truncate text-[13px] font-medium leading-5 text-slate-800">{r.client_name}</p></td>
@@ -560,7 +559,7 @@ export default function ShipmentsPage() {
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-amber-500 shadow-sm"><ClipboardList className="h-[18px] w-[18px]" aria-hidden="true" /></div>
                   <div className="min-w-0 flex-1">
-                    <p className={`truncate font-mono text-[16px] font-bold leading-5 tracking-wide ${r.container_number ? 'text-slate-900' : 'text-slate-400'}`}>{r.container_number || 'Без номера'}</p>
+                    <p className={`whitespace-nowrap font-mono text-[16px] font-bold leading-5 tracking-wide ${r.container_number ? 'text-slate-900' : 'text-slate-400'}`}>{r.container_number || 'Без номера'}</p>
                     <p className="truncate text-[12px] text-slate-500">{r.client_name} · {r.origin || '—'} → {r.destination || '—'}</p>
                   </div>
                   <Chip tone="amber">Заявка</Chip>
@@ -584,10 +583,10 @@ export default function ShipmentsPage() {
                     {/* Number on the left, client on the right of the same row. */}
                     <div className="min-w-0 flex-1">
                       {s.container_number
-                        ? <p className="truncate font-mono text-[16px] font-bold leading-5 tracking-wide text-slate-900"><Hl text={s.container_number} q={search} /></p>
+                        ? <p className="whitespace-nowrap font-mono text-[16px] font-bold leading-5 tracking-wide text-slate-900"><Hl text={s.container_number} q={search} /></p>
                         : <p className="truncate text-[15px] font-semibold leading-5 text-slate-400">Без номера</p>}
                     </div>
-                    <span className={`${CHIP} max-w-[50%] shrink-0`}><User className={CHIP_ICON} aria-label="Клиент" /><span className="truncate">{(s.client as unknown as { name: string })?.name || 'Без клиента'}</span></span>
+                    <Chip icon={User} title="Клиент" className="max-w-[50%] bg-white">{(s.client as unknown as { name: string })?.name || 'Без клиента'}</Chip>
                   </div>
 
                   {/* Route: origin and destination with the way between them filled up to the current step. */}
@@ -609,9 +608,9 @@ export default function ShipmentsPage() {
 
                   {/* Details as chips, each with its icon. */}
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {(s.carrier as unknown as { name: string })?.name && <span className={CHIP}><Truck className={CHIP_ICON} aria-label="Перевозчик" /><span className="truncate">{(s.carrier as unknown as { name: string }).name}</span></span>}
-                    {s.container_type && <span className={CHIP}><Tag className={CHIP_ICON} aria-label="Тип контейнера" />{s.container_type}</span>}
-                    {s.container_size && <span className={CHIP}><Box className={CHIP_ICON} aria-label="Размер" />{s.container_size} ft</span>}
+                    {(s.carrier as unknown as { name: string })?.name && <Chip icon={Truck} title="Перевозчик" className="bg-white">{(s.carrier as unknown as { name: string }).name}</Chip>}
+                    {s.container_type && <Chip tone={containerTypeTone(s.container_type)} title="Тип контейнера" className="bg-white">{s.container_type}</Chip>}
+                    {s.container_size && <Chip title="Размер" className="bg-white">{s.container_size}ft</Chip>}
                   </div>
                 </button>
               </div>
@@ -727,11 +726,8 @@ export default function ShipmentsPage() {
                       <p className="text-[11px] text-slate-500 font-medium mb-1 uppercase tracking-wider">Тип</p>
                       <div className="flex flex-wrap gap-1">
                         {([
-                          { value: 'Выкупной',    activeCls: 'bg-indigo-500 text-white border-indigo-500' },
-                          { value: 'Возвратный',  activeCls: 'bg-amber-500 text-white border-amber-500' },
-                          { value: 'Малшы',       activeCls: 'bg-violet-500 text-white border-violet-500' },
-                          { value: 'Sinorail',    activeCls: 'bg-indigo-500 text-white border-indigo-500' },
-                        ]).map(opt => (
+                          'Выкупной', 'Возвратный', 'Малшы', 'Sinorail',
+                        ].map(value => ({ value, activeCls: containerTypeActiveCls(value) }))).map(opt => (
                           <button
                             key={opt.value}
                             type="button"

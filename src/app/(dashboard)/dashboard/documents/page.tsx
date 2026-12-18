@@ -148,7 +148,7 @@ export default function DocumentsPage() {
                             <FileText className="w-5 h-5 text-indigo-500" strokeWidth={1.8} />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-[12.5px] font-bold text-slate-900 font-mono truncate">{s.container_number}</p>
+                            <p className="text-[12.5px] font-bold text-slate-900 font-mono whitespace-nowrap">{s.container_number}</p>
                             <p className="text-[10.5px] text-slate-500 truncate">{(s.client as unknown as { name: string })?.name || '—'}</p>
                             <p className="text-[10px] text-slate-400 truncate">{(s.recipient as unknown as { name: string })?.name || ''}</p>
                           </div>
@@ -203,7 +203,7 @@ export default function DocumentsPage() {
                             </span>
                           )}
                         </div>
-                        <p className="text-[12px] font-bold text-slate-900 font-mono truncate">{s.container_number}</p>
+                        <p className="text-[12px] font-bold text-slate-900 font-mono whitespace-nowrap">{s.container_number}</p>
                         <p className="text-[10.5px] text-slate-500 truncate">{(s.client as unknown as { name: string })?.name || '—'}</p>
                       </button>
                     ))}
@@ -248,12 +248,12 @@ export default function DocumentsPage() {
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="text-[12px] font-mono font-semibold text-slate-800 truncate">{s.container_number}</p>
+                          <p className="text-[12px] font-mono font-semibold text-slate-800 whitespace-nowrap">{s.container_number}</p>
                           <p className="text-[10px] text-slate-400 truncate">{clientName}</p>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {hasContract && <span className="px-1.5 py-0.5 bg-blue-50 text-blue-500 text-[8px] font-semibold rounded">PDF</span>}
-                          {photoCount > 0 && <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-500 text-[8px] font-semibold rounded">{photoCount} фото</span>}
+                          {hasContract && <Chip>PDF</Chip>}
+                          {photoCount > 0 && <Chip>{photoCount} фото</Chip>}
                         </div>
                       </div>
                     )
@@ -355,7 +355,7 @@ export default function DocumentsPage() {
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-[13px] font-bold text-slate-900 font-mono truncate">{s.container_number}</span>
+                        <span className="text-[13px] font-bold text-slate-900 font-mono whitespace-nowrap">{s.container_number}</span>
                         <Chip tone={status.tone}>{status.label}</Chip>
                       </div>
                       <p className="text-[12px] text-slate-700 mt-0.5 truncate">{clientName || '—'}</p>

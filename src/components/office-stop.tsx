@@ -80,7 +80,7 @@ export function StopDialog({ stop, onClose, onChanged }: { stop: Stop; onClose: 
                   <button type="button" onClick={() => open(b.id)} className="flex w-full items-center gap-3 rounded-xl bg-white px-3 py-2.5 text-left transition-shadow hover:shadow-sm">
                     <span className="grid min-w-0 flex-1 gap-x-4 gap-y-1 sm:grid-cols-[1.15fr_1.3fr_1fr]">
                       <span className="min-w-0">
-                        <span className="flex items-center gap-1.5"><span className="truncate font-mono text-[13px] font-semibold text-slate-900">{b.number}</span>{b.size && <Chip>{b.size}</Chip>}</span>
+                        <span className="flex items-center gap-1.5"><span className="whitespace-nowrap font-mono text-[13px] font-semibold text-slate-900">{b.number}</span>{b.size && <Chip>{b.size}</Chip>}</span>
                         <span className="block truncate text-[12px] leading-5 text-slate-500">{b.client}</span>
                       </span>
                       <span className="min-w-0">

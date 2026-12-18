@@ -17,6 +17,7 @@ import { AUTO_STAGES, autoStage, autoStageDate, plates, plateText, type AutoStag
 import type { AutoEvent } from '@/lib/auto-notify'
 import { shrinkAll } from '@/lib/shrink-image'
 import { cn, fmtDate } from '@/lib/utils'
+import { confirmDialog } from '@/components/confirm-dialog'
 
 type Row = {
   id: string; kind: string | null; container_number: string | null; client: { name: string } | null
@@ -272,7 +273,7 @@ export default function AutoPage() {
                           <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-400"><Truck className="size-4" aria-hidden="true" /></div>
                         )}
                         <div className="min-w-0">
-                          <button type="button" onClick={e => { e.stopPropagation(); open(r) }} className="block max-w-full truncate text-left font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</button>
+                          <button type="button" onClick={e => { e.stopPropagation(); open(r) }} className="block max-w-full whitespace-nowrap text-left font-semibold tabular-nums text-slate-900">{r.container_number || 'Без номера'}</button>
                           <p className="truncate text-[11.5px] tabular-nums text-slate-500">{[r.container_size && `${r.container_size} фут`, r.gross_kg && `${Number(r.gross_kg).toLocaleString('ru-RU')} кг`].filter(Boolean).join(' · ')}</p>
                         </div>
                       </div>
@@ -351,7 +352,7 @@ export default function AutoPage() {
             className="relative mx-3 mb-3 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[24px] bg-white pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_12px_40px_-4px_rgba(15,23,42,0.25)] animate-in slide-in-from-bottom duration-200 md:mx-0 md:mb-0 md:max-w-[560px] md:pb-3">
             <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-3">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-heading text-[15px] font-bold text-slate-900">Авто · {draft.row.container_number || 'Без номера'}</p>
+                <p className="whitespace-nowrap font-heading text-[15px] font-bold text-slate-900">Авто · {draft.row.container_number || 'Без номера'}</p>
                 <p className="flex min-w-0 items-center gap-1 truncate text-[12px] text-slate-500">
                   {draft.row.client?.name || 'Без клиента'} · {draft.row.destination_station || '—'}<ArrowRight className="size-3 shrink-0" aria-hidden="true" />{draft.row.destination_city || '—'}
                 </p>
@@ -433,7 +434,7 @@ export default function AutoPage() {
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={u} alt="" loading="lazy" className="size-full object-cover" />
                         </button>
-                        {canEdit && <button type="button" onClick={() => confirm('Убрать это фото?') && editFiles(draft.row.id, 'photos', p => p.filter(x => x !== u))} aria-label={`Убрать фото ${i + 1}`} className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900"><X className="size-3.5" /></button>}
+                        {canEdit && <button type="button" onClick={async () => { if (await confirmDialog('Убрать это фото?')) editFiles(draft.row.id, 'photos', p => p.filter(x => x !== u)) }} aria-label={`Убрать фото ${i + 1}`} className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-slate-900/60 text-white hover:bg-slate-900"><X className="size-3.5" /></button>}
                       </div>
                     ))}
                     {canEdit && (

@@ -6,7 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, Cartes
 import { Ship, TrendingUp, TrendingDown, Clock, CheckCircle2, Truck, MapPin, Container, BarChart3, GitCompare, Globe, CalendarDays } from 'lucide-react'
 import { fmtDate } from '@/lib/utils'
 import { StatCard } from '@/components/stat-card'
-import { Chip } from '@/components/chip'
+import { Chip, containerTypeTone } from '@/components/chip'
 
 const MONTHS = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
 const MONTH_NAMES = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь']
@@ -597,13 +597,7 @@ export function ReportsSection() {
                           <Chip>{s.container_size}ft</Chip>
                         )}
                         {s.container_type && (
-                          <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded ${
-                            s.container_type === 'Выкупной' ? 'bg-amber-50 text-amber-600' :
-                            s.container_type === 'Возвратный' ? 'bg-emerald-50 text-emerald-600' :
-                            s.container_type === 'Собственный' ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-50 text-slate-500'
-                          }`}>
-                            {s.container_type}
-                          </span>
+                          <Chip tone={containerTypeTone(s.container_type)}>{s.container_type}</Chip>
                         )}
                       </div>
                     </td>

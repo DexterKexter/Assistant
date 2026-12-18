@@ -131,7 +131,8 @@ export default function AgentPage() {
   // ── Fullscreen mode: скрываем верхний header и мобильный bottom-nav ──
   useEffect(() => {
     document.documentElement.setAttribute('data-chat-open', 'true')
-    document.documentElement.setAttribute('data-fullscreen', 'true')
+    // Inside the AI side sheet (agent-fab) the app header must stay visible.
+    if (location.pathname === '/dashboard/agent') document.documentElement.setAttribute('data-fullscreen', 'true')
     return () => {
       document.documentElement.removeAttribute('data-chat-open')
       document.documentElement.removeAttribute('data-fullscreen')

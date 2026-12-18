@@ -98,7 +98,7 @@ export function LoadingSheetForm({ token, shipment: s }: { token: string; shipme
         <div className="flex items-center gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.04]">
           <div className="w-24 shrink-0"><ContainerArt size={String(s.container_size ?? 40)} color={containerTypeColor(s.container_type ?? '')} /></div>
           <div className="min-w-0">
-            <p className="truncate font-mono text-[18px] font-bold text-slate-900">{s.container_number || '—'}</p>
+            <p className="whitespace-nowrap font-mono text-[18px] font-bold text-slate-900">{s.container_number || '—'}</p>
             <p className="text-[13px] text-slate-500">{[s.container_size && `${s.container_size} ft`, route].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
