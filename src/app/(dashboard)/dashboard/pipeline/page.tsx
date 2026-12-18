@@ -265,8 +265,8 @@ export default function PipelinePage() {
                         {card.mono && <p className="mt-2 truncate text-[12px] leading-[18px] text-slate-500"><span className="font-mono text-[13px] font-medium text-slate-800">{card.mono}</span>{card.kind && ` · ${card.kind}`}</p>}
                         {card.line && <p className="mt-2 flex items-center gap-1.5 text-[12px] leading-[18px] text-slate-600"><Package className="size-3.5 shrink-0 text-slate-400" aria-label="Товар" /><span className="truncate">{card.line}</span></p>}
                         {(card.chip?.[2] || card.total !== undefined) && (
-                          <p className="mt-2 flex flex-wrap gap-1.5">
-                            {card.chip?.[2] && <Chip icon={card.chip[0]} title={card.chip[1]}>{card.chip[2]}</Chip>}
+                          <p className="mt-2 flex gap-1.5">
+                            {card.chip?.[2] && <Chip icon={card.chip[0]} title={`${card.chip[1]}: ${card.chip[2]}`} className="min-w-0 shrink">{card.chip[2]}</Chip>}
                             {card.total !== undefined && <Chip icon={Ship} title="Общее время в пути с загрузки">в пути {card.total} дн.</Chip>}
                           </p>
                         )}
