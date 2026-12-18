@@ -41,6 +41,7 @@ const dec = monthFlows([
   { ...op, date: '2026-12-05', type: 'income', amount: 36725, currency: 'AED', category: 'Оплата от клиента' }, // dirhams → $10 000
   { ...op, date: '2026-12-06', amount: 7000, category: 'Доставка', supplier: true }, { ...op, date: '2026-12-07', amount: 3000, category: 'Доставка' },
   { ...op, date: '2026-12-08', amount: 6000, category: 'Растаможка', supplier: true }, { ...op, date: '2026-12-09', amount: 500 },
+  { ...op, date: '2026-12-03', type: 'income', amount: 5000 }, // an income that is not a client's payment stays out
   { ...op, date: '2026-12-10', amount: 900000, currency: 'KZT' }, { ...op, date: '2026-11-30', amount: 100 },
 ]).get('2026-12')!
 assert.deepEqual(dec, { clients: 20000, suppliers: 7000, customs: 6000, truck: 3000, other: 500, skipped: 1 })

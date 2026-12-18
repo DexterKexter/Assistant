@@ -82,11 +82,15 @@ export const flowUsd = (t: Pick<Flow, 'amount' | 'currency' | 'account_amount' |
 export const flowKind = (t: Pick<Flow, 'type' | 'category' | 'supplier'>): (typeof FLOW_KINDS)[number] =>
   t.type === 'income' ? 'clients' : t.category === CUSTOMS_CATEGORY ? 'customs' : t.supplier ? 'suppliers' : t.category === 'Доставка' ? 'truck' : 'other'
 
+// An income counts only when it is a client's payment: other incomes (category «Прочее» and the like) are not earnings.
+export const isFlow = (t: Pick<Flow, 'type' | 'category'>) => t.type !== 'income' || t.category === 'Оплата от клиента'
+
 export const flowBalance = (m: MonthFlow) => m.clients - m.suppliers - m.customs - m.truck - m.other
 
 export function monthFlows(txs: Flow[]): Map<string, MonthFlow> {
   const out = new Map<string, MonthFlow>()
   for (const t of txs) {
+    if (!isFlow(t)) continue
     const ym = t.date.slice(0, 7), m = out.get(ym) ?? { clients: 0, suppliers: 0, customs: 0, truck: 0, other: 0, skipped: 0 }
     const v = flowUsd(t)
     if (v == null) m.skipped++; else m[flowKind(t)] += v

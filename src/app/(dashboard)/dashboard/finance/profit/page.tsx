@@ -15,7 +15,7 @@ import { Chip, type ChipTone } from '@/components/chip'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { cpKey } from '@/lib/counterparties'
 import { money as inCurrency } from '@/lib/accounts'
-import { flowBalance, flowKind, flowUsd, monthFlows, priceEstimator, truckEstimator, profitCost, profitGap, profitState, type Flow, type MonthFlow, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
+import { flowBalance, flowKind, flowUsd, isFlow, monthFlows, priceEstimator, truckEstimator, profitCost, profitGap, profitState, type Flow, type MonthFlow, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Ship = ProfitShipment & Route & {
@@ -61,7 +61,7 @@ async function load(): Promise<Data> {
   }
   const guess = priceEstimator(ships), truck = truckEstimator(ships)
   const suppliers = new Set(carriers.data!.map(c => cpKey({ counterparty: c.name, client: null })))
-  const ops = txs.map(x => ({ ...x, supplier: suppliers.has(cpKey(x)) }))
+  const ops = txs.filter(isFlow).map(x => ({ ...x, supplier: suppliers.has(cpKey(x)) }))
   return {
     ops, flows: monthFlows(ops),
     ships: ships.map(x => ({ ...x, customs: charge.get(x.id) ?? x.customs_cost, paid: paid.get(x.id) ?? 0,
@@ -81,7 +81,8 @@ const stage = (s: Ship): { label: string; tone: ChipTone } =>
 // revenue and costs 15 px semibold slate-600, profit — the one number the card is about — 18 px bold slate-900.
 // Column headers are FilterBar-grade 12 px medium slate-500; an empty value is a pale dash.
 const strong = 'font-semibold text-slate-900', body = 'font-normal text-slate-700', note = 'text-[12px] font-normal text-slate-500'
-const containers = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'контейнер' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'контейнера' : 'контейнеров')
+const plural = (n: number, one: string, few: string, many: string) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many)
+const containers = (n: number) => plural(n, 'контейнер', 'контейнера', 'контейнеров')
 const money = (n: number | null) => (n == null ? <span className="text-slate-300">—</span> : usd(n))
 // Cost columns from laptops up; «Доп.» and the loading date only where there is room.
 const wide = 'hidden lg:table-cell', extra = 'hidden xl:table-cell', dateCol = 'hidden 2xl:table-cell'
@@ -120,7 +121,7 @@ function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
         <div className="mr-auto min-w-0">
           <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{monthName(ym)}</p>
-          <p className={cn('mt-0.5', note)}>{groups.length} контрагентов · {ops.length} операций{parts.length > 0 && ` · ${parts.join(' · ')}`}{m.skipped > 0 && ` · ${m.skipped} не в долларах`}</p>
+          <p className={cn('mt-0.5', note)}>{groups.length} {plural(groups.length, 'контрагент', 'контрагента', 'контрагентов')} · {ops.length} {plural(ops.length, 'операция', 'операции', 'операций')}{parts.length > 0 && ` · ${parts.join(' · ')}`}{m.skipped > 0 && ` · ${m.skipped} не в долларах`}</p>
         </div>
         <dl className="order-last grid w-full grid-cols-3 gap-3 lg:order-none lg:flex lg:w-auto lg:gap-0 lg:divide-x lg:divide-slate-200">
           {([['Получено', HandCoins, m.clients], ['Оплачено', ReceiptText, out], ['Остаток', TrendingUp, m.clients - out]] as const).map(([label, Icon, value], k) => (
@@ -364,7 +365,7 @@ export default function ProfitPage() {
         <h2 className={strong}>Как считается</h2>
         {view === 'money' ? (
           <ul className="mt-2 space-y-1">
-            <li>Здесь реальные деньги из «Операций» по дате платежа, а не цены контейнеров.</li>
+            <li>Здесь реальные деньги из «Операций» по дате платежа, а не цены контейнеров. Из приходов считаются только с категорией «Оплата от клиента».</li>
             <li>Поставщикам — расходы, где контрагент есть в списке перевозчиков. Растаможка — расходы с категорией «Растаможка». Авто — расходы с категорией «Доставка» не поставщикам. Остальное — «Прочее».</li>
             <li>Всё в долларах; дирхамы переведены по 3,6725 за доллар.</li>
             {skipped > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{skipped} операций в других валютах в суммы не вошли.</li>}
