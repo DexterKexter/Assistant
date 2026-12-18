@@ -151,11 +151,12 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
             <thead>
               <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
                 <th className="pl-4 pr-3 sm:w-[160px] md:w-[190px] lg:w-[210px]">Контейнер</th>
-                <th className="hidden w-[112px] pr-3 lg:table-cell xl:w-[16%]">Выпущен</th>
+                <th className="hidden w-[140px] pr-3 min-[1150px]:table-cell">Тип</th>
+                <th className="hidden w-[100px] pr-3 lg:table-cell xl:w-[10%]">Выпущен</th>
                 <th className="hidden pr-3 sm:table-cell">Клиент</th>
-                <th className="hidden w-[112px] pr-3 text-right lg:table-cell xl:w-[10%]">Вес, т</th>
-                <th className="w-[106px] pr-3 text-right sm:w-[120px] xl:w-[16%]">Цена, $</th>
-                <th className="w-[52px] pr-4 text-right sm:w-[136px] xl:w-[17%]"><span className="hidden sm:inline">Оплата</span></th>
+                <th className="hidden w-[92px] pr-3 text-right lg:table-cell xl:w-[9%]">Вес, т</th>
+                <th className="w-[106px] pr-3 text-right sm:w-[120px] xl:w-[12%]">Цена, $</th>
+                <th className="w-[52px] pr-4 text-right sm:w-[136px] xl:w-[14%]"><span className="hidden sm:inline">Оплата</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -166,7 +167,8 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
                 const paidHere = paidFor.get(s.id) ?? 0, left = customsLeft(amount, paidHere)
                 return (
                   <Fragment key={s.id}>
-                  {newMonth && <tr><td colSpan={6} className="bg-slate-50 px-4 py-2 text-[12px] font-semibold capitalize text-slate-500">{month}<span className="ml-1.5 font-normal text-slate-400">{filtered.filter(r => r.release_date.slice(0, 7) === s.release_date.slice(0, 7)).length}</span></td></tr>}
+                  {/* The label spans the three columns every screen has; the empty cells stand for the columns that screen adds, so a phone gets no phantom columns. */}
+                  {newMonth && <tr className="bg-slate-50"><td colSpan={3} className="whitespace-nowrap px-4 py-2 text-[12px] font-semibold capitalize text-slate-500">{month}<span className="ml-1.5 font-normal text-slate-400">{filtered.filter(r => r.release_date.slice(0, 7) === s.release_date.slice(0, 7)).length}</span></td><td className="hidden sm:table-cell" /><td className="hidden lg:table-cell" /><td className="hidden lg:table-cell" /><td className="hidden min-[1150px]:table-cell" /></tr>}
                   <tr onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
                     {/* Same cell as on Финансы → Перевозки: grey box with the container icon, number, chips under it. */}
                     <td className="py-3 pl-4 pr-3 md:py-2.5">
@@ -175,13 +177,18 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
                         <div className="min-w-0">
                           <p className={cn('whitespace-nowrap font-semibold tabular-nums max-md:text-[14px]', s.container_number ? 'text-slate-900' : 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
                           <p className="mt-0.5 truncate text-[12px] tabular-nums text-slate-500 lg:hidden">{fmtDate(s.release_date)}{s.client && <span className="sm:hidden"> · {s.client.name}</span>}</p>
-                          {(s.container_size || s.container_type) && <div className="mt-0.5 flex gap-1">
+                          {(s.container_size || s.container_type) && <div className="mt-0.5 flex gap-1 min-[1150px]:hidden">
                             {s.container_size && <Chip>{s.container_size}ft</Chip>}
                             {s.container_type && <Chip tone={containerTypeTone(s.container_type)}>{s.container_type}</Chip>}
                           </div>}
                         </div>
                       </div>
                     </td>
+                    {/* Wide screens: size and type get their own column, the container cell stays one line. */}
+                    <td className="hidden pr-3 min-[1150px]:table-cell"><div className="flex gap-1">
+                      {s.container_size && <Chip>{s.container_size}ft</Chip>}
+                      {s.container_type && <Chip tone={containerTypeTone(s.container_type)}>{s.container_type}</Chip>}
+                    </div></td>
                     <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 lg:table-cell">{fmtDate(s.release_date)}</td>
                     <td className="hidden truncate pr-3 text-slate-600 sm:table-cell">{s.client?.name ?? <span className="text-slate-300">—</span>}</td>
                     <td onClick={weighed ? undefined : e => e.stopPropagation()} className="hidden whitespace-nowrap pr-3 text-right tabular-nums text-slate-600 lg:table-cell">{weighed ? tons(Number(s.weight_tons)) : <AddWeight onSave={t => saveWeight(s.id, t)} />}</td>
