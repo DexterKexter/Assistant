@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
-import { BadgeCheck, Banknote, CalendarDays, ChevronDown, Container, Hourglass, ReceiptText, TrendingUp } from 'lucide-react'
+import { Banknote, CalendarDays, ChevronDown, Container, HandCoins, ReceiptText, Ship as ShipIcon, TrendingUp } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { useShipmentModal } from '@/lib/shipment-modal'
@@ -13,9 +13,7 @@ import { StatCard } from '@/components/stat-card'
 import { Chip, type ChipTone } from '@/components/chip'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { cpKey } from '@/lib/counterparties'
-import { paidUsd } from '@/lib/supplier-debt'
-import { CUSTOMS_CATEGORY } from '@/lib/customs-debt'
-import { priceEstimator, truckEstimator, profitCost, profitGap, profitState, profitTotals, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
+import { FLOW_KINDS, flowBalance, monthFlows, priceEstimator, truckEstimator, profitCost, profitGap, profitState, type Flow, type MonthFlow, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Ship = ProfitShipment & Route & {
@@ -24,8 +22,8 @@ type Ship = ProfitShipment & Route & {
   id: string; container_number: string | null; client: { name: string } | null; customs_cost: number | null
   departure_date: string; arrival_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
-type Expense = { id: string; date: string; amount: number; currency: string; account_amount: number | null; category: string | null; description: string | null; counterparty: string | null; client: { name: string } | null; account: { currency: string } | null }
-type Data = { ships: Ship[]; overheads: Expense[] }
+type Tx = Omit<Flow, 'supplier'> & { shipment_id: string | null; counterparty: string | null; client: { name: string } | null }
+type Data = { ships: Ship[]; flows: Map<string, MonthFlow> }
 
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
 
@@ -40,15 +38,18 @@ async function load(): Promise<Data> {
     ships.push(...(data as unknown as Ship[]))
     if (data.length < 1000) break
   }
-  const [pays, exp, carriers] = await Promise.all([
-    db.from('transactions').select('shipment_id, amount, currency, shipment_usd').eq('type', 'income').not('shipment_id', 'is', null),
-    db.from('transactions').select('id, date, amount, currency, account_amount, category, description, counterparty, shipment_id, client:clients(name), account:accounts(currency)')
-      .eq('type', 'expense').order('date', { ascending: false }),
-    db.from('carriers').select('name'),
-  ])
-  for (const r of [pays, exp, carriers]) if (r.error) throw r.error
+  const txs: Tx[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('transactions').select('date, type, amount, currency, account_amount, shipment_usd, category, counterparty, shipment_id, client:clients(name), account:accounts(currency)')
+      .order('date', { ascending: false }).order('id').range(from, from + 999)
+    if (error) throw error
+    txs.push(...(data as unknown as Tx[]))
+    if (data.length < 1000) break
+  }
+  const carriers = await db.from('carriers').select('name')
+  if (carriers.error) throw carriers.error
   const paid = new Map<string, number>()
-  for (const t of pays.data!) paid.set(t.shipment_id, (paid.get(t.shipment_id) ?? 0) + Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0)))
+  for (const t of txs) if (t.type === 'income' && t.shipment_id) paid.set(t.shipment_id, (paid.get(t.shipment_id) ?? 0) + Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0)))
   // Customs by the weight grid: the price fixed at release, or today's grid price while the container is on its way.
   // No weight or no grid row for it → the card's «Растаможка» stands in.
   const charge = new Map<string, number>()
@@ -62,8 +63,7 @@ async function load(): Promise<Data> {
     ships: ships.map(x => ({ ...x, customs: charge.get(x.id) ?? x.customs_cost, paid: paid.get(x.id) ?? 0,
       // A truck is forecast only while the container is still to be delivered: a delivered one without a truck price had no truck.
       guess: { ...guess(x), truck_cost: x.truck_cost || x.delivery_date || x.is_completed ? null : truck(x) } })),
-    // Общие расходы: not tied to a container, not customs and not a supplier — those are already in the containers' costs.
-    overheads: (exp.data as unknown as (Expense & { shipment_id: string | null })[]).filter(t => !t.shipment_id && t.category !== CUSTOMS_CATEGORY && !suppliers.has(cpKey(t))),
+    flows: monthFlows(txs.map(x => ({ ...x, supplier: suppliers.has(cpKey(x)) }))),
   }
 }
 
@@ -98,6 +98,48 @@ const approx = (real: number | null, guess?: number | null) =>
 
 const STAGES = ['В пути', 'На границе', 'Доставлен'] as const
 
+const monthName = (ym: string) => new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')
+const FLOW_LABELS = { clients: 'От клиентов', suppliers: 'Поставщикам', customs: 'Растаможка', truck: 'Авто', other: 'Прочее' }
+
+// Real money, month by month: one row per month that has operations, newest first.
+function MoneyMonths({ flows }: { flows: Map<string, MonthFlow> }) {
+  const rows = [...flows].sort((a, b) => b[0].localeCompare(a[0]))
+  if (rows.length === 0) return <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-500">Операций пока нет</p>
+  const mid = 'hidden lg:table-cell'
+  return (
+    <div className="rounded-2xl bg-slate-100 p-1.5">
+      <div className="overflow-hidden rounded-xl bg-white">
+        <table className="w-full table-fixed text-[13px]">
+          <colgroup>
+            <col /><col className="w-[104px] md:w-[130px]" />
+            <col className="hidden w-[130px] lg:table-column" /><col className="hidden w-[130px] lg:table-column" /><col className="hidden w-[130px] lg:table-column" /><col className="hidden w-[130px] lg:table-column" />
+            <col className="w-[104px] md:w-[130px]" />
+          </colgroup>
+          <thead>
+            <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
+              <th className="!pl-4 text-left">Месяц</th>
+              {FLOW_KINDS.map((k, i) => <th key={k} className={cn('text-right', i > 0 && mid)}>{FLOW_LABELS[k]}</th>)}
+              <th className="!pr-4 text-right" title="От клиентов минус всё оплаченное">Остаток</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map(([ym, m]) => (
+              <tr key={ym}>
+                <td className="py-3 pl-4 pr-3">
+                  <p className={cn('whitespace-nowrap first-letter:uppercase', strong)}>{monthName(ym)}</p>
+                  {m.skipped > 0 && <p className={cn('truncate', note)}>{m.skipped} не в долларах</p>}
+                </td>
+                {FLOW_KINDS.map((k, i) => <td key={k} className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, i > 0 && mid)}>{money(m[k] || null)}</td>)}
+                <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', strong, flowBalance(m) < 0 && 'text-red-600')}>{usd(flowBalance(m))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 // One card per loading month: the header says what the month brought, the containers open on click.
 // Native <details>; the rows are rendered only while the card is open — there are two thousand of them.
 function MonthCard({ ym, list, open, onOpen }: { ym: string; list: Ship[]; open: boolean; onOpen: (id: string) => void }) {
@@ -113,7 +155,7 @@ function MonthCard({ ym, list, open, onOpen }: { ym: string; list: Ship[]; open:
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-3 p-4 [&::-webkit-details-marker]:hidden">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
         <div className="mr-auto min-w-0">
-          <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</p>
+          <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{monthName(ym)}</p>
           <p className={cn('mt-0.5', note)}>{list.length} {containers(list.length)}{guessed > 0 && ` · ${guessed} примерно`}{gaps > 0 && ` · ${gaps} без цен`}</p>
         </div>
         {sums.length > 0 && (
@@ -209,12 +251,13 @@ function MonthCard({ ym, list, open, onOpen }: { ym: string; list: Ship[]; open:
   )
 }
 
-// Финансы → Прибыль: what the containers earned, split into money already received and money still expected. Admins only.
+// Финансы → Прибыль. Cards: this month's real money. «По месяцам» — real money month by month; «Контейнеры» — the margin of every container. Admins only.
 export default function ProfitPage() {
   const { profile, loading } = useProfile()
   const { openShipment } = useShipmentModal()
   const [data, setData] = useState<Data | null>(null)
   const [failed, setFailed] = useState(false)
+  const [view, setView] = useState<'money' | 'ships'>('money')
   const [tab, setTab] = useState<'all' | ProfitState>('all') // every month is on screen by default
   const [search, setSearch] = useState('')
   const admin = profile?.role === 'admin'
@@ -224,7 +267,8 @@ export default function ProfitPage() {
   if (!loading && !admin) return (
     <div className="space-y-5 pb-6"><FinanceTabs /><p className="py-14 text-center text-[14px] text-slate-500">Нет доступа к этому разделу.</p></div>
   )
-  const subtitle = 'Все загруженные контейнеры'
+  const now = new Date().toISOString().slice(0, 7)
+  const subtitle = `${monthName(now).replace(/^./, c => c.toUpperCase())}: что получили и что оплатили`
   if (!data) return (
     <div className="space-y-5 pb-6">
       <FinanceTabs />
@@ -235,9 +279,8 @@ export default function ProfitPage() {
     </div>
   )
 
-  const overheadUsd = data.overheads.reduce((t, e) => t + paidUsd(e), 0)
-  const notUsd = data.overheads.filter(e => paidUsd(e) === 0).length
-  const totals = profitTotals(data.ships, overheadUsd)
+  const cur = data.flows.get(now) ?? { clients: 0, suppliers: 0, customs: 0, truck: 0, other: 0, skipped: 0 }
+  const skipped = [...data.flows.values()].reduce((n, m) => n + m.skipped, 0), unknown = data.ships.filter(s => profitState(s) === 'unknown').length
   const count = (st: ProfitState) => data.ships.filter(s => profitState(s) === st).length
   const q = search.trim().toLowerCase()
   const rows = data.ships.filter(s => (tab === 'all' || profitState(s) === tab) && (!q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q))))
@@ -251,37 +294,49 @@ export default function ProfitPage() {
       <PageHeader title="Прибыль" subtitle={subtitle} />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={BadgeCheck} label="Получено" value={usd(totals.received)} hint={`${count('received')} оплаченных`} />
-        <StatCard icon={Hourglass} label="Ожидается" value={usd(totals.expected)} hint={`${count('expected')} ждут оплату`} />
-        <StatCard icon={ReceiptText} label="Общие расходы" value={usd(totals.overheads)} hint={`${data.overheads.length} операций`} />
-        <StatCard icon={TrendingUp} label="Чистая прибыль" value={usd(totals.net)} hint="получено − расходы" />
+        <StatCard icon={HandCoins} label="Получено от клиентов" value={usd(cur.clients)} hint="за этот месяц" />
+        <StatCard icon={ShipIcon} label="Оплачено поставщикам" value={usd(cur.suppliers)} hint="доставка до РК" />
+        <StatCard icon={ReceiptText} label="Растаможка, авто, прочее" value={usd(cur.customs + cur.truck + cur.other)} hint="всё остальное" />
+        <StatCard icon={TrendingUp} label="Остаток за месяц" value={usd(flowBalance(cur))} hint="получено − оплачено" />
       </div>
+
+      <FilterBar>
+        <FilterTabs label="Вид" value={view} onChange={setView} options={[{ key: 'money', label: 'По месяцам' }, { key: 'ships', label: 'Контейнеры' }]} />
+      </FilterBar>
+
+      {view === 'money' ? <MoneyMonths flows={data.flows} /> : <>
+        <FilterBar>
+          <FilterTabs label="Контейнеры" value={tab} onChange={setTab} options={[
+            { key: 'all', label: 'Все', count: data.ships.length },
+            { key: 'received', label: 'Оплачены', count: count('received') },
+            { key: 'expected', label: 'Ждём оплату', count: count('expected') },
+            { key: 'unknown', label: 'Без цен', count: count('unknown') },
+          ]} />
+          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент" />
+        </FilterBar>
+        {rows.length === 0 && <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Контейнеров нет'}</p>}
+
+        {months.map(([ym, list], i) => <MonthCard key={ym} ym={ym} list={list} open={i === 0 || !!q} onOpen={openShipment} />)}
+      </>}
 
       <section className={cn('rounded-2xl bg-slate-100 p-4 text-[13px] leading-relaxed', body)}>
         <h2 className={strong}>Как считается</h2>
-        <ul className="mt-2 space-y-1">
-          <li>Маржа контейнера = цена клиенту − доставка до РК − растаможка − авто − доп. расходы. Растаможка — по сетке от веса.</li>
-          <li>«Получено» — клиент оплатил контейнер полностью. Частично оплаченные и неоплаченные — в «Ожидается».</li>
-          <li>Общие расходы — расходы из «Операций» без контейнера, кроме растаможки и оплат поставщикам.</li>
-          {noCustoms > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />У {noCustoms} контейнеров нет суммы растаможки (нет веса или веса нет в сетке) — их маржа завышена на её сумму.</li>}
-          {totals.unknown > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{totals.unknown} контейнеров без цены клиенту или поставщика. Им подставлена примерная цена «≈» — середина цен контейнеров с тем же маршрутом и размером за три месяца до загрузки. В карточки наверху примерные суммы не входят.</li>}
-          {trucks > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{trucks} контейнерам в пути подставлена примерная цена авто «≈» — середина цен авто за последние три месяца с того же погранперехода в тот же город. Где таких машин ещё не было, авто не посчитано.</li>}
-          {notUsd > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{notUsd} расходов не в долларах — в сумму не вошли.</li>}
-        </ul>
+        {view === 'money' ? (
+          <ul className="mt-2 space-y-1">
+            <li>Здесь реальные деньги из «Операций» по дате платежа, а не цены контейнеров.</li>
+            <li>Поставщикам — расходы, где контрагент есть в списке перевозчиков. Растаможка — расходы с категорией «Растаможка». Авто — расходы с категорией «Доставка» не поставщикам. Остальное — «Прочее».</li>
+            <li>Всё в долларах; дирхамы переведены по 3,6725 за доллар.</li>
+            {skipped > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{skipped} операций в других валютах в суммы не вошли.</li>}
+          </ul>
+        ) : (
+          <ul className="mt-2 space-y-1">
+            <li>Маржа контейнера = цена клиенту − доставка до РК − растаможка − авто − доп. расходы. Растаможка — по сетке от веса.</li>
+            {noCustoms > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />У {noCustoms} контейнеров нет суммы растаможки (нет веса или веса нет в сетке) — их маржа завышена на её сумму.</li>}
+            {unknown > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{unknown} контейнеров без цены клиенту или поставщика. Им подставлена примерная цена «≈» — середина цен контейнеров с тем же маршрутом и размером за три месяца до загрузки.</li>}
+            {trucks > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{trucks} контейнерам в пути подставлена примерная цена авто «≈» — середина цен авто за последние три месяца с того же погранперехода в тот же город. Где таких машин ещё не было, авто не посчитано.</li>}
+          </ul>
+        )}
       </section>
-
-      <FilterBar>
-        <FilterTabs label="Контейнеры" value={tab} onChange={setTab} options={[
-          { key: 'all', label: 'Все', count: data.ships.length },
-          { key: 'received', label: 'Оплачены', count: count('received') },
-          { key: 'expected', label: 'Ждём оплату', count: count('expected') },
-          { key: 'unknown', label: 'Без цен', count: count('unknown') },
-        ]} />
-        <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент" />
-      </FilterBar>
-      {rows.length === 0 && <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Контейнеров нет'}</p>}
-
-      {months.map(([ym, list], i) => <MonthCard key={ym} ym={ym} list={list} open={i === 0 || !!q} onOpen={openShipment} />)}
     </div>
   )
 }

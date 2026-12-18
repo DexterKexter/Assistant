@@ -3,6 +3,8 @@
 // so none of the margin counts as received). No client price or no supplier price → not counted, listed apart.
 // Costs are taken from the shipment's prices, whether or not we have paid them yet.
 
+import { CUSTOMS_CATEGORY } from './customs-debt'
+
 export type ProfitShipment = {
   price: number | null; delivery_cost: number | null; customs: number | null; truck_cost: number | null; additional_cost: number | null
   paid: number // client payments tied to this shipment, USD
@@ -61,4 +63,34 @@ export function truckEstimator(ships: (TruckRoute & { truck_cost: number | null;
   const from = monthsBack(today, 3)
   const known = Map.groupBy(ships.filter(s => s.truck_cost && s.truck_date && s.truck_date.slice(0, 10) >= from), truckKey)
   return (s: TruckRoute) => { const v = known.get(truckKey(s)); return v ? median(v.map(x => x.truck_cost!)) : null }
+}
+
+// Real money by month: what came in from clients and what went out, by the operation's date — not the containers' prices.
+// An expense is customs by its category, a supplier's when its counterparty is a carrier, a truck when its category is
+// «Доставка» and it is not a supplier's; the rest is «прочее».
+export type Flow = { date: string; type: string; amount: number | string; currency: string; account_amount: number | string | null; shipment_usd: number | string | null; category: string | null; account?: { currency: string } | null; supplier: boolean }
+export const FLOW_KINDS = ['clients', 'suppliers', 'customs', 'truck', 'other'] as const
+export type MonthFlow = Record<(typeof FLOW_KINDS)[number], number> & { skipped: number }
+
+// An operation in USD; null when its currency cannot be turned into dollars.
+// ponytail: the dirham is pegged to the dollar, so one fixed rate; tenge and roubles need a rate per day — add when they appear.
+const AED_PER_USD = 3.6725
+export const flowUsd = (t: Pick<Flow, 'amount' | 'currency' | 'account_amount' | 'shipment_usd' | 'account'>): number | null =>
+  t.currency === 'USD' ? Number(t.amount) : t.shipment_usd != null ? Number(t.shipment_usd)
+    : t.account?.currency === 'USD' && t.account_amount != null ? Number(t.account_amount) : t.currency === 'AED' ? Number(t.amount) / AED_PER_USD : null
+
+export const flowKind = (t: Pick<Flow, 'type' | 'category' | 'supplier'>): (typeof FLOW_KINDS)[number] =>
+  t.type === 'income' ? 'clients' : t.category === CUSTOMS_CATEGORY ? 'customs' : t.supplier ? 'suppliers' : t.category === 'Доставка' ? 'truck' : 'other'
+
+export const flowBalance = (m: MonthFlow) => m.clients - m.suppliers - m.customs - m.truck - m.other
+
+export function monthFlows(txs: Flow[]): Map<string, MonthFlow> {
+  const out = new Map<string, MonthFlow>()
+  for (const t of txs) {
+    const ym = t.date.slice(0, 7), m = out.get(ym) ?? { clients: 0, suppliers: 0, customs: 0, truck: 0, other: 0, skipped: 0 }
+    const v = flowUsd(t)
+    if (v == null) m.skipped++; else m[flowKind(t)] += v
+    out.set(ym, m)
+  }
+  return out
 }

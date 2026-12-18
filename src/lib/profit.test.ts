@@ -1,6 +1,6 @@
 // Run: npx tsx src/lib/profit.test.ts
 import assert from 'node:assert/strict'
-import { priceEstimator, truckEstimator, profitCost, profitGap, profitState, profitTotals } from './profit'
+import { priceEstimator, truckEstimator, monthFlows, flowBalance, profitCost, profitGap, profitState, profitTotals } from './profit'
 
 const base = { price: 10000, delivery_cost: 7000, customs: 1500, truck_cost: null, additional_cost: null }
 const paid = { ...base, paid: 10000 }
@@ -34,4 +34,15 @@ const truck = truckEstimator([
 ], '2026-12-18')
 assert.equal(truck({ ...moscow, destination_city: 'москва' }), 3856) // the last three months only; the city's letter case does not matter
 assert.equal(truck({ ...moscow, destination_city: 'Астана' }), null)
+
+const op = { type: 'expense', currency: 'USD', account_amount: null, shipment_usd: null, category: 'Прочее', supplier: false }
+const dec = monthFlows([
+  { ...op, date: '2026-12-02', type: 'income', amount: 10000, category: 'Оплата от клиента' },
+  { ...op, date: '2026-12-05', type: 'income', amount: 36725, currency: 'AED', category: 'Оплата от клиента' }, // dirhams → $10 000
+  { ...op, date: '2026-12-06', amount: 7000, category: 'Доставка', supplier: true }, { ...op, date: '2026-12-07', amount: 3000, category: 'Доставка' },
+  { ...op, date: '2026-12-08', amount: 6000, category: 'Растаможка', supplier: true }, { ...op, date: '2026-12-09', amount: 500 },
+  { ...op, date: '2026-12-10', amount: 900000, currency: 'KZT' }, { ...op, date: '2026-11-30', amount: 100 },
+]).get('2026-12')!
+assert.deepEqual(dec, { clients: 20000, suppliers: 7000, customs: 6000, truck: 3000, other: 500, skipped: 1 })
+assert.equal(flowBalance(dec), 3500)
 console.log('profit ok')
