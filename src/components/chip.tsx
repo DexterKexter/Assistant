@@ -10,9 +10,10 @@ const DOT = {
 export type ChipTone = keyof typeof DOT
 
 // `icon`: a small gray icon instead of the dot (attachments, the pipeline card's detail line).
-export function Chip({ tone, icon: Icon, mono, title, className, children }: { tone?: ChipTone; icon?: ElementType; mono?: boolean; title?: string; className?: string; children: ReactNode }) {
+// `dark`: black with white text — the one figure that must stand out on a card (pipeline: total days on the way).
+export function Chip({ tone, icon: Icon, mono, dark, title, className, children }: { tone?: ChipTone; icon?: ElementType; mono?: boolean; dark?: boolean; title?: string; className?: string; children: ReactNode }) {
   return (
-    <span title={title} className={cn('inline-flex h-5 max-w-full shrink-0 items-center gap-1.5 rounded-md bg-slate-100 px-1.5 text-[11px] font-medium leading-none text-slate-700', mono && 'font-mono', className)}>
+    <span title={title} className={cn('inline-flex h-5 max-w-full shrink-0 items-center gap-1.5 rounded-md bg-slate-100 px-1.5 text-[11px] font-medium leading-none text-slate-700', mono && 'font-mono', dark && 'bg-slate-900 text-white', className)}>
       {Icon && <Icon aria-hidden="true" className="size-3 shrink-0 text-slate-400" />}
       {tone && <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', DOT[tone])} />}
       <span className="truncate">{children}</span>
