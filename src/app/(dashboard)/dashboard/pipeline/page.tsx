@@ -236,7 +236,7 @@ export default function PipelinePage() {
       {!columns && !error && <div role="status" aria-label="Загружаем воронку" className="skeleton h-64 rounded-xl" />}
       {columns && (
         <div className="-mx-3 snap-x snap-mandatory overflow-x-auto scroll-px-3 px-3 pb-2 md:mx-0 md:snap-none md:px-0">
-          <div className="flex items-start gap-2.5 md:grid md:min-w-[1890px] md:grid-cols-7">
+          <div className="flex items-start gap-2.5 md:grid md:min-w-[2160px] md:grid-cols-8">
             {columns.map(col => (
               // ponytail: mouse drag only; keyboard users change the dates on the shipment page
               <div key={col.key} onDragOver={e => { if (drag && col.key !== 'request') { e.preventDefault(); setOver(col.key) } }} onDrop={() => drop(col.key)}
