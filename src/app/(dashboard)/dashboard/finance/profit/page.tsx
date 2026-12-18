@@ -3,7 +3,8 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
-import { Banknote, CalendarDays, ChevronDown, Container, HandCoins, ReceiptText, Ship as ShipIcon, TrendingUp } from 'lucide-react'
+import Link from 'next/link'
+import { Banknote, CalendarDays, ChevronDown, Container, HandCoins, ReceiptText, Ship as ShipIcon, TrendingUp, UserRound } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { useShipmentModal } from '@/lib/shipment-modal'
@@ -24,7 +25,7 @@ type Ship = ProfitShipment & Route & {
   id: string; container_number: string | null; client: { name: string } | null; customs_cost: number | null
   departure_date: string; arrival_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
-type Tx = Omit<Flow, 'supplier'> & { id: string; description: string | null; shipment_id: string | null; counterparty: string | null; client: { name: string } | null }
+type Tx = Omit<Flow, 'supplier'> & { id: string; description: string | null; shipment_id: string | null; client_id: string | null; counterparty: string | null; client: { name: string } | null }
 type Data = { ships: Ship[]; ops: (Tx & Flow)[]; flows: Map<string, MonthFlow> }
 
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
@@ -42,7 +43,7 @@ async function load(): Promise<Data> {
   }
   const txs: Tx[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('transactions').select('id, description, date, type, amount, currency, account_amount, shipment_usd, category, counterparty, shipment_id, client:clients(name), account:accounts(currency)')
+    const { data, error } = await db.from('transactions').select('id, description, date, type, amount, currency, account_amount, shipment_usd, category, counterparty, shipment_id, client_id, client:clients(name), account:accounts(currency)')
       .order('date', { ascending: false }).order('id').range(from, from + 999)
     if (error) throw error
     txs.push(...(data as unknown as Tx[]))
@@ -151,7 +152,18 @@ function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops
                 <tbody key={g.key} className="divide-y divide-slate-100 border-t border-slate-100 first:border-t-0">
                   <tr onClick={() => setShown(on ? shown.filter(k => k !== g.key) : [...shown, g.key])} aria-expanded={on} className="cursor-pointer hover:bg-slate-50/70">
                     <td className={cn('whitespace-nowrap py-3 pl-4 pr-3 tabular-nums', note)}><ChevronDown className={cn('mr-1.5 inline size-4 text-slate-400 transition-transform', on && 'rotate-180')} aria-hidden="true" />{g.list.length}</td>
-                    <td className="px-3"><p className={cn('truncate', strong)}>{o1.counterparty || o1.client?.name || 'Без названия'}</p></td>
+                    <td className="px-3">
+                      <div className="flex items-center gap-2">
+                        <p className={cn('truncate', strong)}>{o1.counterparty || o1.client?.name || 'Без названия'}</p>
+                        {/* The client's profile: its shipments, payments and debt. */}
+                        {o1.client_id && (
+                          <Link href={`/dashboard/clients/${o1.client_id}`} onClick={e => e.stopPropagation()} title="Открыть профиль клиента" aria-label={`Профиль клиента ${o1.client?.name ?? ''}`}
+                            className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-slate-100 px-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-200 hover:text-slate-900">
+                            <UserRound className="size-3.5" aria-hidden="true" /><span className="max-md:hidden">Профиль</span>
+                          </Link>
+                        )}
+                      </div>
+                    </td>
                     <td className="hidden px-3 md:table-cell"><Chip tone={FLOW_TONES[kind]}>{FLOW_LABELS[kind]}</Chip></td>
                     <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums lg:table-cell', body)}>{sums}</td>
                     <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', strong, sign === '−' && 'text-red-600')}>{g.list.every(o => flowUsd(o) == null) ? <span className="font-normal text-slate-300" title="Валюта не переводится в доллары">—</span> : `${sign}${usd(g.sum)}`}</td>
@@ -299,6 +311,8 @@ export default function ProfitPage() {
   const [tab, setTab] = useState<'all' | ProfitState>('all') // every month is on screen by default
   const [search, setSearch] = useState('')
   const [opId, setOpId] = useState<string | null>(null)
+  const [period, setPeriod] = useState<'month' | 'year'>('month') // what the cards add up
+  const [pick, setPick] = useState('') // the chosen month or year; empty = the current one
   const [reload, setReload] = useState(0)
   const admin = profile?.role === 'admin'
 
@@ -308,7 +322,7 @@ export default function ProfitPage() {
     <div className="space-y-5 pb-6"><FinanceTabs /><p className="py-14 text-center text-[14px] text-slate-500">Нет доступа к этому разделу.</p></div>
   )
   const now = new Date().toISOString().slice(0, 7)
-  const subtitle = `${monthName(now).replace(/^./, c => c.toUpperCase())}: что получили и что оплатили`
+  const subtitle = 'Что получили и что оплатили'
   if (!data) return (
     <div className="space-y-5 pb-6">
       <FinanceTabs />
@@ -319,7 +333,13 @@ export default function ProfitPage() {
     </div>
   )
 
-  const cur = data.flows.get(now) ?? { clients: 0, suppliers: 0, customs: 0, truck: 0, other: 0, skipped: 0 }
+  // The cards add up one month or one year: the current one unless another is chosen.
+  const yms = [...new Set([now, ...data.flows.keys()])].sort().reverse()
+  const periods = period === 'month' ? yms : [...new Set(yms.map(ym => ym.slice(0, 4)))]
+  const sel = periods.includes(pick) ? pick : now.slice(0, period === 'month' ? 7 : 4)
+  const cur = { clients: 0, suppliers: 0, customs: 0, truck: 0, other: 0, skipped: 0 }
+  for (const [ym, m] of data.flows) if (ym.startsWith(sel)) for (const k of Object.keys(cur) as (keyof MonthFlow)[]) cur[k] += m[k]
+  const cap = (s: string) => s.replace(/^./, c => c.toUpperCase())
   const skipped = [...data.flows.values()].reduce((n, m) => n + m.skipped, 0), unknown = data.ships.filter(s => profitState(s) === 'unknown').length
   const count = (st: ProfitState) => data.ships.filter(s => profitState(s) === st).length
   const q = search.trim().toLowerCase()
@@ -333,11 +353,19 @@ export default function ProfitPage() {
       <FinanceTabs />
       <PageHeader title="Прибыль" subtitle={subtitle} />
 
+      <FilterBar>
+        <FilterTabs label="Период" value={period} onChange={setPeriod} options={[{ key: 'month', label: 'Месяц' }, { key: 'year', label: 'Год' }]} />
+        <select aria-label={period === 'month' ? 'Месяц' : 'Год'} value={sel} onChange={e => setPick(e.target.value)}
+          className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/30">
+          {periods.map(v => <option key={v} value={v}>{period === 'month' ? cap(monthName(v)) : `${v} год`}</option>)}
+        </select>
+      </FilterBar>
+
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={HandCoins} label="Получено от клиентов" value={usd(cur.clients)} hint="за этот месяц" />
-        <StatCard icon={ShipIcon} label="Оплачено поставщикам" value={usd(cur.suppliers)} hint="доставка до РК" />
-        <StatCard icon={ReceiptText} label="Растаможка, авто, прочее" value={usd(cur.customs + cur.truck + cur.other)} hint="всё остальное" />
-        <StatCard icon={TrendingUp} label="Остаток за месяц" value={usd(flowBalance(cur))} hint="получено − оплачено" />
+        <StatCard icon={HandCoins} label="Получено от клиентов" value={usd(cur.clients)} />
+        <StatCard icon={ShipIcon} label="Оплачено поставщикам" value={usd(cur.suppliers)} />
+        <StatCard icon={ReceiptText} label="Растаможка, авто, прочее" value={usd(cur.customs + cur.truck + cur.other)} />
+        <StatCard icon={TrendingUp} label={period === 'month' ? 'Остаток за месяц' : 'Остаток за год'} value={usd(flowBalance(cur))} />
       </div>
 
       <FilterBar>
