@@ -289,7 +289,7 @@ function MonthCard({ ym, list, open, onOpen }: { ym: string; list: Ship[]; open:
   )
 }
 
-// Финансы → Прибыль. Cards: this month's real money. «По месяцам» — real money month by month; «Контейнеры» — the margin of every container. Admins only.
+// Финансы → Прибыль. Cards: this month's real money. «Движение денег» — real money month by month; «Прибыль по контейнерам» — the margin of every container. Admins only.
 export default function ProfitPage() {
   const { profile, loading } = useProfile()
   const { openShipment } = useShipmentModal()
@@ -341,7 +341,7 @@ export default function ProfitPage() {
       </div>
 
       <FilterBar>
-        <FilterTabs label="Вид" value={view} onChange={setView} options={[{ key: 'money', label: 'По месяцам' }, { key: 'ships', label: 'Контейнеры' }]} />
+        <FilterTabs label="Вид" value={view} onChange={setView} options={[{ key: 'money', label: 'Движение денег' }, { key: 'ships', label: 'Прибыль по контейнерам' }]} />
       </FilterBar>
 
       {view === 'money' ? <>
