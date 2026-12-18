@@ -86,7 +86,7 @@ export default function ProfitPage() {
   const { openShipment } = useShipmentModal()
   const [data, setData] = useState<Data | null>(null)
   const [failed, setFailed] = useState(false)
-  const [picked, setTab] = useState<ProfitState | null>(null)
+  const [tab, setTab] = useState<'all' | ProfitState>('all') // every month is on screen by default
   const [search, setSearch] = useState('')
   const admin = profile?.role === 'admin'
 
@@ -111,8 +111,7 @@ export default function ProfitPage() {
   const totals = profitTotals(data.ships, overheadUsd)
   const count = (st: ProfitState) => data.ships.filter(s => profitState(s) === st).length
   const q = search.trim().toLowerCase()
-  const tab = picked ?? (count('received') ? 'received' : 'expected') // opens on what there is to look at
-  const rows = data.ships.filter(s => profitState(s) === tab && (!q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q))))
+  const rows = data.ships.filter(s => (tab === 'all' || profitState(s) === tab) && (!q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q))))
   const months = [...Map.groupBy(rows, s => s.departure_date.slice(0, 7))] // rows come newest first, so do the months
   const noCustoms = data.ships.filter(s => profitState(s) !== 'unknown' && s.customs == null).length
 
@@ -142,6 +141,7 @@ export default function ProfitPage() {
 
       <FilterBar>
         <FilterTabs label="Контейнеры" value={tab} onChange={setTab} options={[
+          { key: 'all', label: 'Все', count: data.ships.length },
           { key: 'received', label: 'Оплачены', count: count('received') },
           { key: 'expected', label: 'Ждём оплату', count: count('expected') },
           { key: 'unknown', label: 'Не посчитано', count: count('unknown') },
@@ -153,16 +153,18 @@ export default function ProfitPage() {
       {/* One card per loading month: the header says what the month brought, the containers open on click.
           Native <details>: the newest month starts open, a search opens every month it found something in. */}
       {months.map(([ym, list], i) => {
-        const revenue = list.reduce((t, r) => t + (r.price ?? 0), 0), cost = list.reduce((t, r) => t + profitCost(r), 0)
+        // The figures count only containers that have both prices; the rest are named in the note, not added as zeros.
+        const counted = list.filter(r => profitState(r) !== 'unknown'), gaps = list.length - counted.length
+        const revenue = counted.reduce((t, r) => t + (r.price ?? 0), 0), cost = counted.reduce((t, r) => t + profitCost(r), 0)
         return (
           <details key={ym} open={i === 0 || !!q} className="group rounded-2xl bg-slate-100">
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-3 p-4 [&::-webkit-details-marker]:hidden">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
               <div className="mr-auto min-w-0">
                 <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</p>
-                <p className={cn('mt-0.5', note)}>{list.length} {containers(list.length)}</p>
+                <p className={cn('mt-0.5', note)}>{list.length} {containers(list.length)}{gaps > 0 && (counted.length ? ` · ${gaps} не посчитано` : ' · нет цен, не посчитано')}</p>
               </div>
-              {tab !== 'unknown' && (
+              {counted.length > 0 && (
                 // Fixed-width figures: the three numbers stand in the same place on every card, so months compare by eye.
                 <dl className="order-last grid w-full grid-cols-3 gap-3 lg:order-none lg:flex lg:w-auto lg:gap-0 lg:divide-x lg:divide-slate-200">
                   {([['Выручка', Banknote, revenue], ['Затраты', ReceiptText, cost], ['Прибыль', TrendingUp, revenue - cost]] as const).map(([label, Icon, value], k) => (
@@ -200,8 +202,9 @@ export default function ProfitPage() {
                   {list.map(s => {
                     const margin = (s.price ?? 0) - profitCost(s)
                     const st = stage(s), client = s.client?.name || 'Без клиента'
-                    const paidNote = tab === 'expected' && s.paid > 0 ? `оплачено ${usd(s.paid)} из ${usd(s.price!)}` : null
-                    const result = tab === 'unknown'
+                    const unknown = profitState(s) === 'unknown'
+                    const paidNote = !unknown && s.paid > 0 && s.paid < s.price! ? `оплачено ${usd(s.paid)} из ${usd(s.price!)}` : null
+                    const result = unknown
                       ? <Chip tone="amber" className="align-middle">{profitGap(s)}</Chip>
                       : <span className={cn(strong, 'max-md:text-[14px]', margin < 0 && 'text-red-600')}>{usd(margin)}</span>
                     return (
@@ -223,7 +226,7 @@ export default function ProfitPage() {
                         </td>
                         <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums md:table-cell', body)}>{money(s.price)}</td>
                         <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{money(s.delivery_cost || null)}</td>
-                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{s.customs == null && tab !== 'unknown' ? <Chip tone="amber" className="align-middle">нет суммы</Chip> : money(s.customs)}</td>
+                        <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{s.customs == null && !unknown ? <Chip tone="amber" className="align-middle">нет суммы</Chip> : money(s.customs)}</td>
                         <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>
                           {money(s.truck_cost || null)}
                           {!!s.additional_cost && <span className={cn('block xl:hidden', note)}>доп. {usd(s.additional_cost)}</span>}
