@@ -13,7 +13,8 @@ import { StatCard } from '@/components/stat-card'
 import { Chip, type ChipTone } from '@/components/chip'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { cpKey } from '@/lib/counterparties'
-import { FLOW_KINDS, flowBalance, monthFlows, priceEstimator, truckEstimator, profitCost, profitGap, profitState, type Flow, type MonthFlow, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
+import { money as inCurrency } from '@/lib/accounts'
+import { flowBalance, flowKind, flowUsd, monthFlows, priceEstimator, truckEstimator, profitCost, profitGap, profitState, type Flow, type MonthFlow, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Ship = ProfitShipment & Route & {
@@ -22,8 +23,8 @@ type Ship = ProfitShipment & Route & {
   id: string; container_number: string | null; client: { name: string } | null; customs_cost: number | null
   departure_date: string; arrival_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
-type Tx = Omit<Flow, 'supplier'> & { shipment_id: string | null; counterparty: string | null; client: { name: string } | null }
-type Data = { ships: Ship[]; flows: Map<string, MonthFlow> }
+type Tx = Omit<Flow, 'supplier'> & { id: string; description: string | null; shipment_id: string | null; counterparty: string | null; client: { name: string } | null }
+type Data = { ships: Ship[]; ops: (Tx & Flow)[]; flows: Map<string, MonthFlow> }
 
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
 
@@ -40,7 +41,7 @@ async function load(): Promise<Data> {
   }
   const txs: Tx[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('transactions').select('date, type, amount, currency, account_amount, shipment_usd, category, counterparty, shipment_id, client:clients(name), account:accounts(currency)')
+    const { data, error } = await db.from('transactions').select('id, description, date, type, amount, currency, account_amount, shipment_usd, category, counterparty, shipment_id, client:clients(name), account:accounts(currency)')
       .order('date', { ascending: false }).order('id').range(from, from + 999)
     if (error) throw error
     txs.push(...(data as unknown as Tx[]))
@@ -59,11 +60,12 @@ async function load(): Promise<Data> {
   }
   const guess = priceEstimator(ships), truck = truckEstimator(ships)
   const suppliers = new Set(carriers.data!.map(c => cpKey({ counterparty: c.name, client: null })))
+  const ops = txs.map(x => ({ ...x, supplier: suppliers.has(cpKey(x)) }))
   return {
+    ops, flows: monthFlows(ops),
     ships: ships.map(x => ({ ...x, customs: charge.get(x.id) ?? x.customs_cost, paid: paid.get(x.id) ?? 0,
       // A truck is forecast only while the container is still to be delivered: a delivered one without a truck price had no truck.
       guess: { ...guess(x), truck_cost: x.truck_cost || x.delivery_date || x.is_completed ? null : truck(x) } })),
-    flows: monthFlows(txs.map(x => ({ ...x, supplier: suppliers.has(cpKey(x)) }))),
   }
 }
 
@@ -99,44 +101,60 @@ const approx = (real: number | null, guess?: number | null) =>
 const STAGES = ['В пути', 'На границе', 'Доставлен'] as const
 
 const monthName = (ym: string) => new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')
-const FLOW_LABELS = { clients: 'От клиентов', suppliers: 'Поставщикам', customs: 'Растаможка', truck: 'Авто', other: 'Прочее' }
+const FLOW_LABELS = { clients: 'От клиента', suppliers: 'Поставщику', customs: 'Растаможка', truck: 'Авто', other: 'Прочее' }
+const FLOW_TONES: Record<keyof typeof FLOW_LABELS, ChipTone> = { clients: 'green', suppliers: 'indigo', customs: 'amber', truck: 'amber', other: 'gray' }
 
-// Real money, month by month: one row per month that has operations, newest first.
-function MoneyMonths({ flows }: { flows: Map<string, MonthFlow> }) {
-  const rows = [...flows].sort((a, b) => b[0].localeCompare(a[0]))
-  if (rows.length === 0) return <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-500">Операций пока нет</p>
-  const mid = 'hidden lg:table-cell'
+// Real money of one month: the header says what came in, what went out and what is left; the operations open on click.
+function MoneyCard({ ym, m, ops, open }: { ym: string; m: MonthFlow; ops: (Tx & Flow)[]; open: boolean }) {
+  const [opened, setOpened] = useState(open)
+  const out = m.suppliers + m.customs + m.truck + m.other
+  const parts = ([['поставщикам', m.suppliers], ['растаможка', m.customs], ['авто', m.truck], ['прочее', m.other]] as const).filter(([, v]) => v > 0).map(([l, v]) => `${l} ${usd(v)}`)
   return (
-    <div className="rounded-2xl bg-slate-100 p-1.5">
-      <div className="overflow-hidden rounded-xl bg-white">
-        <table className="w-full table-fixed text-[13px]">
-          <colgroup>
-            <col /><col className="w-[104px] md:w-[130px]" />
-            <col className="hidden w-[130px] lg:table-column" /><col className="hidden w-[130px] lg:table-column" /><col className="hidden w-[130px] lg:table-column" /><col className="hidden w-[130px] lg:table-column" />
-            <col className="w-[104px] md:w-[130px]" />
-          </colgroup>
-          <thead>
-            <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
-              <th className="!pl-4 text-left">Месяц</th>
-              {FLOW_KINDS.map((k, i) => <th key={k} className={cn('text-right', i > 0 && mid)}>{FLOW_LABELS[k]}</th>)}
-              <th className="!pr-4 text-right" title="От клиентов минус всё оплаченное">Остаток</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {rows.map(([ym, m]) => (
-              <tr key={ym}>
-                <td className="py-3 pl-4 pr-3">
-                  <p className={cn('whitespace-nowrap first-letter:uppercase', strong)}>{monthName(ym)}</p>
-                  {m.skipped > 0 && <p className={cn('truncate', note)}>{m.skipped} не в долларах</p>}
-                </td>
-                {FLOW_KINDS.map((k, i) => <td key={k} className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, i > 0 && mid)}>{money(m[k] || null)}</td>)}
-                <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', strong, flowBalance(m) < 0 && 'text-red-600')}>{usd(flowBalance(m))}</td>
+    <details open={opened} onToggle={e => setOpened(e.currentTarget.open)} className="group rounded-2xl bg-slate-100">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-3 p-4 [&::-webkit-details-marker]:hidden">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
+        <div className="mr-auto min-w-0">
+          <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{monthName(ym)}</p>
+          <p className={cn('mt-0.5', note)}>{ops.length} операций{parts.length > 0 && ` · ${parts.join(' · ')}`}{m.skipped > 0 && ` · ${m.skipped} не в долларах`}</p>
+        </div>
+        <dl className="order-last grid w-full grid-cols-3 gap-3 lg:order-none lg:flex lg:w-auto lg:gap-0 lg:divide-x lg:divide-slate-200">
+          {([['Получено', HandCoins, m.clients], ['Оплачено', ReceiptText, out], ['Остаток', TrendingUp, m.clients - out]] as const).map(([label, Icon, value], k) => (
+            <div key={label} className="lg:w-[148px] lg:px-4 lg:text-right">
+              <dt className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500 lg:justify-end"><Icon className="size-3.5" aria-hidden="true" />{label}</dt>
+              <dd className={cn('mt-0.5 whitespace-nowrap font-heading leading-6 tracking-tight tabular-nums', k < 2 ? 'text-[15px] font-semibold text-slate-600' : 'text-[18px] font-bold text-slate-900', value < 0 && 'text-red-600')}>{usd(value)}</dd>
+            </div>
+          ))}
+        </dl>
+        <ChevronDown className="size-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      {opened && (
+        <div className="mx-1.5 mb-1.5 overflow-hidden rounded-xl bg-white">
+          <table className="w-full table-fixed text-[13px]">
+            <colgroup><col className="w-[104px]" /><col /><col className="hidden w-[130px] md:table-column" /><col className="hidden w-[140px] lg:table-column" /><col className="w-[110px]" /></colgroup>
+            <thead className="max-md:hidden">
+              <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
+                <th className="!pl-4 text-left">Дата</th><th className="text-left">От кого / кому</th><th className="hidden text-left md:table-cell">Вид</th>
+                <th className="hidden text-right lg:table-cell" title="Сумма в валюте операции">Сумма</th><th className="!pr-4 text-right">В долларах</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {ops.map(o => {
+                const kind = flowKind(o), v = flowUsd(o)
+                return (
+                  <tr key={o.id} title={o.description || undefined}>
+                    <td className={cn('whitespace-nowrap py-2.5 pl-4 pr-3 tabular-nums', body)}>{fmtDate(o.date)}</td>
+                    <td className="px-3"><p className={cn('truncate', body)}>{o.counterparty || o.client?.name || o.description || 'Без названия'}</p></td>
+                    <td className="hidden px-3 md:table-cell"><Chip tone={FLOW_TONES[kind]}>{FLOW_LABELS[kind]}</Chip></td>
+                    <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums lg:table-cell', body)}>{inCurrency(o.amount, o.currency)}</td>
+                    <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', strong, o.type === 'expense' && 'text-red-600')}>{v == null ? <span className="text-slate-300">—</span> : `${o.type === 'expense' ? '−' : '+'}${usd(v)}`}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </details>
   )
 }
 
@@ -304,7 +322,10 @@ export default function ProfitPage() {
         <FilterTabs label="Вид" value={view} onChange={setView} options={[{ key: 'money', label: 'По месяцам' }, { key: 'ships', label: 'Контейнеры' }]} />
       </FilterBar>
 
-      {view === 'money' ? <MoneyMonths flows={data.flows} /> : <>
+      {view === 'money' ? <>
+        {data.flows.size === 0 && <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-500">Операций пока нет</p>}
+        {[...data.flows].sort((a, b) => b[0].localeCompare(a[0])).map(([ym, m], i) => <MoneyCard key={ym} ym={ym} m={m} ops={data.ops.filter(o => o.date.startsWith(ym))} open={i === 0} />)}
+      </> : <>
         <FilterBar>
           <FilterTabs label="Контейнеры" value={tab} onChange={setTab} options={[
             { key: 'all', label: 'Все', count: data.ships.length },
