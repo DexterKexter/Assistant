@@ -6,10 +6,10 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { useShipmentModal } from '@/lib/shipment-modal'
-import { type Client, type Shipment, type Transaction, getShipmentStatus } from '@/types/database'
+import { type Client, type Shipment, getShipmentStatus } from '@/types/database'
 import { fmtDate } from '@/lib/utils'
 import {
-  ArrowLeft, Phone, MapPin, Globe, Ship, Package, TrendingUp, Calendar, ArrowDownLeft, ArrowUpRight,
+  ArrowLeft, Phone, MapPin, Globe, Ship, Package, TrendingUp, Calendar, ArrowDownLeft,
   DollarSign, Container, Truck, CheckCircle2,
   Pencil, X as XIcon, Save, MessageSquare, User, Bell, BellOff,
   HandCoins,
@@ -18,7 +18,14 @@ import { useProfile } from '@/lib/useProfile'
 import { StatCard } from '@/components/stat-card'
 import { Chip } from '@/components/chip'
 import { AddPriceButton, PriceDialog } from '@/components/price-dialog'
-import { FilterBar, SearchInput } from '@/components/filter-bar'
+import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
+import { OperationPopup } from '@/components/operation-popup'
+import { money as inCurrency } from '@/lib/accounts'
+import { flowUsd, isFlow } from '@/lib/profit'
+
+// A payment of the client: an income tied to the client or to one of its shipments.
+type Pay = { id: string; date: string; type: string; amount: number; currency: string; account_amount: number | null; shipment_usd: number | null; category: string | null; description: string | null; shipment_id: string | null; account: { currency: string } | null; shipment: { container_number: string | null } | null }
+const PAY_COLS = 'id, date, type, amount, currency, account_amount, shipment_usd, category, description, shipment_id, account:accounts(currency), shipment:shipments(container_number)'
 
 export default function ClientDetailPage() {
   const { id } = useParams()
@@ -27,10 +34,11 @@ export default function ClientDetailPage() {
   const [client, setClient] = useState<Client | null>(null)
   const [shipments, setShipments] = useState<Shipment[]>([])
   const [pricing, setPricing] = useState<Shipment | null>(null) // «+ Цена» opened for this shipment
-  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [pays, setPays] = useState<Pay[]>([])
+  const [tab, setTab] = useState<'shipments' | 'pays'>('shipments')
+  const [opId, setOpId] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [debt, setDebt] = useState(0)
-  const [paidBy, setPaidBy] = useState<Record<string, number>>({})
   const [activityYear, setActivityYear] = useState<string>('all')
   const [shipmentSearch, setShipmentSearch] = useState('')
 
@@ -107,25 +115,22 @@ export default function ClientDetailPage() {
   useEffect(() => {
     const supabase = createClient()
     const load = async () => {
-      const [{ data: c }, { data: sh }, { data: tr }, { data: pays }] = await Promise.all([
+      const [{ data: c }, { data: sh }, { data: own }, { data: tied }] = await Promise.all([
         supabase.from('clients').select('*').eq('id', id).single(),
         supabase.from('shipments').select('id, container_number, container_size, origin, destination_station, destination_city, loading_date, departure_date, export_date, via_date, port, via, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, client_id, price, carrier:carriers(name)').eq('client_id', id).order('departure_date', { ascending: false }),
-        supabase.from('transactions').select('id, type, amount, date').eq('client_id', id).order('date', { ascending: false }),
-        // Payments for this client's shipments, counted in dollars the same way as Finance → Перевозки.
-        supabase.from('transactions').select('shipment_id, amount, currency, shipment_usd, shipment:shipments!inner(client_id)').eq('type', 'income').eq('shipment.client_id', id),
+        // The client's payments: written on the client, or on one of its shipments.
+        supabase.from('transactions').select(PAY_COLS).eq('type', 'income').eq('client_id', id),
+        supabase.from('transactions').select(`${PAY_COLS}, owner:shipments!inner(client_id)`).eq('type', 'income').eq('owner.client_id', id),
       ])
-      const paid: Record<string, number> = {}
-      for (const t of pays ?? []) paid[t.shipment_id!] = (paid[t.shipment_id!] ?? 0) + Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0))
-      // Current debt: what is still unpaid on every priced shipment of the client; overpayments do not offset other shipments.
-      setPaidBy(paid)
-      setDebt((sh ?? []).reduce((sum, s) => sum + (s.price == null ? 0 : Math.max(s.price - (paid[s.id] ?? 0), 0)), 0))
+      const all = new Map<string, Pay>()
+      for (const t of [...(own ?? []), ...(tied ?? [])] as unknown as Pay[]) if (isFlow(t)) all.set(t.id, t)
+      setPays([...all.values()].sort((a, b) => b.date.localeCompare(a.date)))
       setClient(c)
       setShipments((sh || []) as any)
-      setTransactions((tr || []) as unknown as Transaction[])
       setLoading(false)
     }
     load()
-  }, [id])
+  }, [id, reload])
 
   // ── Analytics ──
   const analytics = useMemo(() => {
@@ -186,18 +191,33 @@ export default function ClientDetailPage() {
     const firstShipment = dates.length ? new Date(Math.min(...dates)) : null
     const lastShipment = dates.length ? new Date(Math.max(...dates)) : null
 
-    // Finance
-    const totalIncome = transactions.filter(t => t.type === 'income').reduce((s, t) => s + (t.amount || 0), 0)
-    const totalExpense = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + (t.amount || 0), 0)
-
     return {
       total, delivered, inTransit, atBorder, avgDays,
       topOrigin, topCarrier, size20, size40,
       monthlyActivity, maxMonthly, availableYears,
       firstShipment, lastShipment,
-      totalIncome, totalExpense,
     }
-  }, [shipments, transactions, activityYear])
+  }, [shipments, activityYear])
+
+  // Money in dollars. A payment tied to a container pays that container; a common payment covers the oldest unpaid
+  // containers first. Debt = what is still unpaid on the priced containers; credit = paid above all prices.
+  const money = useMemo(() => {
+    const paid: Record<string, number> = {}
+    const price = (s: Shipment) => (s as { price?: number | null }).price ?? null
+    let pool = 0, total = 0
+    for (const t of pays) {
+      const v = flowUsd(t) ?? 0
+      total += v
+      if (t.shipment_id && shipments.some(s => s.id === t.shipment_id)) paid[t.shipment_id] = (paid[t.shipment_id] ?? 0) + v
+      else pool += v
+    }
+    for (const s of shipments.filter(s => price(s) != null).sort((a, b) => (a.departure_date ?? '9').localeCompare(b.departure_date ?? '9'))) {
+      const take = Math.min(Math.max(price(s)! - (paid[s.id] ?? 0), 0), pool)
+      if (take > 0) { paid[s.id] = (paid[s.id] ?? 0) + take; pool -= take }
+    }
+    const debt = shipments.reduce((sum, s) => sum + (price(s) == null ? 0 : Math.max(price(s)! - (paid[s.id] ?? 0), 0)), 0)
+    return { paid, total, debt, credit: pool, noPrice: shipments.filter(s => price(s) == null).length, skipped: pays.filter(t => flowUsd(t) == null).length }
+  }, [shipments, pays])
 
   if (loading) {
     return (
@@ -218,7 +238,8 @@ export default function ClientDetailPage() {
 
   const q = shipmentSearch.trim().toLowerCase()
   const visibleShipments = shipments.filter(s => !q || [s.container_number, s.origin, s.destination_city, s.destination_station].some(v => v?.toLowerCase().includes(q)))
-  const usd = (n: number) => `$${n.toLocaleString('ru-RU')}`
+  const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
+  const paidBy = money.paid
   const month = (d?: Date | null) => d ? d.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '') : '—'
   const initials = client.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
 
@@ -393,7 +414,7 @@ export default function ClientDetailPage() {
           <StatCard icon={Ship} label="Всего перевозок" value={analytics.total} />
           <StatCard icon={CheckCircle2} label="Доставлено" value={analytics.delivered} />
           <StatCard icon={Truck} label="В пути" value={analytics.inTransit} />
-          <StatCard icon={HandCoins} label="Текущий долг" value={`$${debt.toLocaleString('ru-RU')}`} />
+          <StatCard icon={HandCoins} label="Текущий долг" value={usd(money.debt)} hint={money.credit > 0 ? `аванс ${usd(money.credit)}` : `оплатил ${usd(money.total)}`} />
         </div>
       )}
 
@@ -447,8 +468,8 @@ export default function ClientDetailPage() {
               [Container, 'Контейнеры', analytics ? `20ft — ${analytics.size20}, 40ft — ${analytics.size40}` : '—', ''],
               [Calendar, 'Первая перевозка', month(analytics?.firstShipment), ''],
               [Calendar, 'Последняя перевозка', month(analytics?.lastShipment), ''],
-              [ArrowDownLeft, 'Доход', analytics ? `$${analytics.totalIncome.toLocaleString('ru-RU')}` : '—', ''],
-              [ArrowUpRight, 'Расход', analytics ? `$${analytics.totalExpense.toLocaleString('ru-RU')}` : '—', ''],
+              [ArrowDownLeft, 'Оплатил всего', usd(money.total), `${pays.length} ${pays.length % 10 === 1 && pays.length % 100 !== 11 ? 'оплата' : pays.length % 10 >= 2 && pays.length % 10 <= 4 && (pays.length % 100 < 12 || pays.length % 100 > 14) ? 'оплаты' : 'оплат'}`],
+              [HandCoins, 'Без цены', money.noPrice ? `${money.noPrice} перевозок` : '—', ''],
             ] as const).map(([Icon, label, value, note]) => (
               <div key={label} className="flex h-[34px] items-center gap-2.5">
                 <Icon className="size-4 shrink-0 text-slate-400" strokeWidth={1.8} />
@@ -460,27 +481,58 @@ export default function ClientDetailPage() {
         </div>
       </div>
 
-      {/* ── Shipments: a real table, as on the other lists ── */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
-        <FilterBar className="border-b border-slate-100 px-4 py-3">
-          <h3 className="text-[14px] font-semibold text-slate-900">Перевозки <span className="font-normal text-slate-400">· {shipments.length}</span></h3>
-          <SearchInput value={shipmentSearch} onChange={setShipmentSearch} placeholder="Контейнер, маршрут" />
+      {/* ── Shipments and payments: a gray panel, the table is the white block inside ── */}
+      <div className="rounded-2xl bg-slate-100 pb-3">
+        <FilterBar className="px-4 py-3">
+          <FilterTabs label="Раздел" value={tab} onChange={setTab} options={[{ key: 'shipments', label: 'Перевозки', count: shipments.length }, { key: 'pays', label: 'Оплаты', count: pays.length }]} />
+          {tab === 'shipments' && <SearchInput value={shipmentSearch} onChange={setShipmentSearch} placeholder="Контейнер, маршрут" />}
         </FilterBar>
-        {visibleShipments.length === 0 ? (
+        <div className="mx-3 overflow-hidden rounded-xl bg-white">
+        {tab === 'pays' ? (
+          pays.length === 0 ? <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">Оплат пока нет</p> : (
+            <table className="w-full table-fixed text-[13px]">
+              <colgroup><col className="w-[104px]" /><col className="hidden w-[150px] md:table-column" /><col /><col className="hidden w-[140px] lg:table-column" /><col className="w-[110px]" /></colgroup>
+              <thead className="max-md:hidden">
+                <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
+                  <th className="!pl-4 text-left">Дата</th><th className="text-left">Контейнер</th><th className="text-left">Описание</th>
+                  <th className="hidden text-right lg:table-cell" title="Сумма в валюте оплаты">Сумма</th><th className="!pr-4 text-right">В долларах</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pays.map(t => {
+                  const v = flowUsd(t)
+                  return (
+                    <tr key={t.id} onClick={() => setOpId(t.id)} className="h-11 cursor-pointer hover:bg-slate-50/70">
+                      <td className="whitespace-nowrap py-2.5 pl-4 pr-3 tabular-nums text-slate-700">{fmtDate(t.date)}</td>
+                      <td className="hidden whitespace-nowrap px-3 font-semibold tabular-nums text-slate-900 md:table-cell">{t.shipment?.container_number || <span className="font-normal text-slate-400">общая</span>}</td>
+                      <td className="px-3"><p className="truncate text-slate-700">{t.description || '—'}</p></td>
+                      <td className="hidden whitespace-nowrap px-3 text-right tabular-nums text-slate-700 lg:table-cell">{inCurrency(t.amount, t.currency)}</td>
+                      <td className="whitespace-nowrap pl-3 pr-4 text-right font-semibold tabular-nums text-slate-900">{v == null ? <span className="font-normal text-slate-300" title="Валюта не переводится в доллары">—</span> : usd(v)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )
+        ) : visibleShipments.length === 0 ? (
           <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">{shipmentSearch ? 'Ничего не найдено' : 'Нет перевозок'}</p>
         ) : (
-          // Phones: number over route, status on the right; size and date from md up.
+          // Phones: number over route, status on the right; size, route and date from laptops up.
           <table className="w-full table-fixed text-[13px]">
+            <colgroup>
+              <col className="md:w-[150px]" /><col className="hidden w-[72px] lg:table-column" /><col className="hidden lg:table-column" /><col className="hidden w-[104px] lg:table-column" />
+              <col className="w-[130px]" /><col className="hidden w-[110px] md:table-column" /><col className="hidden w-[110px] lg:table-column" /><col className="hidden w-[110px] md:table-column" />
+            </colgroup>
             <thead className="max-md:hidden">
-              <tr className="border-b border-slate-100 text-left text-[12px] text-slate-500 [&>th]:py-2.5 [&>th]:font-medium">
-                <th className="w-[150px] pl-4 pr-3">Контейнер</th>
-                <th className="w-[80px] pr-3 max-lg:hidden">Размер</th>
-                <th className="pr-3 max-lg:hidden">Маршрут</th>
-                <th className="w-[110px] pr-3 max-lg:hidden">Загрузка</th>
-                <th className="w-[130px] pr-3">Статус</th>
-                <th className="w-[110px] pr-3 text-right">Цена</th>
-                <th className="w-[110px] pr-3 text-right max-lg:hidden">Оплачено</th>
-                <th className="w-[110px] pr-4 text-right">Долг</th>
+              <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
+                <th className="!pl-4 text-left">Контейнер</th>
+                <th className="text-left max-lg:hidden">Размер</th>
+                <th className="text-left max-lg:hidden">Маршрут</th>
+                <th className="text-left max-lg:hidden">Загрузка</th>
+                <th className="text-left">Статус</th>
+                <th className="text-right">Цена</th>
+                <th className="text-right max-lg:hidden">Оплачено</th>
+                <th className="!pr-4 text-right">Долг</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -498,22 +550,23 @@ export default function ClientDetailPage() {
                       <p className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{s.container_number || 'Без номера'}</p>
                       <p className="mt-0.5 truncate text-[12px] text-slate-500 lg:hidden">{route}</p>
                     </td>
-                    <td className="hidden pr-3 lg:table-cell">{s.container_size ? <Chip>{s.container_size}ft</Chip> : <span className="text-slate-300">—</span>}</td>
-                    <td className="hidden truncate pr-3 text-slate-700 lg:table-cell">{route}</td>
-                    <td className="hidden whitespace-nowrap pr-3 tabular-nums text-slate-600 lg:table-cell">{fmtDate(s.departure_date)}</td>
-                    <td className="whitespace-nowrap pr-3 max-md:pr-4 max-md:text-right">
+                    <td className="hidden px-3 lg:table-cell">{s.container_size ? <Chip>{s.container_size}ft</Chip> : <span className="text-slate-300">—</span>}</td>
+                    <td className="hidden truncate px-3 text-slate-700 lg:table-cell">{route}</td>
+                    <td className="hidden whitespace-nowrap px-3 tabular-nums text-slate-700 lg:table-cell">{fmtDate(s.departure_date)}</td>
+                    <td className="whitespace-nowrap px-3 max-md:pr-4 max-md:text-right">
                       <Chip tone={status.tone}>{status.label}</Chip>
                       {owe != null && <p className={`mt-0.5 text-[12px] font-medium tabular-nums md:hidden ${oweCls}`}>{owe > 0 ? `долг ${usd(owe)}` : 'оплачено'}</p>}
                     </td>
-                    <td className="hidden whitespace-nowrap pr-3 text-right tabular-nums text-slate-700 md:table-cell" onClick={price == null ? e => e.stopPropagation() : undefined}>{price == null ? <AddPriceButton onClick={() => setPricing(s)} /> : usd(price)}</td>
-                    <td className="hidden whitespace-nowrap pr-3 text-right tabular-nums text-slate-700 lg:table-cell">{paid ? usd(paid) : <span className="text-slate-300">—</span>}</td>
-                    <td className={`hidden whitespace-nowrap pr-4 text-right font-semibold tabular-nums md:table-cell ${oweCls}`}>{owe == null ? <span className="font-normal text-slate-300">—</span> : usd(Math.max(owe, 0))}</td>
+                    <td className="hidden whitespace-nowrap px-3 text-right tabular-nums text-slate-700 md:table-cell" onClick={price == null ? e => e.stopPropagation() : undefined}>{price == null ? <AddPriceButton onClick={() => setPricing(s)} /> : usd(price)}</td>
+                    <td className="hidden whitespace-nowrap px-3 text-right tabular-nums text-slate-700 lg:table-cell">{paid ? usd(paid) : <span className="text-slate-300">—</span>}</td>
+                    <td className={`hidden whitespace-nowrap pl-3 pr-4 text-right font-semibold tabular-nums md:table-cell ${oweCls}`}>{owe == null ? <span className="font-normal text-slate-300">—</span> : owe <= 0 ? 'оплачено' : usd(owe)}</td>
                   </tr>
                 )
               })}
             </tbody>
           </table>
         )}
+        </div>
       </div>
     </div>
     {canEdit && chatOpen && <ClientChat client={client} onClose={() => setChatOpen(false)} />}
@@ -521,9 +574,9 @@ export default function ClientDetailPage() {
       detail={[client.name, `загрузка ${fmtDate(pricing.departure_date)}`].join(' · ')} loadHints={async () => []} onClose={() => setPricing(null)}
       onSaved={price => {
         setShipments(r => r.map(x => (x.id === pricing.id ? { ...x, price } : x)))
-        setDebt(d => d + Math.max(price - (paidBy[pricing.id] ?? 0), 0))
         setPricing(null)
       }} />}
+    {opId && <OperationPopup id={opId} onClose={() => setOpId(null)} onChanged={() => setReload(r => r + 1)} />}
     </div>
   )
 }
