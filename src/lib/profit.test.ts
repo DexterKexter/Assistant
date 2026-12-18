@@ -1,6 +1,6 @@
 // Run: npx tsx src/lib/profit.test.ts
 import assert from 'node:assert/strict'
-import { priceEstimator, profitCost, profitGap, profitState, profitTotals } from './profit'
+import { priceEstimator, truckEstimator, profitCost, profitGap, profitState, profitTotals } from './profit'
 
 const base = { price: 10000, delivery_cost: 7000, customs: 1500, truck_cost: null, additional_cost: null }
 const paid = { ...base, paid: 10000 }
@@ -26,4 +26,12 @@ assert.deepEqual(est(dubai), { price: 17000, delivery_cost: 7400 }) // medians o
 assert.deepEqual(est({ ...dubai, destination_station: 'Сары-агаш' }), { price: 17000, delivery_cost: 7400 }) // under 3 on the route → same origin and size
 assert.deepEqual(est({ ...dubai, container_size: 20 }), { price: null, delivery_cost: null })
 assert.deepEqual(est({ ...dubai, departure_date: '2025-06-01' }), { price: null, delivery_cost: null }) // nothing in its three months
+
+const moscow = { destination_station: 'Актау Порт', destination_city: 'Москва' }
+const truck = truckEstimator([
+  { ...moscow, truck_cost: 3640, truck_date: '2026-12-10' }, { ...moscow, truck_cost: 3970, truck_date: '2026-12-10' }, { ...moscow, truck_cost: 3856, truck_date: '2026-12-08' },
+  { ...moscow, truck_cost: 9000, truck_date: '2026-05-01' }, { ...moscow, truck_cost: null, truck_date: null },
+], '2026-12-18')
+assert.equal(truck({ ...moscow, destination_city: 'москва' }), 3856) // the last three months only; the city's letter case does not matter
+assert.equal(truck({ ...moscow, destination_city: 'Астана' }), null)
 console.log('profit ok')

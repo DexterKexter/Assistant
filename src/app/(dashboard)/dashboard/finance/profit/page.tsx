@@ -15,11 +15,12 @@ import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { cpKey } from '@/lib/counterparties'
 import { paidUsd } from '@/lib/supplier-debt'
 import { CUSTOMS_CATEGORY } from '@/lib/customs-debt'
-import { priceEstimator, profitCost, profitGap, profitState, profitTotals, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
+import { priceEstimator, truckEstimator, profitCost, profitGap, profitState, profitTotals, type ProfitShipment, type ProfitState, type Route } from '@/lib/profit'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Ship = ProfitShipment & Route & {
-  guess: { price: number | null; delivery_cost: number | null } // what past containers like it cost
+  guess: { price: number | null; delivery_cost: number | null; truck_cost: number | null } // what containers like it cost
+  destination_city: string | null; truck_date: string | null
   id: string; container_number: string | null; client: { name: string } | null; customs_cost: number | null
   departure_date: string; arrival_date: string | null; delivery_date: string | null; is_completed: boolean | null
 }
@@ -33,7 +34,7 @@ async function load(): Promise<Data> {
   // Every loaded container. The database returns at most 1000 rows per request: read page by page.
   const ships: Ship[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('shipments').select('id, container_number, origin, destination_station, container_size, client:clients(name), price, delivery_cost, customs_cost, truck_cost, additional_cost, departure_date, arrival_date, delivery_date, is_completed')
+    const { data, error } = await db.from('shipments').select('id, container_number, origin, destination_station, destination_city, container_size, client:clients(name), price, delivery_cost, customs_cost, truck_cost, truck_date, additional_cost, departure_date, arrival_date, delivery_date, is_completed')
       .not('departure_date', 'is', null).order('departure_date', { ascending: false }).order('id').range(from, from + 999)
     if (error) throw error
     ships.push(...(data as unknown as Ship[]))
@@ -55,10 +56,12 @@ async function load(): Promise<Data> {
     const { data: est } = await db.rpc('customs_estimates', { ids: ships.slice(i, i + 500).map(x => x.id) })
     for (const e of (est as { id: string; amount: number }[] | null) ?? []) charge.set(e.id, Number(e.amount))
   }
-  const guess = priceEstimator(ships)
+  const guess = priceEstimator(ships), truck = truckEstimator(ships)
   const suppliers = new Set(carriers.data!.map(c => cpKey({ counterparty: c.name, client: null })))
   return {
-    ships: ships.map(x => ({ ...x, customs: charge.get(x.id) ?? x.customs_cost, paid: paid.get(x.id) ?? 0, guess: guess(x) })),
+    ships: ships.map(x => ({ ...x, customs: charge.get(x.id) ?? x.customs_cost, paid: paid.get(x.id) ?? 0,
+      // A truck is forecast only while the container is still to be delivered: a delivered one without a truck price had no truck.
+      guess: { ...guess(x), truck_cost: x.truck_cost || x.delivery_date || x.is_completed ? null : truck(x) } })),
     // Общие расходы: not tied to a container, not customs and not a supplier — those are already in the containers' costs.
     overheads: (exp.data as unknown as (Expense & { shipment_id: string | null })[]).filter(t => !t.shipment_id && t.category !== CUSTOMS_CATEGORY && !suppliers.has(cpKey(t))),
   }
@@ -87,11 +90,11 @@ const clientCol = 'hidden md:table-cell'
 function calc(s: Ship) {
   const revenue = s.price ?? s.guess.price, delivery = s.delivery_cost || s.guess.delivery_cost
   if (revenue == null || !delivery) return null
-  return { revenue, cost: profitCost({ ...s, delivery_cost: delivery }), approx: profitState(s) === 'unknown' }
+  return { revenue, cost: profitCost({ ...s, delivery_cost: delivery, truck_cost: s.truck_cost || s.guess.truck_cost }), approx: profitState(s) === 'unknown' || !!s.guess.truck_cost }
 }
 // A guessed amount is paler and wears «≈», so it is never read as a recorded one.
 const approx = (real: number | null, guess?: number | null) =>
-  real != null ? usd(real) : guess ? <span className="text-slate-400" title="Примерно, по прошлым контейнерам">≈ {usd(guess)}</span> : money(null)
+  real != null ? usd(real) : guess ? <span className="text-slate-400" title="Примерно, по похожим контейнерам">≈ {usd(guess)}</span> : money(null)
 
 const STAGES = ['В пути', 'На границе', 'Доставлен'] as const
 
@@ -186,7 +189,7 @@ function MonthCard({ ym, list, open, onOpen }: { ym: string; list: Ship[]; open:
                 <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{approx(s.delivery_cost || null, s.guess.delivery_cost)}</td>
                 <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>{s.customs == null && !unknown ? <Chip tone="amber" className="align-middle">нет суммы</Chip> : money(s.customs)}</td>
                 <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, wide)}>
-                  {money(s.truck_cost || null)}
+                  {approx(s.truck_cost || null, s.guess.truck_cost)}
                   {!!s.additional_cost && <span className={cn('block xl:hidden', note)}>доп. {usd(s.additional_cost)}</span>}
                 </td>
                 <td className={cn('whitespace-nowrap px-3 text-right tabular-nums', body, extra)}>{money(s.additional_cost || null)}</td>
@@ -239,6 +242,7 @@ export default function ProfitPage() {
   const q = search.trim().toLowerCase()
   const rows = data.ships.filter(s => (tab === 'all' || profitState(s) === tab) && (!q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q))))
   const months = [...Map.groupBy(rows, s => s.departure_date.slice(0, 7))] // rows come newest first, so do the months
+  const trucks = data.ships.filter(s => s.guess.truck_cost).length
   const noCustoms = data.ships.filter(s => profitState(s) !== 'unknown' && s.customs == null).length
 
   return (
@@ -261,6 +265,7 @@ export default function ProfitPage() {
           <li>Общие расходы — расходы из «Операций» без контейнера, кроме растаможки и оплат поставщикам.</li>
           {noCustoms > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />У {noCustoms} контейнеров нет суммы растаможки (нет веса или веса нет в сетке) — их маржа завышена на её сумму.</li>}
           {totals.unknown > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{totals.unknown} контейнеров без цены клиенту или поставщика. Им подставлена примерная цена «≈» — середина цен контейнеров с тем же маршрутом и размером за три месяца до загрузки. В карточки наверху примерные суммы не входят.</li>}
+          {trucks > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{trucks} контейнерам в пути подставлена примерная цена авто «≈» — середина цен авто за последние три месяца с того же погранперехода в тот же город. Где таких машин ещё не было, авто не посчитано.</li>}
           {notUsd > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{notUsd} расходов не в долларах — в сумму не вошли.</li>}
         </ul>
       </section>

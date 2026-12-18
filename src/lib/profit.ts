@@ -51,3 +51,14 @@ export function priceEstimator(ships: Priced[]) {
   }
   return (s: Route) => ({ price: guess(s, 'price'), delivery_cost: guess(s, 'delivery_cost') })
 }
+
+// Approximate truck price: today's rate — the median of the truck prices recorded in the last three months for the
+// same border crossing and city. null when no truck went that way.
+// ponytail: one recorded truck is enough for a rate (there are few of them yet); raise the floor when there are more.
+export type TruckRoute = { destination_station: string | null; destination_city: string | null }
+const truckKey = (s: TruckRoute) => `${s.destination_station}|${s.destination_city}`.toLowerCase()
+export function truckEstimator(ships: (TruckRoute & { truck_cost: number | null; truck_date: string | null })[], today = new Date().toISOString().slice(0, 10)) {
+  const from = monthsBack(today, 3)
+  const known = Map.groupBy(ships.filter(s => s.truck_cost && s.truck_date && s.truck_date.slice(0, 10) >= from), truckKey)
+  return (s: TruckRoute) => { const v = known.get(truckKey(s)); return v ? median(v.map(x => x.truck_cost!)) : null }
+}
