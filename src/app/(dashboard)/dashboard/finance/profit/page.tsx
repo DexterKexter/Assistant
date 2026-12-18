@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { FinanceTabs } from '@/components/finance-tabs'
+import { OperationPopup } from '@/components/operation-popup'
 import { PageHeader } from '@/components/page-header'
 import { StatCard } from '@/components/stat-card'
 import { Chip, type ChipTone } from '@/components/chip'
@@ -105,7 +106,7 @@ const FLOW_LABELS = { clients: 'От клиента', suppliers: 'Поставщ
 const FLOW_TONES: Record<keyof typeof FLOW_LABELS, ChipTone> = { clients: 'green', suppliers: 'indigo', customs: 'amber', truck: 'amber', other: 'gray' }
 
 // Real money of one month: the header says what came in, what went out and what is left; the operations open on click.
-function MoneyCard({ ym, m, ops, open }: { ym: string; m: MonthFlow; ops: (Tx & Flow)[]; open: boolean }) {
+function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops: (Tx & Flow)[]; open: boolean; onOpen: (id: string) => void }) {
   const [opened, setOpened] = useState(open)
   const [shown, setShown] = useState<string[]>([]) // opened clients
   // One row per client or payee, the biggest first; its operations open on click.
@@ -156,7 +157,7 @@ function MoneyCard({ ym, m, ops, open }: { ym: string; m: MonthFlow; ops: (Tx & 
                   {on && g.list.map(o => {
                     const v = flowUsd(o)
                     return (
-                      <tr key={o.id} className="bg-slate-50/60">
+                      <tr key={o.id} onClick={() => onOpen(o.id)} className="cursor-pointer bg-slate-50/60 hover:bg-slate-100/70">
                         <td className={cn('whitespace-nowrap py-2 pl-4 pr-3 tabular-nums', note)}>{fmtDate(o.date)}</td>
                         <td className="px-3"><p className={cn('truncate', note)}>{o.description || '—'}</p></td>
                         <td className="hidden md:table-cell" />
@@ -295,9 +296,11 @@ export default function ProfitPage() {
   const [view, setView] = useState<'money' | 'ships'>('money')
   const [tab, setTab] = useState<'all' | ProfitState>('all') // every month is on screen by default
   const [search, setSearch] = useState('')
+  const [opId, setOpId] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
   const admin = profile?.role === 'admin'
 
-  useEffect(() => { if (admin) load().then(setData, e => { console.error('profit', e); setFailed(true) }) }, [admin])
+  useEffect(() => { if (admin) load().then(setData, e => { console.error('profit', e); setFailed(true) }) }, [admin, reload])
 
   if (!loading && !admin) return (
     <div className="space-y-5 pb-6"><FinanceTabs /><p className="py-14 text-center text-[14px] text-slate-500">Нет доступа к этому разделу.</p></div>
@@ -341,7 +344,7 @@ export default function ProfitPage() {
 
       {view === 'money' ? <>
         {data.flows.size === 0 && <p className="rounded-2xl bg-slate-100 px-6 py-14 text-center text-[14px] font-medium text-slate-500">Операций пока нет</p>}
-        {[...data.flows].sort((a, b) => b[0].localeCompare(a[0])).map(([ym, m], i) => <MoneyCard key={ym} ym={ym} m={m} ops={data.ops.filter(o => o.date.startsWith(ym))} open={i === 0} />)}
+        {[...data.flows].sort((a, b) => b[0].localeCompare(a[0])).map(([ym, m], i) => <MoneyCard key={ym} ym={ym} m={m} ops={data.ops.filter(o => o.date.startsWith(ym))} open={i === 0} onOpen={setOpId} />)}
       </> : <>
         <FilterBar>
           <FilterTabs label="Контейнеры" value={tab} onChange={setTab} options={[
@@ -375,6 +378,7 @@ export default function ProfitPage() {
           </ul>
         )}
       </section>
+      {opId && <OperationPopup id={opId} onClose={() => setOpId(null)} onChanged={() => setReload(r => r + 1)} />}
     </div>
   )
 }
