@@ -110,9 +110,9 @@ const FLOW_TONES: Record<keyof typeof FLOW_LABELS, ChipTone> = { clients: 'green
 function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops: (Tx & Flow)[]; open: boolean; onOpen: (id: string) => void }) {
   const [opened, setOpened] = useState(open)
   const [shown, setShown] = useState<string[]>([]) // opened clients
-  // One row per client or payee, the biggest first; its operations open on click.
+  // One row per client or payee: incomes first, then expenses, the biggest first; its operations open on click.
   const groups = [...Map.groupBy(ops, o => `${o.type}|${cpKey(o)}`)]
-    .map(([key, list]) => ({ key, list, sum: list.reduce((s, o) => s + (flowUsd(o) ?? 0), 0) })).sort((a, b) => b.sum - a.sum)
+    .map(([key, list]) => ({ key, list, sum: list.reduce((s, o) => s + (flowUsd(o) ?? 0), 0) })).sort((a, b) => a.list[0].type.localeCompare(b.list[0].type) * -1 || b.sum - a.sum)
   const out = m.suppliers + m.customs + m.truck + m.other
   const parts = ([['поставщикам', m.suppliers], ['растаможка', m.customs], ['авто', m.truck], ['прочее', m.other]] as const).filter(([, v]) => v > 0).map(([l, v]) => `${l} ${usd(v)}`)
   return (
@@ -121,7 +121,7 @@ function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
         <div className="mr-auto min-w-0">
           <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{monthName(ym)}</p>
-          <p className={cn('mt-0.5', note)}>{groups.length} {plural(groups.length, 'контрагент', 'контрагента', 'контрагентов')} · {ops.length} {plural(ops.length, 'операция', 'операции', 'операций')}{parts.length > 0 && ` · ${parts.join(' · ')}`}{m.skipped > 0 && ` · ${m.skipped} не в долларах`}</p>
+          <p className={cn('mt-0.5', note)}>{groups.length} {plural(groups.length, 'контрагент', 'контрагента', 'контрагентов')} · {ops.length} {plural(ops.length, 'операция', 'операции', 'операций')}</p>
         </div>
         <dl className="order-last grid w-full grid-cols-3 gap-3 lg:order-none lg:flex lg:w-auto lg:gap-0 lg:divide-x lg:divide-slate-200">
           {([['Получено', HandCoins, m.clients], ['Оплачено', ReceiptText, out], ['Остаток', TrendingUp, m.clients - out]] as const).map(([label, Icon, value], k) => (
@@ -135,6 +135,7 @@ function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops
       </summary>
       {opened && (
         <div className="mx-3 overflow-hidden rounded-xl bg-white">
+          {(parts.length > 0 || m.skipped > 0) && <p className={cn('border-b border-slate-100 px-4 py-2.5', note)}>Оплачено: {[...parts, ...(m.skipped > 0 ? [`${m.skipped} не в долларах — в суммы не вошли`] : [])].join(' · ')}</p>}
           <table className="w-full table-fixed text-[13px]">
             <colgroup><col className="w-[104px]" /><col /><col className="hidden w-[130px] md:table-column" /><col className="hidden w-[140px] lg:table-column" /><col className="w-[110px]" /></colgroup>
             <thead className="max-md:hidden">
@@ -153,7 +154,7 @@ function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops
                     <td className="px-3"><p className={cn('truncate', strong)}>{o1.counterparty || o1.client?.name || 'Без названия'}</p></td>
                     <td className="hidden px-3 md:table-cell"><Chip tone={FLOW_TONES[kind]}>{FLOW_LABELS[kind]}</Chip></td>
                     <td className={cn('hidden whitespace-nowrap px-3 text-right tabular-nums lg:table-cell', body)}>{sums}</td>
-                    <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', strong, sign === '−' && 'text-red-600')}>{sign}{usd(g.sum)}</td>
+                    <td className={cn('whitespace-nowrap pl-3 pr-4 text-right tabular-nums', strong, sign === '−' && 'text-red-600')}>{g.list.every(o => flowUsd(o) == null) ? <span className="font-normal text-slate-300" title="Валюта не переводится в доллары">—</span> : `${sign}${usd(g.sum)}`}</td>
                   </tr>
                   {on && g.list.map(o => {
                     const v = flowUsd(o)
