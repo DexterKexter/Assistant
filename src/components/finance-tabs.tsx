@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 const TABS = [{ href: '/dashboard/finance', label: 'Операции' }, { href: '/dashboard/finance/accounts', label: 'Счета' }, { href: '/dashboard/finance/counterparties', label: 'Контрагенты' }, { href: '/dashboard/finance/shipments', label: 'Перевозки' }, { href: '/dashboard/finance/suppliers', label: 'Поставщики' }]
 // «Сводка» — the whole picture, for admins only.
 const SUMMARY = { href: '/dashboard/finance/summary', label: 'Сводка' }
+const PROFIT = { href: '/dashboard/finance/profit', label: 'Прибыль' }
 const CUSTOMS = { href: '/dashboard/finance/customs', label: 'Растаможка' }
 
 export function FinanceTabs() {
@@ -20,7 +21,7 @@ export function FinanceTabs() {
   useEffect(() => { createClient().rpc('can_see_customs').then(({ data }) => setCustoms(!!data)) }, [])
   return (
     <div className="flex gap-5 overflow-x-auto border-b border-slate-200/70 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {[...(profile?.role === 'admin' ? [SUMMARY] : []), ...TABS, ...(customs ? [CUSTOMS] : [])].map(t => (
+      {[...(profile?.role === 'admin' ? [SUMMARY, PROFIT] : []), ...TABS, ...(customs ? [CUSTOMS] : [])].map(t => (
         <Link key={t.href} href={t.href}
           className={cn('shrink-0 border-b-2 pb-2.5 text-[13px]', pathname === t.href || (t.href !== '/dashboard/finance' && pathname.startsWith(`${t.href}/`)) ?'border-slate-900 font-semibold text-slate-900' : 'border-transparent font-medium text-slate-400 hover:text-slate-700')}>
           {t.label}

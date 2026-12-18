@@ -1,0 +1,239 @@
+'use client'
+
+export const dynamic = 'force-dynamic'
+
+import { Fragment, useEffect, useState } from 'react'
+import { BadgeCheck, Container, Hourglass, ReceiptText, TrendingUp } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useProfile } from '@/lib/useProfile'
+import { useShipmentModal } from '@/lib/shipment-modal'
+import { FinanceTabs } from '@/components/finance-tabs'
+import { PageHeader } from '@/components/page-header'
+import { StatCard } from '@/components/stat-card'
+import { Chip, type ChipTone } from '@/components/chip'
+import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
+import { cpKey } from '@/lib/counterparties'
+import { paidUsd } from '@/lib/supplier-debt'
+import { CUSTOMS_CATEGORY } from '@/lib/customs-debt'
+import { profitCost, profitGap, profitState, profitTotals, type ProfitShipment, type ProfitState } from '@/lib/profit'
+import { cn, fmtDate } from '@/lib/utils'
+
+type Ship = ProfitShipment & {
+  id: string; container_number: string | null; client: { name: string } | null; customs_cost: number | null
+  departure_date: string; arrival_date: string | null; delivery_date: string | null; is_completed: boolean | null
+}
+type Expense = { id: string; date: string; amount: number; currency: string; account_amount: number | null; category: string | null; description: string | null; counterparty: string | null; client: { name: string } | null; account: { currency: string } | null }
+type Data = { ships: Ship[]; overheads: Expense[] }
+
+const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('ru-RU')}`
+
+async function load(): Promise<Data> {
+  const db = createClient()
+  // Every loaded container. The database returns at most 1000 rows per request: read page by page.
+  const ships: Ship[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('shipments').select('id, container_number, client:clients(name), price, delivery_cost, customs_cost, truck_cost, additional_cost, departure_date, arrival_date, delivery_date, is_completed')
+      .not('departure_date', 'is', null).order('departure_date', { ascending: false }).order('id').range(from, from + 999)
+    if (error) throw error
+    ships.push(...(data as unknown as Ship[]))
+    if (data.length < 1000) break
+  }
+  const [pays, exp, carriers] = await Promise.all([
+    db.from('transactions').select('shipment_id, amount, currency, shipment_usd').eq('type', 'income').not('shipment_id', 'is', null),
+    db.from('transactions').select('id, date, amount, currency, account_amount, category, description, counterparty, shipment_id, client:clients(name), account:accounts(currency)')
+      .eq('type', 'expense').order('date', { ascending: false }),
+    db.from('carriers').select('name'),
+  ])
+  for (const r of [pays, exp, carriers]) if (r.error) throw r.error
+  const paid = new Map<string, number>()
+  for (const t of pays.data!) paid.set(t.shipment_id, (paid.get(t.shipment_id) ?? 0) + Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0)))
+  // Customs by the weight grid: the price fixed at release, or today's grid price while the container is on its way.
+  // No weight or no grid row for it → the card's «Растаможка» stands in.
+  const charge = new Map<string, number>()
+  for (let i = 0; i < ships.length; i += 500) { // in portions: an answer is capped at 1000 rows too
+    const { data: est } = await db.rpc('customs_estimates', { ids: ships.slice(i, i + 500).map(x => x.id) })
+    for (const e of (est as { id: string; amount: number }[] | null) ?? []) charge.set(e.id, Number(e.amount))
+  }
+  const suppliers = new Set(carriers.data!.map(c => cpKey({ counterparty: c.name, client: null })))
+  return {
+    ships: ships.map(x => ({ ...x, customs: charge.get(x.id) ?? x.customs_cost, paid: paid.get(x.id) ?? 0 })),
+    // Общие расходы: not tied to a container, not customs and not a supplier — those are already in the containers' costs.
+    overheads: (exp.data as unknown as (Expense & { shipment_id: string | null })[]).filter(t => !t.shipment_id && t.category !== CUSTOMS_CATEGORY && !suppliers.has(cpKey(t))),
+  }
+}
+
+const stage = (s: Ship): { label: string; tone: ChipTone } =>
+  s.delivery_date || s.is_completed ? { label: 'Доставлен', tone: 'green' } : s.arrival_date ? { label: 'На границе', tone: 'amber' } : { label: 'В пути', tone: 'indigo' }
+// An empty money cell is a pale dash, as in the other finance tables.
+const money = (n: number | null) => (n == null ? <span className="text-slate-300">—</span> : usd(n))
+// Cost columns from laptops up; «Доп.» and the loading date only where there is room.
+const wide = 'hidden lg:table-cell', extra = 'hidden xl:table-cell', dateCol = 'hidden 2xl:table-cell'
+// Between 1024 and 1280 px the cost columns leave no room for the client: the name moves under the container number.
+const clientCol = 'hidden md:table-cell lg:hidden xl:table-cell'
+
+// Финансы → Прибыль: what the containers earned, split into money already received and money still expected. Admins only.
+export default function ProfitPage() {
+  const { profile, loading } = useProfile()
+  const { openShipment } = useShipmentModal()
+  const [data, setData] = useState<Data | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [picked, setTab] = useState<ProfitState | null>(null)
+  const [search, setSearch] = useState('')
+  const admin = profile?.role === 'admin'
+
+  useEffect(() => { if (admin) load().then(setData, e => { console.error('profit', e); setFailed(true) }) }, [admin])
+
+  if (!loading && !admin) return (
+    <div className="space-y-5 pb-6"><FinanceTabs /><p className="py-14 text-center text-[14px] text-slate-500">Нет доступа к этому разделу.</p></div>
+  )
+  const subtitle = 'Все загруженные контейнеры'
+  if (!data) return (
+    <div className="space-y-5 pb-6">
+      <FinanceTabs />
+      <PageHeader title="Прибыль" subtitle={subtitle} />
+      {failed
+        ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-600">Не удалось загрузить данные. Обновите страницу.</p>
+        : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-[72px] rounded-2xl" />)}</div>}
+    </div>
+  )
+
+  const overheadUsd = data.overheads.reduce((t, e) => t + paidUsd(e), 0)
+  const notUsd = data.overheads.filter(e => paidUsd(e) === 0).length
+  const totals = profitTotals(data.ships, overheadUsd)
+  const count = (st: ProfitState) => data.ships.filter(s => profitState(s) === st).length
+  const q = search.trim().toLowerCase()
+  const tab = picked ?? (count('received') ? 'received' : 'expected') // opens on what there is to look at
+  const rows = data.ships.filter(s => profitState(s) === tab && (!q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q))))
+  const sum = (f: (s: Ship) => number) => rows.reduce((t, s) => t + f(s), 0)
+  const noCustoms = data.ships.filter(s => profitState(s) !== 'unknown' && s.customs == null).length
+
+  return (
+    <div className="space-y-5 pb-6">
+      <FinanceTabs />
+      <PageHeader title="Прибыль" subtitle={subtitle} />
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard icon={BadgeCheck} label="Получено" value={usd(totals.received)} hint={`${count('received')} оплаченных`} />
+        <StatCard icon={Hourglass} label="Ожидается" value={usd(totals.expected)} hint={`${count('expected')} ждут оплату`} />
+        <StatCard icon={ReceiptText} label="Общие расходы" value={usd(totals.overheads)} hint={`${data.overheads.length} операций`} />
+        <StatCard icon={TrendingUp} label="Чистая прибыль" value={usd(totals.net)} hint="получено − расходы" />
+      </div>
+
+      <section className="rounded-2xl bg-slate-100 p-4 text-[13px] text-slate-600">
+        <h2 className="font-semibold text-slate-900">Как считается</h2>
+        <ul className="mt-2 space-y-1">
+          <li>Маржа контейнера = цена клиенту − доставка до РК − растаможка − авто − доп. расходы. Растаможка — по сетке от веса.</li>
+          <li>«Получено» — клиент оплатил контейнер полностью. Частично оплаченные и неоплаченные — в «Ожидается».</li>
+          <li>Общие расходы — расходы из «Операций» без контейнера, кроме растаможки и оплат поставщикам.</li>
+          {noCustoms > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />У {noCustoms} контейнеров нет суммы растаможки (нет веса или веса нет в сетке) — их маржа завышена на её сумму.</li>}
+          {totals.unknown > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{totals.unknown} контейнеров без цены клиенту или поставщика — в прибыль не вошли.</li>}
+          {notUsd > 0 && <li className="flex items-start gap-2"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />{notUsd} расходов не в долларах — в сумму не вошли.</li>}
+        </ul>
+      </section>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
+        <FilterBar className="border-b border-slate-100 px-4 py-3">
+          <FilterTabs label="Контейнеры" value={tab} onChange={setTab} options={[
+            { key: 'received', label: 'Оплачены', count: count('received') },
+            { key: 'expected', label: 'Ждём оплату', count: count('expected') },
+            { key: 'unknown', label: 'Не посчитано', count: count('unknown') },
+          ]} />
+          <SearchInput value={search} onChange={setSearch} placeholder="Контейнер, клиент" />
+        </FilterBar>
+        {rows.length === 0 ? <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : 'Контейнеров нет'}</p> : (
+          <table className="w-full table-fixed text-[13px]">
+            <colgroup>
+              <col className="md:w-[200px] lg:w-auto xl:w-[200px]" /><col className="hidden w-[110px] 2xl:table-column" /><col className="hidden md:table-column lg:hidden xl:table-column" />
+              <col className="hidden w-[110px] md:table-column" />
+              <col className="hidden w-[120px] lg:table-column" /><col className="hidden w-[116px] lg:table-column" /><col className="hidden w-[100px] lg:table-column" /><col className="hidden w-[90px] xl:table-column" />
+              <col className="w-[150px] md:w-[120px]" />
+            </colgroup>
+            <thead className="max-md:hidden">
+              <tr className="border-b border-slate-100 text-[12px] text-slate-500 [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-medium">
+                <th className="!pl-4 text-left">Контейнер</th>
+                <th className={cn('text-left', dateCol)}>Загрузка</th>
+                <th className={cn('text-left', clientCol)}>Клиент</th>
+                <th className="text-right">Цена</th>
+                <th className={cn('text-right', wide)} title="Цена поставщика за доставку до Казахстана">Доставка до РК</th>
+                <th className={cn('text-right', wide)}>Растаможка</th>
+                <th className={cn('text-right', wide)} title="Доставка на авто до клиента">Авто</th>
+                <th className={cn('text-right', extra)} title="Доп. расходы">Доп.</th>
+                <th className="!pr-4 text-right">{tab === 'unknown' ? 'Чего нет' : 'Маржа'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((s, i) => {
+                const margin = (s.price ?? 0) - profitCost(s)
+                const ym = s.departure_date.slice(0, 7), inMonth = rows.filter(r => r.departure_date.slice(0, 7) === ym)
+                const newMonth = i === 0 || rows[i - 1].departure_date.slice(0, 7) !== ym
+                const st = stage(s), client = s.client?.name || 'Без клиента'
+                const paidNote = tab === 'expected' && s.paid > 0 ? `оплачено ${usd(s.paid)} из ${usd(s.price!)}` : null
+                const result = tab === 'unknown'
+                  ? <Chip tone="amber" className="align-middle">{profitGap(s)}</Chip>
+                  : <span className={cn('font-semibold max-md:text-[14px]', margin < 0 ? 'text-red-600' : 'text-slate-900')}>{usd(margin)}</span>
+                return (
+                  <Fragment key={s.id}>
+                  {newMonth && (
+                    <tr className="bg-slate-50/80">
+                      {/* Hidden cells take no column, so the filler cells follow the same breakpoints as the columns: 2, 4, 6, 8, 9. */}
+                      <td colSpan={2} className="px-4 py-2 text-[12px] font-semibold text-slate-600 first-letter:uppercase">
+                        {new Date(s.departure_date).toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}
+                        <span className="font-normal text-slate-400"> · {inMonth.length}{tab !== 'unknown' && ` · маржа ${usd(inMonth.reduce((t, r) => t + (r.price ?? 0) - profitCost(r), 0))}`}</span>
+                      </td>
+                      <td colSpan={2} className="hidden md:table-cell" /><td colSpan={2} className="hidden lg:table-cell" />
+                      <td colSpan={2} className="hidden xl:table-cell" /><td className="hidden 2xl:table-cell" />
+                    </tr>
+                  )}
+                  <tr onClick={() => openShipment(s.id)} className="cursor-pointer hover:bg-slate-50/70">
+                    <td className="py-3 pl-4 pr-2 md:px-4 md:py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 md:flex"><Container className="size-4" aria-hidden="true" /></div>
+                        <div className="min-w-0">
+                          <p className={cn('whitespace-nowrap font-semibold tabular-nums max-md:text-[14px]', s.container_number ? 'text-slate-900' : 'text-slate-400')}>{s.container_number || 'Без номера'}</p>
+                          <p className="mt-1 truncate text-slate-500 md:hidden lg:mt-0 lg:block lg:text-[12px] xl:hidden">{client}{paidNote && ` · ${paidNote}`}</p>
+                          <Chip tone={st.tone} className="mt-0.5 max-md:hidden">{st.label}</Chip>
+                        </div>
+                      </div>
+                    </td>
+                    <td className={cn('whitespace-nowrap px-3 tabular-nums text-slate-700', dateCol)}>{fmtDate(s.departure_date)}</td>
+                    <td className={cn('px-3', clientCol)}>
+                      <p className="truncate font-medium text-slate-800">{client}</p>
+                      {paidNote && <p className="truncate text-[12px] text-slate-500">{paidNote}</p>}
+                    </td>
+                    <td className="hidden whitespace-nowrap px-3 text-right font-medium tabular-nums text-slate-900 md:table-cell">{money(s.price)}</td>
+                    <td className={cn('whitespace-nowrap px-3 text-right tabular-nums text-slate-600', wide)}>{money(s.delivery_cost || null)}</td>
+                    <td className={cn('whitespace-nowrap px-3 text-right tabular-nums text-slate-600', wide)}>{s.customs == null && tab !== 'unknown' ? <Chip tone="amber" className="align-middle">нет суммы</Chip> : money(s.customs)}</td>
+                    <td className={cn('whitespace-nowrap px-3 text-right tabular-nums text-slate-600', wide)}>
+                      {money(s.truck_cost || null)}
+                      {!!s.additional_cost && <span className="block text-[12px] text-slate-400 xl:hidden">доп. {usd(s.additional_cost)}</span>}
+                    </td>
+                    <td className={cn('whitespace-nowrap px-3 text-right tabular-nums text-slate-600', extra)}>{money(s.additional_cost || null)}</td>
+                    <td className="whitespace-nowrap py-3 pl-2 pr-4 text-right tabular-nums md:py-2.5 md:pl-3">
+                      {result}
+                      <span className="mt-1 block md:hidden"><Chip tone={st.tone}>{st.label}</Chip></span>
+                    </td>
+                  </tr>
+                  </Fragment>
+                )
+              })}
+            </tbody>
+            {tab !== 'unknown' && (
+              <tfoot>
+                <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold [&>td]:whitespace-nowrap [&>td]:px-3 [&>td]:py-3 [&>td]:text-right [&>td]:tabular-nums">
+                  <td className="!pl-4 !text-left text-slate-500">Итого · {rows.length}</td>
+                  <td className={dateCol} /><td className={clientCol} />
+                  <td className="hidden text-slate-900 md:table-cell">{usd(sum(s => s.price ?? 0))}</td>
+                  <td className={cn('text-slate-600', wide)}>{usd(sum(s => s.delivery_cost ?? 0))}</td>
+                  <td className={cn('text-slate-600', wide)}>{usd(sum(s => s.customs ?? 0))}</td>
+                  <td className={cn('text-slate-600', wide)}>{usd(sum(s => s.truck_cost ?? 0))}</td>
+                  <td className={cn('text-slate-600', extra)}>{usd(sum(s => s.additional_cost ?? 0))}</td>
+                  <td className="!pr-4 text-slate-900">{usd(sum(s => (s.price ?? 0) - profitCost(s)))}</td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        )}
+      </div>
+    </div>
+  )
+}
