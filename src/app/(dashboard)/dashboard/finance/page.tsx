@@ -3,8 +3,11 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { OperationPopup } from '@/components/operation-popup'
-import { OperationRows, OP_COLS, booked, type OpRow as Row } from '@/components/operation-list'
+import { MonthlyChart, OperationRows, OP_COLS, type OpRow as Row } from '@/components/operation-list'
+import { SharePie } from '@/components/share-pie'
+import { flowUsd } from '@/lib/profit'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
 import { Button } from '@/components/ui/button'
@@ -12,15 +15,19 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Plus, Coins, ReceiptText } from 'lucide-react'
+import { Plus, Users, Wallet } from 'lucide-react'
 import { TRANSACTION_CATEGORIES, type Client, type Shipment } from '@/types/database'
 import { StatCard } from '@/components/stat-card'
-import { PageHeader, PageAction } from '@/components/page-header'
+import { PageHeader, PageAction, PageActionLink } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
-import { CURRENCIES, money } from '@/lib/accounts'
+import { CURRENCIES, money, withMovements, type Account } from '@/lib/accounts'
+import { accountIcon } from '@/lib/account-icons'
 
 export default function FinancePage() {
+  const router = useRouter()
   const [transactions, setTransactions] = useState<Row[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([]) // open accounts with their current balance
+  const [icons, setIcons] = useState<Record<string, string>>({}) // account type → icon
   const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [clients, setClients] = useState<Pick<Client, 'id' | 'name'>[]>([])
@@ -46,7 +53,12 @@ export default function FinancePage() {
       query,
       supabase.from('clients').select('id, name').order('name').limit(300),
       supabase.from('shipments').select('id, container_number').order('container_number', { ascending: false }).limit(500),
-    ]).then(([{ data: t }, { data: c }, { data: cont }]) => {
+      supabase.from('accounts').select('*').is('archived_at', null).order('name'),
+      supabase.from('transactions').select('account_id, type, amount, account_amount').not('account_id', 'is', null),
+      supabase.from('account_types').select('name, icon'),
+    ]).then(([{ data: t }, { data: c }, { data: cont }, { data: acc }, { data: moves }, { data: types }]) => {
+      setAccounts(withMovements((acc ?? []) as Account[], moves ?? []))
+      setIcons(Object.fromEntries((types ?? []).map(x => [x.name, x.icon])))
       setTransactions((t as unknown as Row[]) || [])
       setClients(c || [])
       setShipments(cont || [])
@@ -55,14 +67,10 @@ export default function FinancePage() {
 
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Never converted: one net figure per currency, incomes and expenses as the hint.
-  const totals = new Map<string, { inc: number; exp: number }>()
-  for (const t of transactions) {
-    const { value, currency } = booked(t)
-    const x = totals.get(currency) ?? { inc: 0, exp: 0 }
-    if (t.type === 'expense') x.exp += value; else x.inc += value
-    totals.set(currency, x)
-  }
+  // Charts speak dollars: every operation is turned into USD (dirhams by the peg); other currencies stay out.
+  const inUsd = transactions.flatMap(t => { const v = flowUsd({ ...t, shipment_usd: null }); return v == null ? [] : [{ ...t, amount: v, currency: 'USD', account_amount: null, account: null }] })
+  const shares = (type: string, name: (t: Row) => string) => [...Map.groupBy(inUsd.filter(t => t.type === type), name)].map(([n, list]) => ({ name: n, sum: list.reduce((s, t) => s + t.amount, 0) }))
+  const usd = (n: number) => `$${Math.round(n).toLocaleString('ru-RU')}`
   const q = search.trim().toLowerCase()
   const visible = transactions.filter(t => (filter === 'all' || t.type === filter) &&
     (!q || [t.counterparty, t.client?.name, t.account?.name, t.description, t.category].some(v => v?.toLowerCase().includes(q))))
@@ -85,6 +93,8 @@ export default function FinancePage() {
     <div className="space-y-5 pb-6">
       <FinanceTabs />
       <PageHeader title="Финансы">
+        <PageActionLink href="/dashboard/finance/accounts" icon={Wallet}>Счета</PageActionLink>
+        <PageActionLink href="/dashboard/finance/counterparties" icon={Users}>Контрагенты</PageActionLink>
         <Dialog open={addOpen} onOpenChange={setAddOpen}>
           <DialogTrigger render={<PageAction icon={Plus}>Новая операция</PageAction>} />
           <DialogContent>
@@ -131,13 +141,23 @@ export default function FinancePage() {
         </Dialog>
       </PageHeader>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {[...totals].map(([currency, x]) => (
-          <StatCard key={currency} icon={Coins} label={`Итого · ${currency}`} value={money(x.inc - x.exp, currency)}
-            hint={`+${money(x.inc, currency)} · −${money(x.exp, currency)}`} />
-        ))}
-        <StatCard icon={ReceiptText} label="Операций" value={transactions.length} />
-      </div>
+      {/* The accounts and what is on each now; a click opens the account with its operations. */}
+      {accounts.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {accounts.map(a => (
+            <StatCard key={a.id} icon={accountIcon(icons[a.kind])} label={a.name} value={money(a.balance, a.currency)} onClick={() => router.push(`/dashboard/finance/accounts/${a.id}`)} />
+          ))}
+        </div>
+      )}
+
+      {/* The picture of the money: by month, who pays us, what we spend on. */}
+      {transactions.length > 0 && (
+        <div className="grid items-start gap-3 lg:grid-cols-3">
+          <MonthlyChart rows={inUsd} currency="USD" />
+          <SharePie title="Приходы: от кого" rows={shares('income', t => t.counterparty || t.client?.name || 'Без названия')} empty="Приходов пока нет" format={usd} />
+          <SharePie title="Расходы по категориям" rows={shares('expense', t => t.category || 'Без категории')} empty="Расходов пока нет" format={usd} />
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
         <FilterBar className="border-b border-slate-100 px-4 py-3">
