@@ -116,7 +116,7 @@ function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops
   const out = m.suppliers + m.customs + m.truck + m.other
   const parts = ([['поставщикам', m.suppliers], ['растаможка', m.customs], ['авто', m.truck], ['прочее', m.other]] as const).filter(([, v]) => v > 0).map(([l, v]) => `${l} ${usd(v)}`)
   return (
-    <details open={opened} onToggle={e => setOpened(e.currentTarget.open)} className="group rounded-2xl bg-slate-100">
+    <details open={opened} onToggle={e => setOpened(e.currentTarget.open)} className="group rounded-2xl bg-slate-100 open:pb-3">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-3 p-4 [&::-webkit-details-marker]:hidden">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
         <div className="mr-auto min-w-0">
@@ -134,7 +134,7 @@ function MoneyCard({ ym, m, ops, open, onOpen }: { ym: string; m: MonthFlow; ops
         <ChevronDown className="size-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
       {opened && (
-        <div className="mx-1.5 mb-1.5 overflow-hidden rounded-xl bg-white">
+        <div className="mx-3 overflow-hidden rounded-xl bg-white">
           <table className="w-full table-fixed text-[13px]">
             <colgroup><col className="w-[104px]" /><col /><col className="hidden w-[130px] md:table-column" /><col className="hidden w-[140px] lg:table-column" /><col className="w-[110px]" /></colgroup>
             <thead className="max-md:hidden">
@@ -188,7 +188,7 @@ function MonthCard({ ym, list, open, onOpen }: { ym: string; list: Ship[]; open:
   const q = search.trim().toLowerCase(), pre = guessed ? '≈ ' : ''
   const rows = list.filter(s => (st === 'all' || stage(s).label === st) && (!q || [s.container_number, s.client?.name].some(v => v?.toLowerCase().includes(q))))
   return (
-    <details open={opened || open} onToggle={e => setOpened(e.currentTarget.open)} className="group rounded-2xl bg-slate-100">
+    <details open={opened || open} onToggle={e => setOpened(e.currentTarget.open)} className="group rounded-2xl bg-slate-100 open:pb-3">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-3 p-4 [&::-webkit-details-marker]:hidden">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
         <div className="mr-auto min-w-0">
@@ -209,7 +209,7 @@ function MonthCard({ ym, list, open, onOpen }: { ym: string; list: Ship[]; open:
         <ChevronDown className="size-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
       {(opened || open) && (
-        <div className="mx-1.5 mb-1.5 overflow-hidden rounded-xl bg-white">
+        <div className="mx-3 overflow-hidden rounded-xl bg-white">
           <FilterBar className="border-b border-slate-100 px-4 py-3">
             <FilterTabs label="Этап" value={st} onChange={setSt} options={[
               { key: 'all', label: 'Все', count: list.length },
