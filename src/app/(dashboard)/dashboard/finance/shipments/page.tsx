@@ -363,10 +363,11 @@ export default function FinanceShipmentsPage() {
         ))}
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
-        <FilterBar className="border-b border-slate-100 px-4 py-3">
+      {/* Gray panel, white table inside: a white card on the white page has no edge. */}
+      <div className="rounded-2xl bg-slate-100 pb-3">
+        <FilterBar className="px-4 py-3">
           {/* Phones have no room for the tabs: the menu beside the search holds the same filters and shares their value. */}
-          {section === 'shipments' && <div className="max-md:hidden">
+          {section === 'shipments' && <div className="max-md:hidden [&>div]:bg-slate-200/70">
             <FilterTabs label="Оплата" value={show} onChange={setShow} options={[
               { key: 'debt', label: 'Должны', count: owing.length }, { key: 'part', label: 'Частично', count: found.filter(s => payState(s) === PART).length }, { key: 'paid', label: 'Оплачено', count: priced.length - owing.length }, { key: 'unpriced', label: 'Без цены', count: found.length - priced.length }, { key: 'all', label: 'Все', count: found.length },
             ]} />
@@ -398,6 +399,7 @@ export default function FinanceShipmentsPage() {
           </div>
         </FilterBar>
 
+        <div className="mx-3 overflow-hidden rounded-xl bg-white">
         {rows === null ? (
           <div className="space-y-2 p-4">{[...Array(4)].map((_, i) => <div key={i} className="skeleton h-14 w-full rounded-lg" />)}</div>
         ) : section === 'pays' ? (
@@ -409,22 +411,22 @@ export default function FinanceShipmentsPage() {
           // Phones: two columns without a header — number over client, what is left over the status; the rest appears from md up.
           <table className="w-full table-fixed text-[13px]">
             <colgroup>
-              <col className="md:w-[200px]" /><col className="hidden w-[110px] md:table-column" /><col className="hidden w-[100px] md:table-column" /><col className="hidden md:table-column" />
-              {MONEY.map(([k]) => <col key={k} className={k === 'debt' ? 'w-[172px] md:w-[110px]' : 'hidden w-[110px] md:table-column'} />)}
-              <col className="hidden w-[160px] md:table-column" />
+              <col className="md:w-[200px]" /><col className="hidden w-[110px] min-[1150px]:table-column" /><col className="hidden w-[100px] xl:table-column" /><col className="hidden md:table-column" />
+              {MONEY.map(([k]) => <col key={k} className={k === 'debt' ? 'w-[172px] md:w-[110px]' : 'hidden w-[110px] lg:table-column'} />)}
+              <col className="hidden w-[56px] md:table-column xl:w-[160px]" />
             </colgroup>
             <thead className="max-md:hidden">
               <tr className="border-b border-slate-100 text-[12px] text-slate-500">
                 <th className="px-4 py-2.5 text-left font-medium">Контейнер</th>
-                <th className="hidden px-3 py-2.5 text-left font-medium md:table-cell" aria-sort={asc ? 'ascending' : 'descending'}>
+                <th className="hidden px-3 py-2.5 text-left font-medium min-[1150px]:table-cell" aria-sort={asc ? 'ascending' : 'descending'}>
                   <button type="button" onClick={() => setAsc(a => !a)} title="Сортировать по дате загрузки" className="inline-flex items-center gap-1 font-medium hover:text-slate-900">
                     Загрузка{createElement(asc ? ArrowUp : ArrowDown, { className: 'size-3.5', 'aria-hidden': true })}
                   </button>
                 </th>
-                <th className="hidden px-3 py-2.5 text-left font-medium md:table-cell">Договор</th>
+                <th className="hidden px-3 py-2.5 text-left font-medium xl:table-cell">Договор</th>
                 <th className="px-3 py-2.5 text-left font-medium">Клиент</th>
                 {MONEY.map(([k, label, icon]) => (
-                  <th key={k} className="px-3 py-2.5 text-right font-medium">
+                  <th key={k} className={cn('px-3 py-2.5 text-right font-medium', k !== 'debt' && 'max-lg:hidden')}>
                     <span className="inline-flex items-center gap-1">{createElement(icon, { className: 'size-3.5', 'aria-hidden': true })}{label}</span>
                   </th>
                 ))}
@@ -435,8 +437,8 @@ export default function FinanceShipmentsPage() {
               {groupByMonth(visible).map(g => <Fragment key={g.title}>
                 <tr className="bg-slate-50/80">
                   <td colSpan={2} className="px-4 py-2 text-[12px] font-semibold text-slate-600 first-letter:uppercase">{g.title} <span className="font-normal text-slate-400">· {g.rows.length}</span></td>
-                  {/* Phones have 2 columns: a wider colSpan would add empty ones on the right. */}
-                  <td className="hidden md:table-cell" colSpan={MONEY.length + 3} />
+                  {/* The empty cells stand for the columns each width adds (2 on phones, 4, 6, 7, 8): a wider colSpan would add phantom columns. */}
+                  <td className="hidden md:table-cell" colSpan={2} /><td className="hidden lg:table-cell" colSpan={2} /><td className="hidden min-[1150px]:table-cell" /><td className="hidden xl:table-cell" />
                 </tr>
               {g.rows.map(s => {
                 const no = s.contract_no ?? pdfNo(s.contract_pdf)
@@ -454,8 +456,8 @@ export default function FinanceShipmentsPage() {
                         </div>
                       </div>
                     </td>
-                    <td className="hidden whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-700 md:table-cell">{fmtDate(s.departure_date)}</td>
-                    <td className={cn('hidden whitespace-nowrap px-3 py-2.5 tabular-nums md:table-cell', no ? 'text-slate-700' : 'text-slate-300')}>{no ? `№ ${no}` : '—'}</td>
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-700 min-[1150px]:table-cell">{fmtDate(s.departure_date)}</td>
+                    <td className={cn('hidden whitespace-nowrap px-3 py-2.5 tabular-nums xl:table-cell', no ? 'text-slate-700' : 'text-slate-300')}>{no ? `№ ${no}` : '—'}</td>
                     <td className="hidden px-3 py-2.5 md:table-cell">
                       <div className="flex items-center gap-2.5">
                         <div className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[12px] font-semibold text-slate-600 2xl:flex">{(s.client?.name || '?').charAt(0).toUpperCase()}</div>
@@ -478,7 +480,7 @@ export default function FinanceShipmentsPage() {
                       </div> : <AddPriceButton onClick={() => setPricing(s)} />}
                     </td>
                     {MONEY.map(([k]) => (
-                      <td key={k} className={cn('hidden px-3 py-2.5 text-right tabular-nums md:table-cell',
+                      <td key={k} className={cn('hidden px-3 py-2.5 text-right tabular-nums', k === 'debt' ? 'md:table-cell' : 'lg:table-cell',
                         v[k] == null ? 'text-slate-300' : k === 'debt' ? cn('font-semibold', state?.debt) : k === 'price' ? 'font-medium text-slate-900' : 'text-slate-600')}>
                         {v[k] != null ? usd(v[k]!) : k === 'price'
                           ? <AddPriceButton onClick={() => setPricing(s)} />
@@ -487,9 +489,9 @@ export default function FinanceShipmentsPage() {
                     ))}
                     <td className="hidden py-2.5 pl-1 pr-4 text-right md:table-cell">
                       {(debt(s) ?? 0) > 0 && (
-                        <button type="button" onClick={e => { e.stopPropagation(); setPaying(s) }}
+                        <button type="button" title="Принять оплату" aria-label="Принять оплату" onClick={e => { e.stopPropagation(); setPaying(s) }}
                           className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50">
-                          <HandCoins className="size-3.5" aria-hidden="true" />Принять оплату
+                          <HandCoins className="size-3.5" aria-hidden="true" /><span className="hidden xl:inline">Принять оплату</span>
                         </button>
                       )}
                     </td>
@@ -501,16 +503,17 @@ export default function FinanceShipmentsPage() {
             <tfoot>
               <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold">
                 <td className="px-4 py-3 text-slate-500">Итого<span className="md:hidden"> долг</span> · {visible.length}</td>
-                <td className="hidden md:table-cell" colSpan={3} />
+                <td className="hidden md:table-cell" /><td className="hidden min-[1150px]:table-cell" /><td className="hidden xl:table-cell" />
                 {MONEY.map(([k]) => {
                   const total = visible.reduce((t, s) => t + ((k === 'debt' ? debt(s) : s[k]) ?? 0), 0)
-                  return <td key={k} className={cn('px-3 py-3 text-right tabular-nums text-slate-900', k === 'debt' ? 'max-md:pr-4' : 'hidden md:table-cell')}>{usd(total)}</td>
+                  return <td key={k} className={cn('px-3 py-3 text-right tabular-nums text-slate-900', k === 'debt' ? 'max-md:pr-4' : 'hidden lg:table-cell')}>{usd(total)}</td>
                 })}
                 <td className="hidden md:table-cell" />
               </tr>
             </tfoot>
           </table>
         )}
+        </div>
       </div>
       {paying && <PayDialog row={paying} onClose={() => setPaying(null)}
         onSaved={() => { load(); setPaying(null) }} />}
