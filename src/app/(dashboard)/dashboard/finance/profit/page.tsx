@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
-import { BadgeCheck, ChevronRight, Container, Hourglass, ReceiptText, TrendingUp } from 'lucide-react'
+import { BadgeCheck, Banknote, CalendarDays, ChevronDown, Container, Hourglass, ReceiptText, TrendingUp } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useProfile } from '@/lib/useProfile'
 import { useShipmentModal } from '@/lib/shipment-modal'
@@ -69,7 +69,8 @@ const stage = (s: Ship): { label: string; tone: ChipTone } =>
 //   strong — what the row is and what it earned (container number, margin, totals): 13 px semibold, slate-900
 //   body   — everything read along the row (client, price, every cost): 13 px regular, slate-700
 //   note   — second lines and captions: 12 px regular, slate-500
-// A month card's header is the same three, one size up (15 px) for the month name and its three figures.
+// A month card's header speaks StatCard's language (white icon square, Manrope): month 16 px bold over a note;
+// revenue and costs 15 px semibold slate-600, profit — the one number the card is about — 18 px bold slate-900.
 // Column headers are FilterBar-grade 12 px medium slate-500; an empty value is a pale dash.
 const strong = 'font-semibold text-slate-900', body = 'font-normal text-slate-700', note = 'text-[12px] font-normal text-slate-500'
 const containers = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'контейнер' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'контейнера' : 'контейнеров')
@@ -155,19 +156,24 @@ export default function ProfitPage() {
         const revenue = list.reduce((t, r) => t + (r.price ?? 0), 0), cost = list.reduce((t, r) => t + profitCost(r), 0)
         return (
           <details key={ym} open={i === 0 || !!q} className="group rounded-2xl bg-slate-100">
-            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
-              <div className="mr-auto flex items-center gap-2">
-                <ChevronRight className="size-4 shrink-0 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
-                <span className={cn('inline-block text-[15px] first-letter:uppercase', strong)}>{new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</span>
-                <span className={note}>{list.length} {containers(list.length)}</span>
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-3 p-4 [&::-webkit-details-marker]:hidden">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 shadow-sm"><CalendarDays className="size-[18px]" aria-hidden="true" /></div>
+              <div className="mr-auto min-w-0">
+                <p className="font-heading text-[16px] font-bold leading-tight tracking-tight text-slate-900 first-letter:uppercase">{new Date(ym + '-01').toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</p>
+                <p className={cn('mt-0.5', note)}>{list.length} {containers(list.length)}</p>
               </div>
               {tab !== 'unknown' && (
-                <dl className="grid w-full grid-cols-3 gap-4 pl-6 md:flex md:w-auto md:gap-8 md:pl-0 md:text-right">
-                  <div><dt className={note}>Выручка</dt><dd className={cn('text-[15px] tabular-nums', body)}>{usd(revenue)}</dd></div>
-                  <div><dt className={note}>Затраты</dt><dd className={cn('text-[15px] tabular-nums', body)}>{usd(cost)}</dd></div>
-                  <div><dt className={note}>Прибыль</dt><dd className={cn('text-[15px] tabular-nums', strong, revenue < cost && 'text-red-600')}>{usd(revenue - cost)}</dd></div>
+                // Fixed-width figures: the three numbers stand in the same place on every card, so months compare by eye.
+                <dl className="order-last grid w-full grid-cols-3 gap-3 lg:order-none lg:flex lg:w-auto lg:gap-0 lg:divide-x lg:divide-slate-200">
+                  {([['Выручка', Banknote, revenue], ['Затраты', ReceiptText, cost], ['Прибыль', TrendingUp, revenue - cost]] as const).map(([label, Icon, value], k) => (
+                    <div key={label} className="lg:w-[136px] lg:px-4 lg:text-right">
+                      <dt className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500 lg:justify-end"><Icon className="size-3.5" aria-hidden="true" />{label}</dt>
+                      <dd className={cn('mt-0.5 font-heading leading-6 tracking-tight tabular-nums', k < 2 ? 'text-[15px] font-semibold text-slate-600' : 'text-[18px] font-bold text-slate-900', value < 0 && 'text-red-600')}>{usd(value)}</dd>
+                    </div>
+                  ))}
                 </dl>
               )}
+              <ChevronDown className="size-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
             </summary>
             <div className="mx-1.5 mb-1.5 overflow-hidden rounded-xl bg-white">
               <table className="w-full table-fixed text-[13px]">
