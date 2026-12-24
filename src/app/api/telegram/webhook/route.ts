@@ -1,3 +1,4 @@
+import { releaseOkButton } from '@/lib/release-ok'
 import { after } from 'next/server'
 import { FINANCE_CHAT, FINOP_CHAT } from '@/lib/finance-notify'
 import { AUTO_CHAT } from '@/lib/auto-notify'
@@ -127,6 +128,11 @@ export async function POST(req: Request) {
   // «Записать» / «Отмена» under an /income card.
   if (cb?.message && cb.data?.startsWith('inc:')) {
     await incomeButton({ ...cb, data: cb.data, message: cb.message })
+    return Response.json({ ok: true })
+  }
+  // «Добро» under a released container card in «Растаможка»: Ерлан or Алтынай only.
+  if (cb?.message && cb.data?.startsWith('rel:')) {
+    await releaseOkButton({ ...cb, data: cb.data, message: cb.message })
     return Response.json({ ok: true })
   }
   // "Yes, confirm" / "Cancel" under a "container provided" card.

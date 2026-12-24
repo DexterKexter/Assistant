@@ -1,6 +1,6 @@
 import { createServiceClient } from '@/lib/crm'
 import { tg } from '@/lib/telegram'
-import { autoPhotos, autoText, sendAuto, type AutoShip } from '@/lib/auto-notify'
+import { releaseButton, releaseCardText, toShip } from '@/lib/release-ok'
 import { fmtDate } from '@/lib/utils'
 
 // ponytail: group id hardcoded; move to env if the group ever changes.
@@ -52,11 +52,11 @@ export async function POST() {
   for (const r of (data ?? []) as unknown as Row[]) {
     const { data: claimed } = await db.from('tg_stage_queue').update({ sent_at: new Date().toISOString() }).eq('id', r.id).is('sent_at', null).select('id')
     if (!claimed?.length) continue
-    const res = await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: stageText(r) })
-    // Released: now it needs a truck, so the «Авто перевозка» group hears too (unless one is already on its way).
+    // Released: the card waits for «Добро» from Ерлан or Алтынай (button). «Авто перевозка» hears only after that.
     const s = r.shipment
-    if (r.stage === 'released' && s && !s.truck_date && !s.client?.is_test)
-      await sendAuto(r.shipment_id, autoText('need', { ...s, client: s.client?.name ?? null } as AutoShip), autoPhotos(s.photos)).catch(e => console.error('tg auto group', e))
+    const res = r.stage === 'released' && s
+      ? await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: releaseCardText(toShip(s)), reply_markup: releaseButton(r.shipment_id) })
+      : await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: stageText(r) })
     if (res.ok) sent++
     else await db.from('tg_stage_queue').update({ error: (await res.text()).slice(0, 500) }).eq('id', r.id)
   }

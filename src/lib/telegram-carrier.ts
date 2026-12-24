@@ -8,6 +8,7 @@ import { createServiceClient } from '@/lib/crm'
 import { loadingLink } from '@/lib/crm-notify'
 import { tg } from '@/lib/telegram'
 import { owned } from '@/lib/cargo-requests'
+import { soonDue } from '@/lib/border-lead'
 
 // Carrier group, two steps per request, each confirmed by the same person before anything is saved:
 // 1. "#0022 container provided [MSKU1234567]" (number typed or on a photo) → request gets the container,
@@ -701,7 +702,7 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
   if (rows.length < (force ? 1 : 2)) return force ? say(staff ? '⚠️ Статусов контейнеров не нашёл.' : '⚠️ No container statuses found in this message.') : undefined
   const db = createServiceClient()
   const { data: carrier } = staff ? { data: null } : await db.from('carriers').select('id').eq('telegram_chat_id', chatId).maybeSingle()
-  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, port, via, pre_border_at')
+  const { data: ships } = await db.from('shipments').select('id, container_number, carrier_id, delivery_date, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, port, via, pre_border_at, bl_at')
     .in('container_number', rows.map(r => r.container)).order('created_at', { ascending: false })
   const pick = new Map<string, NonNullable<typeof ships>[number]>()
   // The same number can sit on several shipments: this carrier's own one first, then one still on the way.
@@ -721,7 +722,8 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
       const { error } = await db.from('shipments').update({ tracking_status: r.ru ?? r.status, tracking_at: now, ...p?.patch }).eq('id', s.id)
       if (error) { console.error('tracking save', error); continue }
       if (p) filled.set(r.container, p.label)
-      if (r.before_kz && !s.pre_border_at && !s.arrival_date) {
+      // «Скоро на границе» only 7 days after the BL: earlier tracking does not mark the container near the border.
+      if (r.before_kz && !s.pre_border_at && !s.arrival_date && soonDue(s.bl_at)) {
         const n = await preBorder(db, s.id, r.stop || r.status).catch(e => { console.error('pre-border', e); return null })
         if (n) near.push(n)
       }

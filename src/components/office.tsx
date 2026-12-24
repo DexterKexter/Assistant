@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 type Ship = {
   id: string; kind: string; manager_id: string | null; destination_city: string | null; is_completed: boolean | null
   departure_date: string | null; export_date: string | null; via_date: string | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null
-  pre_border_at: string | null; bl_at: string | null; weight_tons: number | null; packing_list: unknown[] | null; packing_at: string | null; invoice_at: string | null; invoice_amount: number | null
+  pre_border_at: string | null; bl_at: string | null; release_ok_at: string | null; weight_tons: number | null; packing_list: unknown[] | null; packing_at: string | null; invoice_at: string | null; invoice_amount: number | null
   declarant_request_at: string | null; declaration_at: string | null; contract_pdf: string | null; contract: ContractData | null; contract_at: string | null; paid_at: string | null; client_payment: number | null
   container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; port: string | null; via: string | null; tracking_status: string | null; loading_date: string | null; delivery_date: string | null; truck_number: string | null
   client: { name: string } | null; carrier: { name: string } | null
@@ -30,7 +30,7 @@ type Work = Stop & { tone: 'act' | 'wait' | 'ok' }
 type Room = { key: string; title: string; does: string; icon: typeof Ship; color: string; people: Person[]; work: Work[] }
 type Office = { stops: Stop[]; rooms: Room[] }
 
-const COLS = 'id, kind, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment, container_number, container_size, origin, destination_station, port, via, tracking_status, loading_date, delivery_date, truck_number, client:clients(name), carrier:carriers(name)'
+const COLS = 'id, kind, manager_id, destination_city, is_completed, departure_date, export_date, via_date, arrival_date, customs_date, release_date, release_ok_at, truck_date, pre_border_at, bl_at, weight_tons, packing_list, packing_at, invoice_at, invoice_amount, declarant_request_at, declaration_at, contract_pdf, contract, contract_at, paid_at, client_payment, container_number, container_size, origin, destination_station, port, via, tracking_status, loading_date, delivery_date, truck_number, client:clients(name), carrier:carriers(name)'
 // Who sits in «Бухгалтерия» and «Оплата»: chosen by the owner, start of profiles.id.
 // ponytail: a fixed list; a department field on the profile when it changes often
 const PAY = ['5e170c78', 'f14f61b8', '03cbc25c']
@@ -70,7 +70,7 @@ async function load(): Promise<Office | null> {
     return { name, busy: boxes ? `${boxes} конт.` : jobs ? `${jobs} ${plural(jobs, ['задача', 'задачи', 'задач'])}` : '' }
   })
   const road = active.filter(s => s.truck_date), waiting = active.filter(s => autoStage(s) === 'waiting' && s.release_date)
-  const customs = active.filter(s => (s.kind === 'customs' || s.arrival_date || s.customs_date || s.pre_border_at || s.bl_at) && ['border', 'customs'].includes(customsStage(s))) // at the border or in customs, like «Таможня»
+  const customs = active.filter(s => (s.kind === 'customs' || s.arrival_date || s.customs_date || s.pre_border_at || s.bl_at) && (customsStage(s) === 'border' || customsStage(s) === 'customs')) // at the border or in customs, like «Таможня»
   // Each container stands at one stop only: released ones wait for a truck, they are no longer at the border.
   const asked = ((requests.data ?? []) as unknown as Request[]).map((r): Box => {
     const date = new Date(r.created_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }), age = between(date, today)
@@ -137,7 +137,7 @@ async function load(): Promise<Office | null> {
       { key: 'auto', title: 'Автоперевозка', does: 'От границы до клиента', icon: Truck, color: '#14b8a6',
         people: desks(p => p.role === 'auto'), work: [
           job('Найти машину', '/dashboard/auto', 'act', Hourglass, waiting, 'Выпущен', s => s.release_date),
-          job('Ещё на таможне', '/dashboard/auto', 'wait', Stamp, active.filter(s => autoStage(s) === 'waiting' && !s.release_date), 'С', s => s.arrival_date ?? s.customs_date),
+          job('Ждут добро', '/dashboard/auto', 'wait', Stamp, active.filter(s => autoStage(s) === 'approve'), 'Выпущен', s => s.release_date),
           job('Машины в пути', '/dashboard/auto', 'ok', Truck, road, 'Выехал', s => s.truck_date),
         ] },
     ],

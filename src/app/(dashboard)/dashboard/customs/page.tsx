@@ -17,6 +17,9 @@ import { cn, fmtDate } from '@/lib/utils'
 import { Chip, type ChipTone } from '@/components/chip'
 import { PhotoViewer } from '@/components/photo-viewer'
 
+// Jobs still waiting for the 7-day rule (no stage yet) are filtered out below; stageOf is only used on real stages.
+const stageOf = (j: Parameters<typeof customsStage>[0]): CustomsStage => customsStage(j) ?? 'soon'
+
 type Job = {
   id: string; container_number: string | null; cargo_description: string | null; client: { name: string } | null; recipient: { name: string } | null
   destination_station: string | null; destination_city: string | null
@@ -160,12 +163,12 @@ export default function CustomsJobsPage() {
   }
 
   // Customs only: once the truck leaves, the job moves to «Авто» and drops off here.
-  const all = (jobs ?? []).filter(j => STAGES.some(s => s.key === customsStage(j)))
+  const all = (jobs ?? []).filter(j => customsStage(j) !== null && STAGES.some(s => s.key === customsStage(j)))
   const q = search.trim().toLowerCase()
   // «Все»: grouped by stage (at customs first), each group under its own header.
-  const order = (j: Job) => STAGES.findIndex(s => s.key === customsStage(j))
-  const visible = all.filter(j => (stage === 'all' || customsStage(j) === stage) && (!q || [j.container_number, j.recipient?.name, j.client?.name].some(v => v?.toLowerCase().includes(q)))).sort((a, b) => order(a) - order(b))
-  const count = (st: CustomsStage) => all.filter(j => customsStage(j) === st).length
+  const order = (j: Job) => STAGES.findIndex(s => s.key === stageOf(j))
+  const visible = all.filter(j => (stage === 'all' || stageOf(j) === stage) && (!q || [j.container_number, j.recipient?.name, j.client?.name].some(v => v?.toLowerCase().includes(q)))).sort((a, b) => order(a) - order(b))
+  const count = (st: CustomsStage) => all.filter(j => stageOf(j) === st).length
   const set = (patch: Partial<typeof emptyDraft>) => setDraft(d => d && { ...d, ...patch })
 
   // Release: a button while at customs, then the date (tap to correct).
@@ -264,13 +267,13 @@ export default function CustomsJobsPage() {
         ) : (<>
           <ul className="grid gap-3 sm:grid-cols-2 lg:hidden">
             {visible.map((j, i) => {
-              const st = customsStage(j), date = stageDate(j, st), photos = j.photos ?? []
-              const header = stage === 'all' && (i === 0 || customsStage(visible[i - 1]) !== st)
+              const st = stageOf(j), date = stageDate(j, st), photos = j.photos ?? []
+              const header = stage === 'all' && (i === 0 || stageOf(visible[i - 1]) !== st)
               const name = CUSTOMS_STAGES.find(s => s.key === st)!.label
               const release = canDeclare && releaseControl(j, st), corridor = corridorControl(j, st) // the chip already shows the release date
               return (
                 <Fragment key={j.id}>
-                {header && <li className="col-span-full px-1 text-[12px] font-medium text-slate-600">{name} · {visible.filter(v => customsStage(v) === st).length}</li>}
+                {header && <li className="col-span-full px-1 text-[12px] font-medium text-slate-600">{name} · {visible.filter(v => stageOf(v) === st).length}</li>}
                 {/* The whole card opens the shipment: the container button's ::after covers it; the photo and the controls sit on top. */}
                 <li className="relative flex min-w-0 gap-3.5 rounded-2xl bg-slate-100 p-3.5 transition-colors focus-within:ring-2 focus-within:ring-indigo-500/30 hover:bg-slate-200/70">
                   {photos.length ? (
@@ -318,12 +321,12 @@ export default function CustomsJobsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 [&_td]:bg-white [&_tr:first-child>td:first-child]:rounded-tl-xl [&_tr:first-child>td:last-child]:rounded-tr-xl [&_tr:last-child>td:first-child]:rounded-bl-xl [&_tr:last-child>td:last-child]:rounded-br-xl">
               {visible.map((j, i) => {
-                const st = customsStage(j), date = stageDate(j, st), photos = j.photos ?? []
-                const header = stage === 'all' && (i === 0 || customsStage(visible[i - 1]) !== st)
+                const st = stageOf(j), date = stageDate(j, st), photos = j.photos ?? []
+                const header = stage === 'all' && (i === 0 || stageOf(visible[i - 1]) !== st)
                 const name = CUSTOMS_STAGES.find(s => s.key === st)!.label
                 return (
                   <Fragment key={j.id}>
-                  {header && <tr><td colSpan={canDeclare ? 5 : 4} className="bg-slate-50! px-4 py-1.5 text-[12px] font-medium text-slate-600">{name} · {visible.filter(v => customsStage(v) === st).length}</td></tr>}
+                  {header && <tr><td colSpan={canDeclare ? 5 : 4} className="bg-slate-50! px-4 py-1.5 text-[12px] font-medium text-slate-600">{name} · {visible.filter(v => stageOf(v) === st).length}</td></tr>}
                   <tr onClick={() => openShipment(j.id)} className="cursor-pointer hover:[&>td]:bg-slate-50!">
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-2.5">

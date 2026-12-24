@@ -22,11 +22,11 @@ import { confirmDialog } from '@/components/confirm-dialog'
 type Row = {
   id: string; kind: string | null; container_number: string | null; client: { name: string } | null
   destination_station: string | null; destination_city: string | null
-  arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null; container_size: number | null; gross_kg: number | null; photos: string[] | null; excel_files: string[] | null
+  arrival_date: string | null; customs_date: string | null; release_date: string | null; release_ok_at: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null; bl_at: string | null; container_size: number | null; gross_kg: number | null; photos: string[] | null; excel_files: string[] | null
   truck_number: string | null; truck_driver: string | null; truck_cost: number | null; updated_at: string
 }
 
-const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_cost, bl_at, container_size, gross_kg, photos, excel_files, updated_at'
+const COLS = 'id, kind, container_number, client:clients(name), destination_station, destination_city, arrival_date, customs_date, release_date, release_ok_at, truck_date, delivery_date, is_completed, truck_number, truck_driver, truck_cost, bl_at, container_size, gross_kg, photos, excel_files, updated_at'
 // Truck photos live among the shipment's photos, in their own folder: the shipment window shows them too.
 const isTruck = (r: Row) => (u: string) => u.includes(`/${r.id}/truck/`)
 const truckPhotos = (r: Row) => (r.photos ?? []).filter(isTruck(r))
@@ -35,7 +35,7 @@ const cargoPhotos = (r: Row) => (r.photos ?? []).filter(u => !isTruck(r)(u))
 const DOC_TYPES = [['nakladnaya', 'Накладная'], ['snt', 'СНТ'], ['tax_letter', 'Сопроводительное письмо'], ['other', 'Другой документ']] as const
 // Cargo + container, what the truck will carry.
 const gross = (r: Row) => (r.gross_kg ? `Брутто ${Number(r.gross_kg).toLocaleString('ru-RU')} кг` : null)
-const ORDER: AutoStage[] = ['waiting', 'soon', 'truck', 'delivered']
+const ORDER: AutoStage[] = ['waiting', 'approve', 'soon', 'truck', 'delivered']
 
 const today = () => new Date().toLocaleDateString('sv-SE')
 // Whole days from a date till today.
@@ -44,8 +44,8 @@ const maxDays = (dates: (string | null)[]) => Math.max(0, ...dates.map(d => (d ?
 
 // What the row is waiting for right now. Waiting for a truck splits by customs: only a released container can leave.
 function status(r: Row, st: AutoStage): { tone: ChipTone; text: string; date: string | null } {
-  if (st === 'waiting' && r.release_date) return { tone: 'green', text: 'Выпущен', date: r.release_date }
-  if (st === 'waiting') return { tone: 'amber', text: r.customs_date ? 'На таможне' : 'На границе', date: r.customs_date || r.arrival_date }
+  if (st === 'approve') return { tone: 'amber', text: 'Ждёт добро', date: r.release_date }
+  if (st === 'waiting') return { tone: 'green', text: 'Добро дано', date: r.release_date }
   if (st === 'truck') {
     const days = daysSince(r.truck_date!) // a date still ahead is shown as it is
     return { tone: 'indigo', text: days > 0 ? `В пути ${days} дн.` : days === 0 ? 'Выехал сегодня' : 'В пути', date: days < 0 ? r.truck_date : null }
@@ -173,13 +173,13 @@ export default function AutoPage() {
   const draftPhotos = live ? truckPhotos(live) : []
   const cargo = live ? cargoPhotos(live) : []
   const docs = live?.excel_files ?? []
-  // Waiting splits by customs: released ones can be taken now, the rest are still at the border.
+  // «Ждут добро»: released, not yet approved. «Ждут машину»: approved, a truck can be found now.
+  const approve = all.filter(r => autoStage(r) === 'approve')
   const waiting = all.filter(r => autoStage(r) === 'waiting')
-  const ready = waiting.filter(r => r.release_date), held = waiting.filter(r => !r.release_date)
-  const readyDays = maxDays(ready.map(r => r.release_date)), heldDays = maxDays(held.map(r => r.customs_date || r.arrival_date))
+  const approveDays = maxDays(approve.map(r => r.release_date)), waitingDays = maxDays(waiting.map(r => r.release_date))
   // Quick look: who left last (a date has no time, so the same day goes by the last edit) and who has waited for a truck longest.
   const left = all.filter(r => autoStage(r) === 'truck').sort((a, b) => b.truck_date!.localeCompare(a.truck_date!) || b.updated_at.localeCompare(a.updated_at))
-  const longest = [...ready].sort((a, b) => a.release_date!.localeCompare(b.release_date!))
+  const longest = [...waiting].sort((a, b) => a.release_date!.localeCompare(b.release_date!))
   const quick = [
     { title: 'Недавно отправленные', Icon: Truck, key: 'truck' as const, items: left, empty: 'В пути никого нет' },
     { title: 'Ждут машину', Icon: Hourglass, key: 'waiting' as const, items: longest, empty: 'Все выпущенные уехали' },
@@ -194,8 +194,8 @@ export default function AutoPage() {
 
       {rows && (
         <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
-          <StatCard icon={PackageCheck} label="Выпущены" value={withDays(ready.length, readyDays)} onClick={() => setStage('waiting')} />
-          <StatCard icon={Hourglass} label="Не выпущены" value={withDays(held.length, heldDays)} onClick={() => setStage('waiting')} />
+          <StatCard icon={PackageCheck} label="Ждут машину" value={withDays(waiting.length, waitingDays)} onClick={() => setStage('waiting')} />
+          <StatCard icon={Hourglass} label="Ждут добро" value={withDays(approve.length, approveDays)} onClick={() => setStage('approve')} />
           <StatCard icon={Truck} label="В пути" value={withDays(count('truck'), roadDays)} onClick={() => setStage('truck')} />
           <StatCard icon={CheckCircle2} label="Доставлено" value={<>{month}<span className={small}>за месяц</span></>} onClick={() => setStage('delivered')} />
         </div>

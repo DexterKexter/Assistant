@@ -10,6 +10,7 @@ import { TaskModalProvider } from '@/lib/task-modal'
 import { TaskDetailGlobal } from '@/components/task-detail-global'
 import { OnboardingModal } from '@/components/onboarding-modal'
 import { AgentFab } from '@/components/agent-fab'
+import { ModalScrollLock } from '@/components/modal-scroll-lock'
 import { useUnreadCount } from '@/lib/useMessages'
 import { useMyTaskCount } from '@/lib/useTasks'
 
@@ -47,6 +48,7 @@ export default function DashboardLayout({
         <TaskDetailGlobal />
         <OnboardingModal />
         <AgentFab />
+        <ModalScrollLock />
       </TaskModalProvider>
     </ShipmentModalProvider>
   )

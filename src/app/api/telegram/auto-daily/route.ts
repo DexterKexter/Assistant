@@ -17,7 +17,7 @@ export async function POST() {
   const db = createServiceClient()
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   const { data, error } = await db.from('shipments')
-    .select('kind, container_number, container_size, container_type, destination_station, destination_city, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, bl_at, clients(name, is_test)')
+    .select('kind, container_number, container_size, container_type, destination_station, destination_city, arrival_date, customs_date, release_date, release_ok_at, truck_date, delivery_date, is_completed, bl_at, clients(name, is_test)')
     .not('release_date', 'is', null).is('truck_date', null).is('delivery_date', null).not('is_completed', 'is', true).order('release_date').limit(1000)
   if (error) return Response.json({ error: error.message }, { status: 500 })
   const ships = (data as unknown as Ship[]).filter(s => !s.clients?.is_test && autoStage(s) === 'waiting')
