@@ -1,12 +1,12 @@
-import { releaseOkButton } from '@/lib/release-ok'
+import { RASTAMOZHKA_CHAT, releaseOkButton } from '@/lib/release-ok'
 import { after } from 'next/server'
 import { FINANCE_CHAT, FINOP_CHAT } from '@/lib/finance-notify'
 import { AUTO_CHAT } from '@/lib/auto-notify'
 import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
-import { tg, tgHtml, tgSend, tgSendFile, userIdFromLinkToken } from '@/lib/telegram'
+import { tgCall, tgHtml, tgSendFile, tgText, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
-import { BL_CMD, billOfLading, blButton, containersIn, download, isProvided, isXlsx, parseTicket, provided, providedButton, requestList, tracking, waybillButton } from '@/lib/telegram-carrier'
+import { BL_CMD, bareRequest, billOfLading, blButton, containersIn, download, isProvided, isXlsx, parseProvided, parseTicket, provided, providedButton, requestList, tracking, waybillButton } from '@/lib/telegram-carrier'
 
 export const maxDuration = 300
 
@@ -51,13 +51,17 @@ const docFile = (x?: { photo?: TgFile[]; document?: TgFile }) =>
 // In a group: "/ai …", "бот, …", "@sti_log_bot …" or (staff group only) a reply to the bot's own message.
 const CALL = /^\/(ai|ии)(@\w+)?(?![\p{L}\p{N}_])|(^|\s)(бот|bot|@sti_log_bot)(?![\p{L}\p{N}_])[,:]?/iu
 
+// Every Bot API call here goes through tgCall: it never throws (a dropped connection used to end the handler half-way,
+// with the base written and the button not updated), tries once more and records a final failure with the method name.
+const call = (method: string, body: object) => tgCall(method, body as { chat_id?: unknown; text?: string })
+
 // Runs after the 200: the model can think for a minute, and Telegram would resend the update meanwhile.
 async function answer(m: TgMessage, question: string, profile: { full_name: string | null; role: string; boss?: boolean }) {
   const db = createServiceClient()
   const chat = m.chat.id
   // In a group the answer hangs off the question, so it's clear whose it is.
   const replyTo = m.chat.type === 'private' ? {} : { reply_parameters: { message_id: m.message_id } }
-  const wait: number | undefined = (await (await tg('sendMessage', { chat_id: chat, text: '🤔 Думаю…', ...replyTo })).json()).result?.message_id
+  const wait = ((await call('sendMessage', { chat_id: chat, text: '🤔 Думаю…', ...replyTo })).result as { message_id?: number } | undefined)?.message_id
   const say = async (text: string) => {
     const [first, ...rest] = telegramHtml(text)
     await tgHtml(chat, first, wait)
@@ -79,7 +83,7 @@ async function answer(m: TgMessage, question: string, profile: { full_name: stri
       { chat_id: chat, role: 'assistant', content: res.answer },
     ])
     // Telegram downloads a file by URL itself.
-    for (const f of res.files) await ('url' in f ? tg('sendDocument', { chat_id: chat, document: f.url, caption: f.name }) : tgSendFile(chat, f.name, f.bytes))
+    for (const f of res.files) await ('url' in f ? call('sendDocument', { chat_id: chat, document: f.url, caption: f.name }) : tgSendFile(chat, f.name, f.bytes))
   } catch (e) {
     console.error('telegram assistant', e)
     await say('⚠️ Ассистент сейчас не ответил. Попробуйте ещё раз.')
@@ -91,12 +95,12 @@ async function assistant(m: TgMessage, question: string) {
   const db = createServiceClient()
   const { data: profile } = await db.from('profiles').select('full_name, role').eq('telegram_id', m.from!.id).maybeSingle()
   if (!profile || !['admin', 'manager'].includes(profile.role)) {
-    return tgSend(m.chat.id, 'Ассистент доступен сотрудникам STI Logistics. Войдите в дашборд и нажмите «Привязать Telegram» в шапке сайта.')
+    return tgText(m.chat.id, 'Ассистент доступен сотрудникам STI Logistics. Войдите в дашборд и нажмите «Привязать Telegram» в шапке сайта.')
   }
-  if (!question) return tgSend(m.chat.id, 'Задайте вопрос по базе — например, «бот, сколько контейнеров в пути?»')
+  if (!question) return tgText(m.chat.id, 'Задайте вопрос по базе — например, «бот, сколько контейнеров в пути?»')
   if (NEW_TALK.test(question)) {
     await db.from('telegram_assistant_turns').delete().eq('chat_id', m.chat.id)
-    return tgSend(m.chat.id, '🆕 Начали разговор заново — прошлые вопросы забыл.')
+    return tgText(m.chat.id, '🆕 Начали разговор заново — прошлые вопросы забыл.')
   }
   after(() => answer(m, question, { ...profile, boss: m.from!.id === DIRECTOR }))
 }
@@ -104,12 +108,12 @@ async function assistant(m: TgMessage, question: string) {
 // `/start <token>` from the dashboard's "link Telegram" button.
 async function linkAccount(m: TgMessage, token: string) {
   const userId = userIdFromLinkToken(token)
-  if (!userId) return tgSend(m.chat.id, 'Ссылка устарела. Нажмите «Привязать Telegram» на сайте ещё раз.')
+  if (!userId) return tgText(m.chat.id, 'Ссылка устарела. Нажмите «Привязать Telegram» на сайте ещё раз.')
   const db = createServiceClient()
   // One Telegram account ↔ one profile: relinking moves it.
   await db.from('profiles').update({ telegram_id: null }).eq('telegram_id', m.from!.id)
   const { data } = await db.from('profiles').update({ telegram_id: m.from!.id }).eq('id', userId).select('full_name').single()
-  return tgSend(m.chat.id, data ? `Готово, Telegram привязан к аккаунту ${data.full_name ?? ''}. Можете задавать вопросы по базе.` : 'Не удалось привязать аккаунт.')
+  return tgText(m.chat.id, data ? `Готово, Telegram привязан к аккаунту ${data.full_name ?? ''}. Можете задавать вопросы по базе.` : 'Не удалось привязать аккаунт.')
 }
 
 export async function POST(req: Request) {
@@ -156,9 +160,9 @@ export async function POST(req: Request) {
     const { data: p } = await db.from('profiles').select('role').eq('telegram_id', cb.from.id).maybeSingle()
     const files = Number(cb.data.split(':')[1]) // "draft:5" under an album of 5
     const notice = cb.data === 'draft:done' ? 'Already confirmed' : !p || !['admin', 'manager'].includes(p.role) ? 'Only STI Logistics staff can confirm' : ''
-    if (!notice) await tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `📝 Draft${files ? ` (${files} files)` : ''} — ✅ confirmed by ${by}`,
+    if (!notice) await call('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `📝 Draft${files ? ` (${files} files)` : ''} — ✅ confirmed by ${by}`,
       reply_markup: { inline_keyboard: [[{ text: `✅ Confirmed by ${by}`, callback_data: 'draft:done' }]] } })
-    await tg('answerCallbackQuery', { callback_query_id: cb.id, text: notice || 'Confirmed' })
+    await call('answerCallbackQuery', { callback_query_id: cb.id, text: notice || 'Confirmed' })
     return Response.json({ ok: true })
   }
   if (cb?.message) {
@@ -172,17 +176,17 @@ export async function POST(req: Request) {
     else if (request.carrier_accepted_at) notice = 'Already accepted'
     else if (cb.data === 'accept') {
       notice = 'Press “Yes, confirm” to accept'
-      await tg('editMessageReplyMarkup', { ...at, reply_markup: buttons(['✅ Yes, confirm', `confirm:${cb.from.id}`], ['✖ Cancel', 'cancel']) })
+      await call('editMessageReplyMarkup', { ...at, reply_markup: buttons(['✅ Yes, confirm', `confirm:${cb.from.id}`], ['✖ Cancel', 'cancel']) })
     } else if (cb.data === 'cancel') {
-      await tg('editMessageReplyMarkup', { ...at, reply_markup: buttons(['✅ Accepted', 'accept']) })
+      await call('editMessageReplyMarkup', { ...at, reply_markup: buttons(['✅ Accepted', 'accept']) })
     } else if (cb.data === `confirm:${cb.from.id}`) {
       // `is null` makes it first-confirm-wins.
       await db.from('cargo_requests').update({ carrier_accepted_at: new Date().toISOString(), carrier_accepted_by: by })
         .eq('id', request.id).is('carrier_accepted_at', null)
       notice = 'Accepted, thank you!'
-      await tg('editMessageReplyMarkup', { ...at, reply_markup: buttons([`✅ Accepted by ${by}`, 'accept']) })
+      await call('editMessageReplyMarkup', { ...at, reply_markup: buttons([`✅ Accepted by ${by}`, 'accept']) })
     } else notice = 'Only the person who pressed “Accepted” can confirm'
-    await tg('answerCallbackQuery', { callback_query_id: cb.id, text: notice })
+    await call('answerCallbackQuery', { callback_query_id: cb.id, text: notice })
     return Response.json({ ok: true })
   }
 
@@ -227,7 +231,7 @@ export async function POST(req: Request) {
         if (!file) {
           // Private chats aren't archived: keep just the command, so the files that follow are recognised.
           await db.from('telegram_messages').upsert({ ...at, text: own }, { onConflict: 'chat_id,message_id', ignoreDuplicates: true })
-          await tgSend(m.chat.id, '📎 Пришлите коносаменты — PDF или фото (в течение 15 минут).')
+          await tgText(m.chat.id, '📎 Пришлите коносаменты — PDF или фото (в течение 15 минут).')
           return Response.json({ ok: true })
         }
         const recentBl = BL_CMD.test(own) || BL_CMD.test(m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') ||
@@ -266,7 +270,8 @@ export async function POST(req: Request) {
   // Carrier group: "request 0022 container provided …" as text, as a photo caption,
   // or a photo replying to that command. Photo reading takes a while, so after the 200.
   // «Авто перевозка» is our own: its photos are trucks, not a supplier's papers.
-  if (m.chat.type !== 'private' && !STAFF_GROUPS.includes(m.chat.id) && m.chat.id !== AUTO_CHAT) {
+  // «Растаможка» is ours too (declarants): nothing there is a carrier's command or tracking. Its «Добро» button is handled above.
+  if (m.chat.type !== 'private' && !STAFF_GROUPS.includes(m.chat.id) && m.chat.id !== AUTO_CHAT && m.chat.id !== RASTAMOZHKA_CHAT) {
     const own = m.text ?? m.caption ?? ''
     if (/^\/list(@sti_log_bot)?$/i.test(own.trim())) {
       after(() => requestList(m.chat.id, m.message_id))
@@ -282,7 +287,7 @@ export async function POST(req: Request) {
         (await db.from('telegram_messages').select('message_id').eq('chat_id', m.chat.id).eq('from_id', m.from.id)
           .ilike('text', '/draft%').or(`message_id.lt.${m.message_id}${m.media_group_id ? `,media_group_id.eq.${m.media_group_id}` : ''}`)
           .gte('sent_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).limit(1).maybeSingle()).data)) {
-      const card = (message_id: number, files = 0) => tg('sendMessage', { chat_id: m.chat.id, text: `📝 Draft${files ? ` (${files} files)` : ''} — waiting for confirmation`,
+      const card = (message_id: number, files = 0) => call('sendMessage', { chat_id: m.chat.id, text: `📝 Draft${files ? ` (${files} files)` : ''} — waiting for confirmation`,
         reply_parameters: { message_id }, reply_markup: { inline_keyboard: [[{ text: '✅ Confirm', callback_data: files ? `draft:${files}` : 'draft' }]] } })
       const group = target.media_group_id
       if (!group) await card(target.message_id)
@@ -315,8 +320,42 @@ export async function POST(req: Request) {
       }
     }
     const cmd =isProvided(own, !!file) ? own : file ? (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? '') : ''
+    // Messages of one album, or a number and its photo, arrive as separate updates: wait until all are in the archive.
+    const pause = () => new Promise(done => setTimeout(done, 2500))
+    const album = async () => m.media_group_id
+      ? (await db.from('telegram_messages').select('message_id, text, file_id').eq('chat_id', m.chat.id).eq('media_group_id', m.media_group_id).order('message_id')).data ?? []
+      : []
+    const others = (parts: Awaited<ReturnType<typeof album>>) => parts.filter(x => x.message_id !== m.message_id && x.file_id).map(x => ({ file_id: x.file_id as string }))
+    // This person's message right before `before`, if it came in the last 5 minutes.
+    const previous = async (before: number) => (await db.from('telegram_messages').select('text, file_id').eq('chat_id', m.chat.id).eq('from_id', m.from!.id)
+      .lt('message_id', before).gte('sent_at', new Date(Date.now() - 5 * 60 * 1000).toISOString()).order('message_id', { ascending: false }).limit(1).maybeSingle()).data
     if (isProvided(cmd, !!file)) {
-      after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, file))
+      if (!m.media_group_id) after(() => provided(m.chat.id, m.message_id, m.from!.id, cmd, file))
+      else after(async () => {
+        // An album is one document, read together: exactly one part answers — the captioned one, or the first.
+        await pause()
+        const parts = await album()
+        const one = parts.find(x => isProvided(x.text ?? '', true))?.message_id ?? parts[0]?.message_id ?? m.message_id
+        if (m.message_id === one) await provided(m.chat.id, m.message_id, m.from!.id, cmd, file, others(parts))
+      })
+      return Response.json({ ok: true })
+    }
+    // Only the request number ("0040", "#44"): its photo is the message it replies to or this person's message right
+    // before it. A photo sent right after is taken by that photo's own update (below). No photo → the bot says what to send.
+    // A number without "#" that is no request of this group ("3830" answering a question) is ordinary chat.
+    if (!file && !isXlsx(m.document) && bareRequest(own) && (own.includes('#') ||
+        (await db.from('cargo_requests').select('id').eq('request_number', parseProvided(own)!.number).eq('carrier_chat_id', m.chat.id).limit(1).maybeSingle()).data)) {
+      after(async () => {
+        const replied = docFile(m.reply_to_message)
+        if (replied) return provided(m.chat.id, m.message_id, m.from!.id, own, replied)
+        await pause()
+        const { data: next } = await db.from('telegram_messages').select('message_id').eq('chat_id', m.chat.id).eq('from_id', m.from!.id)
+          .gt('message_id', m.message_id).not('file_id', 'is', null).limit(1).maybeSingle()
+        if (next) return
+        // ponytail: one photo; if it was an album, only its last part is read.
+        const prev = await previous(m.message_id)
+        return provided(m.chat.id, m.message_id, m.from!.id, own, prev?.file_id && !prev.text ? { file_id: prev.file_id } : undefined)
+      })
       return Response.json({ ok: true })
     }
     // Tracking: any other photo/PDF/Excel, or text naming several containers — read in the background, the bot
@@ -326,7 +365,21 @@ export async function POST(req: Request) {
     const sheet = isXlsx(m.document) ? m.document : undefined
     const names = containersIn(own).length
     const force = TRACK_CMD.test(own) && (!!file || !!sheet || names > 0)
-    if (!CALL.test(own) && (file || sheet || names >= 2 || force)) after(() => tracking(m.chat.id, m.message_id, own, file ?? sheet, force))
+    if (!CALL.test(own) && (file || sheet || names >= 2 || force)) after(async () => {
+      // A photo with nothing written on it: the request number may be the caption of another photo of the same album,
+      // or this person's message right before it ("0040", then the photo).
+      if (file && !own.trim()) {
+        await pause()
+        const parts = await album()
+        if (parts.some(x => isProvided(x.text ?? '', true))) return // the captioned part answers for the whole album
+        const prev = await previous(parts[0]?.message_id ?? m.message_id)
+        if (prev && !prev.file_id && bareRequest(prev.text ?? '')) {
+          if (parts.length && parts[0].message_id !== m.message_id) return // one answer per album
+          return provided(m.chat.id, m.message_id, m.from!.id, prev.text!, file, others(parts))
+        }
+      }
+      return tracking(m.chat.id, m.message_id, own, file ?? sheet, force)
+    })
   }
   // A photo with a caption is a question about the photo: the caption is its text.
   if (!m.text && m.caption && docFile(m)) m.text = m.caption
@@ -350,7 +403,7 @@ export async function POST(req: Request) {
   } else if (!STAFF_GROUPS.includes(m.chat.id) && m.reply_to_message) {
     // Carrier group: keep replies to a request the bot posted there. Everything else in groups is ignored.
     // ponytail: text replies only; photos/files in the thread are not stored.
-    const { data: request } = await db.from('cargo_requests').select('id')
+    const { data: request } = await db.from('cargo_requests').select('id, request_number, container_number, created_by')
       .eq('carrier_chat_id', m.chat.id).eq('carrier_message_id', m.reply_to_message.message_id).maybeSingle()
     if (request) {
       await db.from('cargo_request_replies').insert({
@@ -358,6 +411,14 @@ export async function POST(req: Request) {
         author,
         text: m.text,
       })
+      // The carrier's question must reach someone: the request's author in Telegram (no author with Telegram → every
+      // admin). What our own people write in the thread is not echoed back.
+      const { data: staff } = await db.from('profiles').select('id, role, telegram_id').not('telegram_id', 'is', null)
+      if (staff && !staff.some(p => Number(p.telegram_id) === m.from!.id)) {
+        const to = staff.filter(p => p.id === request.created_by)
+        for (const p of to.length ? to : staff.filter(p => p.role === 'admin'))
+          await tgText(Number(p.telegram_id), `💬 Перевозчик ответил по заявке #${String(request.request_number).padStart(4, '0')}${request.container_number ? ` (${request.container_number})` : ''}\n${author}: ${m.text}`)
+      }
     }
   }
   return Response.json({ ok: true })

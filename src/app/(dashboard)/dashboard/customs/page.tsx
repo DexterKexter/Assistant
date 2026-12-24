@@ -13,6 +13,7 @@ import { SearchableSelect } from '@/components/searchable-select'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { CUSTOMS_STAGES, customsStage, stageDate, type CustomsStage } from '@/lib/customs-job'
+import { packingNeeds, type PackingShip } from '@/lib/packing-status'
 import { cn, fmtDate } from '@/lib/utils'
 import { Chip, type ChipTone } from '@/components/chip'
 import { PhotoViewer } from '@/components/photo-viewer'
@@ -24,7 +25,7 @@ type Job = {
   id: string; container_number: string | null; cargo_description: string | null; client: { name: string } | null; recipient: { name: string } | null
   destination_station: string | null; destination_city: string | null
   customs_corridor: Corridor | null; pre_border_at: string | null; bl_at: string | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; delivery_date: string | null; is_completed: boolean | null
-  container_size: number | null; gross_kg: number | null; photos: string[] | null
+  container_size: number | null; gross_kg: number | null; photos: string[] | null; declaration_at: string | null
 }
 type Opt = { value: string; label: string }
 type Corridor = 'green' | 'yellow' | 'red'
@@ -34,10 +35,10 @@ const CORRIDORS: Record<Corridor, { label: string; tone: ChipTone }> = {
 }
 const CORRIDOR_DOT: Record<Corridor, string> = { green: 'bg-emerald-500', yellow: 'bg-amber-500', red: 'bg-red-500' }
 
-// A shipment whose packing list came in: the declarant makes the declaration from it.
-type Decl = { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; packing_list: unknown[] | null; client: { name: string } | null }
-const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, client:clients(name)'
-const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, pre_border_at, bl_at, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, container_size, gross_kg, photos'
+// A shipment whose papers started coming in (packing list, invoice or bill of lading): the declarant makes the declaration from them.
+type Decl = PackingShip & { id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_station: string | null; destination_city: string | null; declarant_request_at: string; bl_at: string | null; client: { name: string } | null; papers: string }
+const DECL_COLS = 'id, container_number, container_size, origin, destination_station, destination_city, declarant_request_at, packing_list, packing_at, invoice_at, excel_files, bl_at, client:clients(name)'
+const COLS = 'id, container_number, cargo_description, client:clients(name), recipient:recipients(name), destination_station, destination_city, customs_corridor, pre_border_at, bl_at, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, container_size, gross_kg, photos, declaration_at'
 const STAGES = (['customs', 'border', 'soon', 'released'] as const).map(key => CUSTOMS_STAGES.find(s => s.key === key)!)
 const ICONS: Record<CustomsStage, typeof Stamp> = { soon: Ship, border: MapPin, customs: Stamp, released: ShieldCheck, truck: Truck, delivered: CircleCheck }
 const TONES: Record<CustomsStage, ChipTone> = { soon: 'gray', border: 'amber', customs: 'amber', released: 'green', truck: 'indigo', delivered: 'green' }
@@ -52,7 +53,7 @@ const num = (v: string) => (v.trim() ? Number(v.replace(',', '.').replace(/\s/g,
 // and finance work for it as well; the list here shows only these jobs, by stage.
 export default function CustomsJobsPage() {
   const [jobs, setJobs] = useState<Job[] | null>(null)
-  const [stage, setStage] = useState<'all' | CustomsStage>('customs')
+  const [stage, setStage] = useState<'all' | CustomsStage>('all')
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState<typeof emptyDraft | null>(null) // null = window closed
   const [saving, setSaving] = useState(false)
@@ -67,13 +68,23 @@ export default function CustomsJobsPage() {
   // Customs results (corridor, release, declaration) — declarants and admins only; the database enforces it too.
   const canDeclare = hasRole('admin', 'declarant')
   const [decls, setDecls] = useState<Decl[]>([])
-  const [declsOpen, setDeclsOpen] = useState(false)
+  const [declsOpen, setDeclsOpen] = useState(true)
   const [declSearch, setDeclSearch] = useState('')
   const dq = declSearch.trim().toLowerCase()
   const declsShown = dq ? decls.filter(d => [d.client?.name, d.container_number, d.origin, d.destination_station, d.destination_city].some(v => v?.toLowerCase().includes(dq))) : decls
   useEffect(() => {
-    createClient().from('shipments').select(DECL_COLS).not('declarant_request_at', 'is', null).is('declaration_at', null)
-      .order('declarant_request_at').limit(200).then(({ data }) => setDecls((data as unknown as Decl[]) ?? []))
+    // The card closes when the declaration is marked ready, the container is released or delivered; the newest request is on top.
+    const db = createClient()
+    db.from('shipments').select(DECL_COLS).not('declarant_request_at', 'is', null).is('declaration_at', null).is('release_date', null).is('delivery_date', null)
+      .order('declarant_request_at', { ascending: false }).limit(200).then(async ({ data }) => {
+        const rows = (data as unknown as Omit<Decl, 'papers'>[]) ?? []
+        const { data: links } = rows.length ? await db.from('loading_links').select('shipment_id, submitted_at, expires_at').not('submitted_at', 'is', null).in('shipment_id', rows.map(r => r.id)) : { data: [] }
+        // What is really in, by the rules of «Списки» — the card is opened by a bill of lading too, without any list.
+        setDecls(rows.map(r => {
+          const n = packingNeeds(r, (links ?? []).filter(l => l.shipment_id === r.id))
+          return { ...r, papers: [n.list === 'have' && 'загрузочный лист', n.invoice && 'инвойс', r.bl_at && 'коносамент'].filter(Boolean).join(', ') }
+        }))
+      })
   }, [selectedId, version])
   // The declaration files (one or several) go into the shipment's documents, labelled «Таможенная декларация N»; attaching them closes the card.
   const [uploading, setUploading] = useState<string | null>(null)
@@ -92,15 +103,18 @@ export default function CustomsJobsPage() {
     if (error) { setError(`Не сохранилось: ${error.message}`); return }
     setDecls(d => d.filter(x => x.id !== id))
   }
-  const patchJob = async (id: string, patch: Partial<Pick<Job, 'customs_corridor' | 'release_date' | 'customs_date'>>, what: string) => {
+  const patchJob = async (id: string, patch: Partial<Pick<Job, 'customs_corridor' | 'release_date' | 'customs_date' | 'declaration_at'>>, what: string) => {
     setJobs(js => js && js.map(j => (j.id === id ? { ...j, ...patch } : j)))
     const { error } = await createClient().from('shipments').update(patch).eq('id', id)
-    if (error) { setError(`${what} не сохранился: ${error.message}`); setVersion(x => x + 1) }
+    if (error) setError(`${what} не сохранился: ${error.message}`)
+    if (error || patch.release_date) setVersion(x => x + 1) // a release takes the card off «Ждут декларацию»
   }
   const today = () => new Date().toLocaleDateString('sv-SE')
+  // Released = the declaration is done: mark it (unless already marked), so nobody is still asked to make it.
+  const declDone = (j: Job, date: string) => (j.declaration_at ? {} : { declaration_at: date })
   // Green corridor = no checks, the goods are released right away: it also sets today's release date.
   const setCorridor = (j: Job, v: Corridor | null) =>
-    patchJob(j.id, v === 'green' && !j.release_date ? { customs_corridor: v, release_date: today() } : { customs_corridor: v }, 'Коридор')
+    patchJob(j.id, v === 'green' && !j.release_date ? { customs_corridor: v, release_date: today(), ...declDone(j, today()) } : { customs_corridor: v }, 'Коридор')
   const setRelease = (id: string, d: string | null) => patchJob(id, { release_date: d }, 'Выпуск')
   // «Выпущен»: a window to attach the release documents (one or several); they go into the shipment's files and set the release date.
   const [releasing, setReleasing] = useState<{ job: Job; date: string; files: File[] } | null>(null)
@@ -117,11 +131,12 @@ export default function CustomsJobsPage() {
     const { data: s } = up.error ? { data: null } : await db.from('shipments').select('excel_files').eq('id', job.id).single()
     const { error } = up.error ? up : await db.from('shipments').update({
       excel_files: [...(s?.excel_files ?? []), ...paths.map(p => db.storage.from('shipment-docs').getPublicUrl(p).data.publicUrl)],
-      release_date: date,
+      release_date: date, ...declDone(job, date),
     }).eq('id', job.id)
     setReleaseSaving(false)
     if (error) { setError(`Не сохранилось: ${error.message}`); return }
-    setJobs(js => js && js.map(j => (j.id === job.id ? { ...j, release_date: date } : j)))
+    setJobs(js => js && js.map(j => (j.id === job.id ? { ...j, release_date: date, ...declDone(job, date) } : j)))
+    setDecls(d => d.filter(x => x.id !== job.id))
     setReleasing(null)
   }
 
@@ -167,7 +182,9 @@ export default function CustomsJobsPage() {
   const q = search.trim().toLowerCase()
   // «Все»: grouped by stage (at customs first), each group under its own header.
   const order = (j: Job) => STAGES.findIndex(s => s.key === stageOf(j))
-  const visible = all.filter(j => (stage === 'all' || stageOf(j) === stage) && (!q || [j.container_number, j.recipient?.name, j.client?.name].some(v => v?.toLowerCase().includes(q)))).sort((a, b) => order(a) - order(b))
+  // A search looks through all stages, whatever tab is open.
+  const grouped = stage === 'all' || !!q
+  const visible = all.filter(j => q ? [j.container_number, j.recipient?.name, j.client?.name].some(v => v?.toLowerCase().includes(q)) : stage === 'all' || stageOf(j) === stage).sort((a, b) => order(a) - order(b))
   const count = (st: CustomsStage) => all.filter(j => stageOf(j) === st).length
   const set = (patch: Partial<typeof emptyDraft>) => setDraft(d => d && { ...d, ...patch })
 
@@ -233,7 +250,7 @@ export default function CustomsJobsPage() {
                       <Chip mono className="bg-white">{d.container_number || 'без номера'}</Chip>
                     </span>
                     <span className="mt-0.5 block truncate text-[12px] text-slate-500">
-                      {[d.origin, d.destination_station, d.destination_city].filter(Boolean).join(' → ') || '—'}{d.container_size ? ` · ${d.container_size} ft` : ''} · загрузочный лист {fmtDate(new Date(d.declarant_request_at).toLocaleDateString('sv-SE'))}{d.packing_list?.length ? ` · ${d.packing_list.length} поз.` : ''}
+                      {[d.origin, d.destination_station, d.destination_city].filter(Boolean).join(' → ') || '—'}{d.container_size ? ` · ${d.container_size} ft` : ''} · {d.papers ? `есть: ${d.papers}` : 'документов ещё нет'}{d.packing_list?.length ? ` (${d.packing_list.length} поз.)` : ''} · с {fmtDate(new Date(d.declarant_request_at).toLocaleDateString('sv-SE'))}
                     </span>
                   </button>
                   <span className="w-14 shrink-0 text-right text-[12px] tabular-nums text-slate-500">{days} дн.</span>
@@ -268,7 +285,7 @@ export default function CustomsJobsPage() {
           <ul className="grid gap-3 sm:grid-cols-2 lg:hidden">
             {visible.map((j, i) => {
               const st = stageOf(j), date = stageDate(j, st), photos = j.photos ?? []
-              const header = stage === 'all' && (i === 0 || stageOf(visible[i - 1]) !== st)
+              const header = grouped && (i === 0 || stageOf(visible[i - 1]) !== st)
               const name = CUSTOMS_STAGES.find(s => s.key === st)!.label
               const release = canDeclare && releaseControl(j, st), corridor = corridorControl(j, st) // the chip already shows the release date
               return (
@@ -322,7 +339,7 @@ export default function CustomsJobsPage() {
             <tbody className="divide-y divide-slate-100 [&_td]:bg-white [&_tr:first-child>td:first-child]:rounded-tl-xl [&_tr:first-child>td:last-child]:rounded-tr-xl [&_tr:last-child>td:first-child]:rounded-bl-xl [&_tr:last-child>td:last-child]:rounded-br-xl">
               {visible.map((j, i) => {
                 const st = stageOf(j), date = stageDate(j, st), photos = j.photos ?? []
-                const header = stage === 'all' && (i === 0 || stageOf(visible[i - 1]) !== st)
+                const header = grouped && (i === 0 || stageOf(visible[i - 1]) !== st)
                 const name = CUSTOMS_STAGES.find(s => s.key === st)!.label
                 return (
                   <Fragment key={j.id}>

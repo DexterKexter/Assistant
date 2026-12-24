@@ -1,6 +1,6 @@
 // Run: OPENROUTER_API_KEY=x npx tsx src/lib/telegram-carrier.test.ts
 import assert from 'node:assert/strict'
-import { trackPatch, requestListText, cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText, trackRu, trackStatus, xlsxText } from './telegram-carrier'
+import { trackPatch, requestListText, cargoWeight, containerValid, containersIn, isProvided, parseProvided, trackingText, trackRu, trackStatus, xlsxText, bareRequest, trackingParts } from './telegram-carrier'
 
 assert.deepEqual(parseProvided('request 0022 container provided'), { number: 22, container: null, said: true })
 assert.deepEqual(parseProvided('Request #0022 container provided msku 123456 5'), { number: 22, container: 'MSKU1234565', said: true })
@@ -16,6 +16,22 @@ assert.equal(isProvided('hello', true), false)
 // What FOB actually sent: a photo captioned "#022", then text "Provided #0022".
 assert.equal(isProvided('#022', true), true)
 assert.deepEqual(parseProvided('Provided #0022'), { number: 22, container: null, said: true })
+
+// A number at the start is a request number only with 3–4 digits and nothing glued to it.
+assert.equal(parseProvided('1. TCNU8758409 - in Bandar Abbas port'), null) // the daily tracking list, answered as it came
+assert.equal(parseProvided('19.12 TCNU6005387 loaded on vessel'), null)
+assert.equal(parseProvided('40 HC TCNU8758409 ready'), null)
+assert.equal(parseProvided('2.containers shipping order'), null)
+assert.equal(parseProvided('2026-12-19 TCNU6005387'), null)
+assert.equal(parseProvided('#61 TCNU8758409')?.number, 61) // short numbers need "#" or "request"
+assert.equal(isProvided('0022 CSQU3054383, WHLU0707294 in port', false), false) // two containers = a tracking list
+// The number alone: the webhook then looks for its photo.
+assert.equal(bareRequest('0040'), true)
+assert.equal(bareRequest(' #44 '), true)
+assert.equal(bareRequest('request 0061'), true)
+assert.equal(bareRequest('44'), false)
+assert.equal(bareRequest('0040 when?'), false)
+assert.equal(bareRequest('25600'), false) // a weight
 
 assert.equal(containerValid('CSQU3054383'), true) // ISO 6346 reference example
 assert.equal(containerValid('CSQU3054384'), false)
@@ -44,6 +60,26 @@ assert.equal(trackRu({ ...ru, place_ru: 'Циндао', event: 'waiting', by: 't
 assert.equal(trackRu({ ...ru, to_ru: 'Актау', event: 'waiting' }), '→ Актау · Ждёт отправки')
 assert.equal(trackRu({ ...ru, place_ru: 'Циндао', to_ru: 'Хоргос', event: 'departed', by: 'train', by_name: '187', date: '2026-12-02' }), 'Циндао → Хоргос · Выехал поездом 187 · 02.12.2026')
 assert.match(trackingText(rows, new Map(), false), /^📍 Tracking — 4 containers \(not saved/)
+// Numbers typed in the message that did not come back from the reading are counted and listed.
+const short = trackingText(rows.slice(0, 1), new Map([['CSQU3054383', 'ours']]), true, new Map(), false, ['CSQU3054383', 'TCNU8758409', 'MEDU8847648'])
+assert.match(short, /^✅ Tracking updated — 1 of 3 containers\n/)
+assert.match(short, /⚠️ 3 container numbers in the message, 1 read\. Not read — not updated \(2\):\nTCNU8758409, MEDU8847648$/)
+assert.doesNotMatch(trackingText(rows, new Map(), true, new Map(), false, ['CSQU3054383']), /Not read/)
+
+// A long list is read whole, in parts: every container in exactly one part, each part under the list's opening
+// lines and its section heading, a container's own lines kept with it.
+const box = (i: number) => `ABCU${100000 + i}0`
+const long = ['iLogistic Tracking 21.12.2026', '', '✅ Arrived (5)', ...[0, 1, 2, 3, 4].map(i => `${box(i)} · arrived 04.12`), '',
+  '🚢 On the way (7)', ...[5, 6, 7, 8, 9, 10, 11].flatMap(i => [`${box(i)} · vessel SANIA`, `Seal ${i}`])].join('\n')
+const parts = trackingParts(long, 4)
+assert.equal(parts.length, 3)
+assert.deepEqual(parts.flatMap(containersIn), Array.from({ length: 12 }, (_, i) => box(i)))
+assert.ok(parts.every(p => containersIn(p).length <= 4 && p.startsWith('iLogistic Tracking 21.12.2026')))
+assert.match(parts[1], /✅ Arrived \(5\)\nABCU1000040 · arrived 04\.12\n\n🚢 On the way \(7\)\nABCU1000050/)
+assert.match(parts[2], /^iLogistic Tracking 21\.12\.2026\n\n✅ Arrived \(5\)\n\n🚢 On the way \(7\)\nABCU1000080 · vessel SANIA\nSeal 8\n/)
+assert.ok(parts[1].endsWith('ABCU1000070 · vessel SANIA\nSeal 7'))
+assert.deepEqual(trackingParts('CSQU3054383 in port\nWHLU0707294 at sea'), ['CSQU3054383 in port\nWHLU0707294 at sea'])
+
 
 // .xlsx built by scripts: shared strings + inline strings + numbers
 import { readFileSync, existsSync } from 'node:fs'

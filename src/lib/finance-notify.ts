@@ -6,6 +6,7 @@ export type OpSnapshot = {
   type: string; date: string; counterparty: string | null; client: string | null; account: string | null
   amount: number; currency: string; rate: number | string | null; account_amount: number | string | null
   account_currency: string | null; category: string | null; description: string | null
+  shipment: string | null; shipment_usd: number | string | null // the container the payment is counted against, and how many dollars
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -25,6 +26,8 @@ function fields(o: OpSnapshot): [string, string][] {
     ['На счёт', o.account_amount == null ? '—' : `${num(o.account_amount)} ${o.account_currency ?? ''}`.trim()],
     ['Категория', o.category || '—'],
     ['Описание', o.description || '—'],
+    ['Контейнер', o.shipment || '—'],
+    ['Засчитано по перевозке', o.shipment_usd == null ? '—' : `${num(o.shipment_usd)} $`],
   ]
 }
 

@@ -10,7 +10,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const { token } = await params
   const db = createServiceClient()
   const { data: link } = /^[0-9a-f]{32}$/.test(token)
-    ? await db.from('loading_links').select('shipment_id, expires_at, shipment:shipments(container_number, container_size, container_type, origin, destination_city, destination_station, packing_list)').eq('token', token).maybeSingle()
+    ? await db.from('loading_links').select('shipment_id, expires_at, shipment:shipments(container_number, container_size, container_type, origin, destination_city, destination_station, packing_list, photos, excel_files)').eq('token', token).maybeSingle()
     : { data: null }
   const shipment = link?.shipment as unknown as Shipment | null
   if (!link || !shipment || new Date(link.expires_at) < new Date()) {
@@ -23,11 +23,17 @@ export default async function Page({ params }: { params: Promise<{ token: string
       </main>
     )
   }
-  return <LoadingSheetForm token={token} shipment={shipment} />
+  // What this shipment already holds from the client, so a second visit does not attach the same files again.
+  const { photos, excel_files, ...rest } = shipment
+  const got = {
+    list: [...(excel_files ?? []), ...(photos ?? [])].filter(u => /\/(files|photos)\/\d+_list_/.test(u)).length + (excel_files ?? []).filter(u => u.includes('/loading/')).length,
+    photos: (photos ?? []).filter(u => u.includes('/loading/')).length,
+  }
+  return <LoadingSheetForm token={token} shipment={rest} got={got} />
 }
 
 export type Shipment = {
   container_number: string | null; container_size: number | null; container_type: string | null
   origin: string | null; destination_city: string | null; destination_station: string | null
-  packing_list: PackingItem[] | null
+  packing_list: PackingItem[] | null; photos?: string[] | null; excel_files?: string[] | null
 }

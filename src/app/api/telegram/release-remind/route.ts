@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/crm'
-import { tg } from '@/lib/telegram'
+import { tgText } from '@/lib/telegram'
 import { RASTAMOZHKA_CHAT, releaseButton, reminderText, toShip } from '@/lib/release-ok'
 
 // Daily (pg_cron, 09:00 Almaty): released containers with no «Добро» yet get a reminder in «Растаможка».
@@ -15,7 +15,7 @@ export async function POST() {
   for (const r of (data ?? []) as unknown as Row[]) {
     if (r.client?.is_test) continue
     const days = Math.floor((today - Date.parse(r.release_date)) / 864e5)
-    const res = await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: reminderText(toShip(r), days), reply_markup: releaseButton(r.id) })
+    const res = await tgText(RASTAMOZHKA_CHAT, reminderText(toShip(r), days), { reply_markup: releaseButton(r.id) })
     if (res.ok) sent++
   }
   return Response.json({ sent })

@@ -1,6 +1,6 @@
 // Run: npx tsx src/lib/next-step.test.ts
 import assert from 'node:assert/strict'
-import { reqStepOf, stepOf, type Ship } from './next-step'
+import { reqStepOf, shipState, stepOf, type Ship } from './next-step'
 
 const now = Date.parse('2026-12-03')
 const base: Ship = { departure_date: null, export_date: null, via_date: null, arrival_date: null, customs_date: null, release_date: null, truck_date: null, weight_tons: null, pre_border_at: null, tracking_status: null, tracking_at: null, has_photos: false, has_packing: false, has_invoice: false, has_bl: false, has_docs: false, to_russia: false }
@@ -36,4 +36,16 @@ assert.equal(at({ release_date: '2026-12-03', truck_date: '2026-12-03' }), 'truc
 assert.equal(reqStepOf({ carrier_message_id: null, carrier_accepted_at: null }), 'req_new')
 assert.equal(reqStepOf({ carrier_message_id: 5, carrier_accepted_at: null }), 'req_sent')
 assert.equal(reqStepOf({ carrier_message_id: 5, carrier_accepted_at: '2026-12-01' }), 'req_accepted')
+
+// Checklist: the carrier's weighbridge ticket and bill of lading are neither «Документы» nor «Фото»; a sum in «Счёт» is not an invoice.
+const row = { ...base, arrival_date: '2026-12-01' }
+const st = (p: object) => shipState({ ...row, ...p }, { packingSent: false, toRussia: false }, now)
+const f = 'https://x/storage/v1/object/public/shipment-docs/'
+assert.equal(st({ excel_files: [f + 'bl/1796559961872_bl_90313.pdf', f + 'id/files/1796559961872_waybill_MSKU1.pdf'] }).step, 'border_no_docs')
+assert.equal(st({ excel_files: [f + 'id/files/1796559961872_excel_list.xlsx'] }).step, 'border')
+assert.equal(st({ photos: [f + 'id/photos/1796559961872_waybill_MSKU1.jpg'] }).checks.photos, false)
+assert.equal(st({ photos: [f + 'id/photos/1.jpg'] }).checks.photos, true)
+assert.equal(st({ invoice_amount: 5000 }).checks.invoice, false)
+assert.equal(st({ invoice_at: '2026-12-01' }).checks.invoice, true)
+assert.equal(st({ invoice_at: '2026-12-01' }).manual('invoice'), true)
 console.log('ok')

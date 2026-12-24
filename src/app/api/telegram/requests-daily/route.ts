@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/crm'
-import { tg } from '@/lib/telegram'
+import { claimDay, releaseDay, tgText } from '@/lib/telegram'
 import { carrierStage } from '@/lib/cargo-requests'
 import { plural } from '@/lib/contract'
 
@@ -9,7 +9,8 @@ type Req = {
 }
 
 // Daily 9:00 Almaty (pg_cron): requests sent to a carrier that has not confirmed them yet, in private to every admin
-// (director included) and manager. Takes no input; the day is claimed in tg_daily_sent before sending, so extra calls send nothing.
+// (director included) and manager. Takes no input; the day is claimed in tg_daily_sent before sending and given back if
+// nobody got it, so extra calls send nothing and the next one retries.
 export async function POST() {
   const db = createServiceClient()
   const day = (t: string | Date) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
@@ -19,8 +20,7 @@ export async function POST() {
     .eq('is_demo', false).is('shipment_id', null).order('created_at')
   const rows = ((data ?? []) as unknown as Req[]).filter(r => carrierStage(r) === 'sent')
   if (!rows.length) return Response.json({ sent: 0 })
-  const { error } = await db.from('tg_daily_sent').insert({ kind: 'requests', day: today })
-  if (error) return Response.json({ sent: 0, already: true })
+  if (!(await claimDay('requests', today))) return Response.json({ sent: 0, already: true })
 
   const waits = (r: Req) => {
     const n = Math.round((Date.parse(today) - Date.parse(day(r.created_at))) / 864e5)
@@ -36,11 +36,12 @@ export async function POST() {
     ].join('\n')),
     '',
     '🔗 https://crm.sti-cargo.com/dashboard/pipeline',
-  ].join('\n').slice(0, 4000)
+  ].join('\n')
 
   const { data: staff } = await db.from('profiles').select('telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
   let sent = 0
-  for (const chat_id of new Set((staff ?? []).map(p => p.telegram_id)))
-    if ((await tg('sendMessage', { chat_id, text, link_preview_options: { is_disabled: true } }).catch(() => null))?.ok) sent++
+  for (const chat_id of new Set((staff ?? []).map(p => p.telegram_id as number)))
+    if ((await tgText(chat_id, text, { link_preview_options: { is_disabled: true } })).ok) sent++
+  if (!sent) await releaseDay('requests', today)
   return Response.json({ sent })
 }

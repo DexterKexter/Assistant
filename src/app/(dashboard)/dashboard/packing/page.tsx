@@ -14,26 +14,28 @@ import { shrinkImage } from '@/lib/shrink-image'
 import { useShipmentModal } from '@/lib/shipment-modal'
 import { useProfile } from '@/lib/useProfile'
 import { loadingLink } from '@/lib/loading-link'
+import { MAX_FILE_MB } from '@/lib/loading-sheet'
 import { lateDays, packingNeeds, type ListState, type PackingShip } from '@/lib/packing-status'
 import { cn, fmtDate } from '@/lib/utils'
 
 type Ship = PackingShip & {
   id: string; container_number: string | null; container_size: number | null; origin: string | null; destination_city: string | null
   weight_tons: number | null; departure_date: string | null; cargo_description: string | null; client: { name: string } | null
+  declarant_request_at: string | null; declaration_at: string | null; release_date: string | null
 }
 type Link = { shipment_id: string; submitted_at: string | null; expires_at: string }
 type Row = Ship & { list: ListState; invoice: boolean; done: boolean; late: number; step: Step }
-type Step = 'list' | 'invoice' | 'done' // every container is in exactly one: the client's packing list first, then the invoice
+type Step = 'list' | 'invoice' | 'decl' | 'done' // every container is in exactly one: the client's packing list, then our invoice, then the declarant's declaration
 
-const COLS = 'id, container_number, container_size, origin, destination_city, weight_tons, departure_date, cargo_description, packing_list, packing_at, invoice_at, invoice_amount, client:clients(name)'
+const COLS = 'id, container_number, container_size, origin, destination_city, weight_tons, departure_date, cargo_description, packing_list, packing_at, invoice_at, excel_files, declarant_request_at, declaration_at, release_date, client:clients(name)'
 const shipName = (s: { container_number: string | null; client: { name: string } | null }) => [s.container_number || 'без номера', s.client?.name].filter(Boolean).join(' · ')
 
-// Containers not delivered yet that are weighed or already have the packing list, and what is still owed for each.
+// Containers not delivered yet that are weighed or already have the packing list or the invoice, and what is still owed for each.
 // ponytail: up to 1000 such containers in one request; page it if there are ever more
 async function load(): Promise<Row[]> {
   const db = createClient()
   const { data } = await db.from('shipments').select(COLS).eq('kind', 'shipment').is('delivery_date', null)
-    .or('weight_tons.gt.0,packing_list.not.is.null,packing_at.not.is.null,declarant_request_at.not.is.null') // the last: the client sent files without rows
+    .or('weight_tons.gt.0,packing_list.not.is.null,packing_at.not.is.null,invoice_at.not.is.null,declarant_request_at.not.is.null') // the last: the client sent files without rows
     .order('departure_date', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false }).limit(1000)
   const ships = (data as unknown as Ship[] | null) ?? []
   if (!ships.length) return []
@@ -41,15 +43,18 @@ async function load(): Promise<Row[]> {
   const byShip = Map.groupBy((links as Link[] | null) ?? [], l => l.shipment_id)
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   // Late ones first, the longest overdue on top.
-  return ships.map(s => { const n = packingNeeds(s, byShip.get(s.id) ?? []); return { ...s, ...n, step: (n.done ? 'done' : n.list !== 'have' ? 'list' : 'invoice') as Step, late: lateDays(s.departure_date, n.done, today) } })
-    .filter(r => Number(r.weight_tons) > 0 || r.list === 'have')
+  // With the invoice in, the container stays in sight while the declarant's card is open (closed by the declaration or the release).
+  const step = (s: Ship, n: ReturnType<typeof packingNeeds>): Step => !n.done ? (n.list !== 'have' ? 'list' : 'invoice') : s.declarant_request_at && !s.declaration_at && !s.release_date ? 'decl' : 'done'
+  return ships.map(s => { const n = packingNeeds(s, byShip.get(s.id) ?? []); return { ...s, ...n, step: step(s, n), late: lateDays(s.departure_date, n.done, today) } })
+    .filter(r => Number(r.weight_tons) > 0 || r.list === 'have' || r.invoice)
     .sort((a, b) => b.late - a.late)
 }
 
 const STEPS: { key: Step; label: string; hint: string; empty: string }[] = [
   { key: 'list', label: 'Нужен лист', hint: 'Клиент ещё не прислал упаковочный лист. Отправьте ему ссылку или загрузите лист сами.', empty: 'Упаковочные листы есть по всем контейнерам' },
   { key: 'invoice', label: 'Нужен инвойс', hint: 'Упаковочный лист уже есть. Осталось подготовить и загрузить инвойс.', empty: 'Таких контейнеров нет' },
-  { key: 'done', label: 'Всё готово', hint: 'Есть и упаковочный лист, и инвойс. Делать ничего не нужно.', empty: 'Пока ни по одному контейнеру не собрано' },
+  { key: 'decl', label: 'Ждут декларацию', hint: 'Инвойс загружен, декларации ещё нет. Готовую декларацию прикрепляют в разделе «Таможня».', empty: 'Таких контейнеров нет' },
+  { key: 'done', label: 'Всё готово', hint: 'Инвойс загружен. Делать ничего не нужно.', empty: 'Пока ни по одному контейнеру не собрано' },
 ]
 
 // «Списки»: one tab per step, every row says what is missing and has the button for it.
@@ -70,7 +75,8 @@ export default function PackingPage() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   const q = search.trim().toLowerCase()
   const step = STEPS.find(s => s.key === tab)!
-  // A search looks through all three steps.
+  // A search looks through all steps.
+  const hasAction = !!q || tab === 'list' || tab === 'invoice' // the other two steps have nothing to press here
   const visible = all.filter(r => q ? [r.container_number, r.client?.name].some(v => v?.toLowerCase().includes(q)) : r.step === tab)
 
   // Quick look on top: the freshest containers of each step (not sent yet, then the last ones sent).
@@ -183,7 +189,7 @@ export default function PackingPage() {
           </ul>
           <div className="hidden rounded-2xl bg-slate-100 p-2 pt-0 xl:block">
             <table className="w-full table-fixed text-[13px]">
-              <colgroup><col className="w-[188px]" /><col /><col className="hidden min-[1360px]:table-column" /><col className="w-[156px]" /><col className="w-[164px]" />{tab !== 'done' || q ? <col className="w-[244px]" /> : null}</colgroup>
+              <colgroup><col className="w-[188px]" /><col /><col className="hidden min-[1360px]:table-column" /><col className="w-[156px]" /><col className="w-[164px]" />{hasAction ? <col className="w-[244px]" /> : null}</colgroup>
               <thead>
                 <tr className="text-left text-[12px] text-slate-500">
                   <th className="px-4 py-2.5 font-medium">Контейнер</th>
@@ -191,7 +197,7 @@ export default function PackingPage() {
                   <th className="hidden px-3 py-2.5 font-medium min-[1360px]:table-cell">Маршрут</th>
                   <th className="px-3 py-2.5 font-medium">Отправлен</th>
                   <th className="px-3 py-2.5 font-medium">Документы</th>
-                  {(tab !== 'done' || q) && <th className="px-4 py-2.5 font-medium">Что сделать</th>}
+                  {hasAction && <th className="px-4 py-2.5 font-medium">Что сделать</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 [&_td]:bg-white [&_tr:first-child>td:first-child]:rounded-tl-xl [&_tr:first-child>td:last-child]:rounded-tr-xl [&_tr:last-child>td:first-child]:rounded-bl-xl [&_tr:last-child>td:last-child]:rounded-br-xl">
@@ -216,7 +222,7 @@ export default function PackingPage() {
                     </td>
                     <td className="px-3 py-2"><div className="flex flex-col items-start gap-1">{sentOn(s)}</div></td>
                     <td className="px-3 py-2">{missing(s)}</td>
-                    {(tab !== 'done' || q) && <td className="px-4 py-2" onClick={e => e.stopPropagation()}><div className="flex gap-2">{action(s)}</div></td>}
+                    {hasAction && <td className="px-4 py-2" onClick={e => e.stopPropagation()}><div className="flex gap-2">{action(s)}</div></td>}
                   </tr>
                 ))}
               </tbody>
@@ -257,6 +263,7 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
   const file = kind === 'list' ? listFile : invoiceFile
   const [busy, setBusy] = useState<'' | 'parse' | 'save'>('')
   const [error, setError] = useState('')
+  const [notes, setNotes] = useState<string[] | null>(null) // saved: what the server says about the carrier and Telegram
   const [zoom, setZoom] = useState(false)
   // A picked photo is shown next to the rows, so they can be checked against it (click → full screen with zoom).
   const [preview, setPreview] = useState<string | null>(null)
@@ -266,13 +273,15 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
     Promise.resolve().then(() => setPreview(u))
     return () => { URL.revokeObjectURL(u); setPreview(null) }
   }, [file])
-  const reset = () => { setListFile(null); setInvoiceFile(null); setRows([]); setError('') }
+  const reset = () => { setListFile(null); setInvoiceFile(null); setRows([]); setError(''); setNotes(null) }
   useEffect(() => { activeShips().then(setShips) }, [])
 
   const post = (body: FormData) => fetch(`/api/shipments/${id}/packing`, { method: 'POST', body }).then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) }))
   const pickFile = async (picked: File | undefined) => {
-    setError('')
+    setError(''); setNotes(null)
     const f = picked && await shrinkImage(picked) // a phone photo is shrunk before upload
+    // The host cuts a bigger request off before our route can answer, and the save fails without a reason.
+    if (f && f.size > MAX_FILE_MB * 1024 * 1024) return setError(`Файл больше ${MAX_FILE_MB} МБ — сожмите его или разделите на части`)
     if (kind === 'invoice') return setInvoiceFile(f ?? null)
     setListFile(f ?? null); setRows([])
     if (!f || !id) return
@@ -287,21 +296,25 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
   const hasList = !!listFile || rows.some(r => r.name.trim())
   const save = async () => {
     setBusy('save'); setError('')
+    const said: string[] = []
     if (hasList) {
       const body = new FormData(); body.set('mode', 'list'); body.set('items', JSON.stringify(rows))
       if (listFile) body.set('file', listFile)
       const r = await post(body)
       if (!r.ok) { setBusy(''); return setError(r.data.error ?? 'Упаковочный лист не сохранился') }
       setListFile(null); setRows([]) // saved: a retry after an invoice error must not send it twice
+      said.push(...(r.data.notes ?? []))
     }
     if (invoiceFile) {
       const body = new FormData(); body.set('mode', 'invoice'); body.set('file', invoiceFile)
       const r = await post(body)
       if (!r.ok) { setBusy(''); return setError(r.data.error ?? 'Инвойс не сохранился') }
-      // An invoice goes to the carrier's Telegram group, like one attached in the shipment's documents.
-      if (r.data.url) await fetch(`/api/shipments/${id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: r.data.url }) }).catch(() => {})
+      setInvoiceFile(null)
+      said.push(...(r.data.notes ?? []))
     }
-    onDone(); onClose()
+    // The server sends the files to the carrier itself and says how it went: shown before the window closes.
+    onDone(); setBusy('')
+    if (said.length) setNotes([...new Set(said)]); else onClose()
   }
   const set = (i: number, k: keyof Draft, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
   const cell = 'h-9 w-full rounded-lg border border-slate-200 px-2.5 text-[13px] text-slate-900 outline-none focus:border-slate-400'
@@ -311,7 +324,7 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
     <div data-overlay className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/30 p-4" onClick={onClose}>
       <div className={cn('flex max-h-[90dvh] w-full flex-col rounded-2xl bg-white p-5 shadow-2xl', preview ? 'max-w-5xl' : 'max-w-xl')} onClick={e => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-[16px] font-bold text-slate-900">Загрузить документ клиента</h2>
+          <h2 className="text-[16px] font-bold text-slate-900">Загрузить документ</h2>
           <button type="button" onClick={onClose} aria-label="Закрыть" className="flex size-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><X className="size-4" /></button>
         </div>
         <div className={cn('min-h-0 flex-1', preview && 'grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]')}>
@@ -334,7 +347,7 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
             <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">{kind === 'list' ? <ScanLine className="size-5" /> : <FileText className="size-5" />}</div>
             <div className="min-w-0">
               <p className="truncate text-[14px] font-semibold text-slate-900">{busy === 'parse' ? 'Распознаём…' : file ? file.name : kind === 'list' ? 'Фото, PDF или Excel списка' : 'Файл инвойса'}</p>
-              <p className="text-[12px] text-slate-500">{kind === 'list' ? 'ИИ разберёт строки — проверьте и сохраните' : 'PDF, Excel или фото — уйдёт в документы и перевозчику'}</p>
+              <p className="text-[12px] text-slate-500">{kind === 'list' ? 'ИИ разберёт строки — проверьте и сохраните. Файл уйдёт в документы и перевозчику' : 'PDF, Excel или фото — уйдёт в документы и перевозчику'}</p>
             </div>
             <input type="file" accept={kind === 'list' ? 'image/*,application/pdf,.xlsx' : 'image/*,.pdf,.xls,.xlsx,.doc,.docx'} className="hidden"
               onChange={e => { pickFile(e.target.files?.[0]); e.target.value = '' }} />
@@ -356,14 +369,16 @@ function UploadDialog({ initial, initialKind, onClose, onDone }: { initial: stri
             </div>
           )}
           {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
+          {notes && <div role="status" className="space-y-1 rounded-xl bg-slate-100 p-3 text-[13px] text-slate-700"><p className="font-medium text-slate-900">Сохранено</p>{notes.map(n => <p key={n}>{n}</p>)}</div>}
         </div>
         </div>
         {zoom && preview && <PhotoViewer urls={[preview]} index={0} onClose={() => setZoom(false)} />}
         <div className="mt-4 flex justify-end gap-2">
+          {notes ? <button type="button" onClick={onClose} className="h-9 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800">Готово</button> : <>
           <button type="button" onClick={onClose} className="h-9 rounded-lg border border-slate-200 px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50">Отмена</button>
           <button type="button" onClick={save} disabled={!canSave} className="h-9 rounded-lg bg-slate-900 px-4 text-[13px] font-medium text-white hover:bg-slate-800 disabled:opacity-40">
             {busy === 'save' ? 'Сохраняем…' : hasList && invoiceFile ? 'Сохранить лист и инвойс' : 'Сохранить'}
-          </button>
+          </button></>}
         </div>
       </div>
     </div>

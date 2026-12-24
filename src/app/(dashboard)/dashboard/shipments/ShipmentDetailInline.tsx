@@ -7,7 +7,7 @@ import { itemsTotal } from '@/lib/loading-sheet'
 import { fmtDate } from '@/lib/utils'
 import { ShipmentChecklist } from '@/components/shipment-checklist'
 import { PhotoViewer } from '@/components/photo-viewer'
-import { docFileName, docLabels } from '@/lib/doc-label'
+import { docFileName, docKind, docLabel, docLabels } from '@/lib/doc-label'
 import { ShipmentTimeline, type PlaceField, type TimelineField } from '@/components/shipment-timeline'
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
@@ -20,6 +20,7 @@ import { useProfile } from '@/lib/useProfile'
 function safeName(name: string) {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_')
 }
+const photoPath = (shipmentId: string, name: string) => `${shipmentId}/photos/${Date.now()}_${safeName(name)}`
 import { SearchableSelect } from '@/components/searchable-select'
 import { hidesCosts } from '@/lib/hidden-costs'
 import { shipmentMargin } from '@/lib/shipment-margin'
@@ -52,13 +53,13 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
   const notifyShipmentChange = async (type: 'document_added' | 'photo_added' | 'shipment_comment', containerNumber: string, extraMsg?: string) => {
     if (!shipment) return
     const supabase = createClient()
-    const { data: staff } = await supabase.from('profiles').select('id').in('role', ['admin', 'manager'])
+    const { data: staff } = await supabase.from('profiles').select('id').in('role', type === 'document_added' ? ['admin', 'manager', 'declarant'] : ['admin', 'manager'])
     if (!staff?.length) return
     const message = type === 'photo_added'
       ? `Добавлено фото к ${containerNumber}`
       : type === 'shipment_comment'
       ? `Комментарий к ${containerNumber}: ${extraMsg?.slice(0, 60) || ''}`
-      : `Добавлен документ к ${containerNumber}`
+      : `${extraMsg || 'Документ'} к ${containerNumber}`
     await Promise.all(
       staff
         .filter(u => u.id !== currentProfile?.id) // don't notify yourself
@@ -73,6 +74,40 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
         )
     )
   }
+
+  // Files and photos are also written by the bot, the client's link and other windows: the list is changed as it is
+  // in the database now, not as this window loaded it. null = nothing was saved (the reason is shown).
+  const editList = async (col: 'excel_files' | 'photos', change: (now: string[]) => string[], marks: (next: string[]) => Record<string, unknown> = () => ({})) => {
+    if (!shipment) return null
+    const supabase = createClient()
+    const { data, error: readError } = await supabase.from('shipments').select(col).eq('id', shipment.id).single()
+    const next = change((data as Record<string, string[] | null> | null)?.[col] ?? [])
+    const patch = { [col]: next.length ? next : null, ...marks(next) }
+    const { error } = readError ? { error: readError } : await supabase.from('shipments').update(patch).eq('id', shipment.id)
+    if (error) { alert(`Не удалось сохранить: ${error.message}`); return null }
+    setShipment(s => s && { ...s, ...patch })
+    return next
+  }
+  const addPhotos = async (picked: FileList | null) => {
+    const files = Array.from(picked ?? [])
+    if (!files.length || !shipment) return
+    setUploading(true)
+    const supabase = createClient()
+    const urls: string[] = []
+    for (const file of files) {
+      const path = photoPath(shipment.id, file.name)
+      const { error } = await supabase.storage.from('shipment-docs').upload(path, file)
+      if (!error) urls.push(supabase.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl)
+    }
+    const now = urls.length ? await editList('photos', l => [...l, ...urls]) : null
+    setUploading(false)
+    if (urls.length < files.length) alert(`Не загрузилось фото: ${files.length - urls.length} из ${files.length}`)
+    if (!now) return
+    setPhotoIdx(now.length - 1)
+    notifyShipmentChange('photo_added', shipment.container_number || shipment.id)
+  }
+  // What happened to the paper just attached or sent: went to the carrier or not and why, who Telegram did not reach.
+  const [docNotes, setDocNotes] = useState<string[]>([])
 
   const handleInlineDate = async (field: TimelineField, value: string) => {
     if (!shipment || !value || isCreateMode) return
@@ -855,6 +890,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
         const photos = shipment.photos || []
         const excelFiles = shipment.excel_files || []
         const labels = docLabels(excelFiles)
+        const carrierDocs = (shipment as { carrier_docs?: { url: string; at: string }[] | null }).carrier_docs ?? []
         const hasFiles = shipment.contract_pdf || (shipment as { contract?: { draft_pdf?: string | null } }).contract?.draft_pdf || excelFiles.length || shipment.packing_list?.length
         const curPhoto = photos[photoIdx] || null
         // Height: the tab fits one screen with the seal tiles above and the comment box below (300px = header, tabs, tiles, comments).
@@ -874,12 +910,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                       </button>
                       {canEdit && editing && (
                         <button onClick={async () => {
-                          if (!shipment) return
-                          const supabase = createClient()
-                          const newPhotos = photos.filter((_, j) => j !== i)
-                          await supabase.from('shipments').update({ photos: newPhotos.length ? newPhotos : null }).eq('id', shipment.id)
-                          setShipment({ ...shipment, photos: newPhotos.length ? newPhotos : null })
-                          if (photoIdx >= newPhotos.length) setPhotoIdx(Math.max(0, newPhotos.length - 1))
+                          const newPhotos = await editList('photos', l => l.filter(u => u !== url))
+                          if (newPhotos && photoIdx >= newPhotos.length) setPhotoIdx(Math.max(0, newPhotos.length - 1))
                         }} className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 shadow-sm">
                           <X className="w-2.5 h-2.5" strokeWidth={3} />
                         </button>
@@ -889,24 +921,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                   {canUploadDocs && (
                     <label className="w-14 h-14 rounded-md border-2 border-dashed border-slate-200 flex items-center justify-center shrink-0 cursor-pointer hover:border-indigo-300 hover:bg-indigo-50/50 transition-all">
                       <Plus className="w-4 h-4 text-slate-300" />
-                      <input type="file" accept="image/*" multiple className="hidden" onChange={async (e) => {
-                        const files = e.target.files
-                        if (!files?.length || !shipment) return
-                        setUploading(true)
-                        const supabase = createClient()
-                        const newPhotos = [...(shipment.photos || [])]
-                        for (const file of Array.from(files)) {
-                          const path = `${shipment.id}/photos/${Date.now()}_${safeName(file.name)}`
-                          await supabase.storage.from('shipment-docs').upload(path, file)
-                          const { data: { publicUrl } } = supabase.storage.from('shipment-docs').getPublicUrl(path)
-                          newPhotos.push(publicUrl)
-                        }
-                        await supabase.from('shipments').update({ photos: newPhotos }).eq('id', shipment.id)
-                        setShipment({ ...shipment, photos: newPhotos })
-                        setPhotoIdx(newPhotos.length - 1)
-                        setUploading(false)
-                        notifyShipmentChange('photo_added', shipment.container_number || shipment.id)
-                      }} />
+                      <input type="file" accept="image/*" multiple className="hidden" onChange={e => addPhotos(e.target.files)} />
                     </label>
                   )}
                 </div>
@@ -918,24 +933,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                 {canUploadDocs && (
                   <label className={`flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 rounded-lg text-[12px] font-medium text-indigo-600 hover:bg-indigo-100 transition-colors cursor-pointer ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
                     <Upload className="w-3.5 h-3.5" /> {uploading ? 'Загрузка...' : 'Загрузить фото'}
-                    <input type="file" accept="image/*" multiple className="hidden" onChange={async (e) => {
-                      const files = e.target.files
-                      if (!files?.length || !shipment) return
-                      setUploading(true)
-                      const supabase = createClient()
-                      const newPhotos = [...(shipment.photos || [])]
-                      for (const file of Array.from(files)) {
-                        const path = `${shipment.id}/photos/${Date.now()}_${safeName(file.name)}`
-                        await supabase.storage.from('shipment-docs').upload(path, file)
-                        const { data: { publicUrl } } = supabase.storage.from('shipment-docs').getPublicUrl(path)
-                        newPhotos.push(publicUrl)
-                      }
-                      await supabase.from('shipments').update({ photos: newPhotos }).eq('id', shipment.id)
-                      setShipment({ ...shipment, photos: newPhotos })
-                      setPhotoIdx(newPhotos.length - 1)
-                      setUploading(false)
-                      notifyShipmentChange('photo_added', shipment.container_number || shipment.id)
-                    }} />
+                    <input type="file" accept="image/*" multiple className="hidden" onChange={e => addPhotos(e.target.files)} />
                   </label>
                 )}
               </div>
@@ -993,6 +991,10 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
               })()}
               {excelFiles.map((url, i) => {
                 const isPdf = /\.pdf($|\?)/i.test(url)
+                // An invoice or packing list goes to the carrier's Telegram group: when it went, and a button to send it (again).
+                const kind = docKind(url), forCarrier = kind === 'invoice' || kind === 'excel' || kind === 'list'
+                const sentAt = carrierDocs.filter(d => d.url === url).at(-1)?.at
+                const sent = sentAt ? ` · перевозчику ${fmtDate(new Date(sentAt).toLocaleDateString('sv-SE'))}` : ''
                 return (
                 <div key={i} className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 border border-slate-100 mb-2">
                   {isPdf ? (
@@ -1002,7 +1004,7 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                       </div>
                       <div className="min-w-0">
                         <p className="text-[12px] font-medium text-slate-800 truncate">{labels[i]}</p>
-                        <p className="text-[10px] text-slate-400 truncate">PDF · {docFileName(url)}</p>
+                        <p className="text-[10px] text-slate-400 truncate">PDF · {docFileName(url)}{sent}</p>
                       </div>
                     </button>
                   ) : (
@@ -1012,17 +1014,30 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                     </div>
                     <div className="min-w-0">
                       <p className="text-[12px] font-medium text-slate-800 truncate">{labels[i]}</p>
-                      <p className="text-[10px] text-slate-400 truncate">{docFileName(url)}</p>
+                      <p className="text-[10px] text-slate-400 truncate">{docFileName(url)}{sent}</p>
                     </div>
                   </a>
                   )}
+                  {canUploadDocs && forCarrier && (
+                    <button type="button" title={sentAt ? 'Отправить перевозчику ещё раз' : 'Отправить перевозчику'} aria-label={sentAt ? 'Отправить перевозчику ещё раз' : 'Отправить перевозчику'} onClick={async () => {
+                      if (!(await confirmDialog(`Отправить «${labels[i]}» в группу перевозчика${sentAt ? ' ещё раз' : ''}?`, 'Отправить'))) return
+                      const r = await fetch(`/api/shipments/${shipment.id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, resend: true }) })
+                        .then(r => r.json() as Promise<{ sent?: boolean; note?: string; at?: string }>).catch(() => null)
+                      setDocNotes([r?.note ?? 'Перевозчику не отправлено: сервер не ответил'])
+                      if (r?.sent && r.at) setShipment(s => s && ({ ...s, carrier_docs: [...carrierDocs, { url, at: r.at }] } as Shipment))
+                    }} className="w-6 h-6 rounded-md flex items-center justify-center text-slate-300 hover:text-indigo-500 hover:bg-indigo-50 shrink-0 transition-colors">
+                      <Send className="w-3 h-3" />
+                    </button>
+                  )}
                   {canUploadDocs && (
                     <button onClick={async () => {
-                      if (!(await confirmDialog(`Удалить «${labels[i]}»?`))) return
-                      const supabase = createClient()
-                      const newFiles = excelFiles.filter((_, j) => j !== i)
-                      await supabase.from('shipments').update({ excel_files: newFiles.length ? newFiles : null }).eq('id', shipment.id)
-                      setShipment({ ...shipment, excel_files: newFiles.length ? newFiles : null })
+                      // The last invoice (or packing list file with no rows typed in) takes its tick with it: no file — no «есть».
+                      const isList = (k?: string) => k === 'excel' || k === 'list'
+                      const unmark = (left: string[]) => kind === 'invoice' && !left.some(u => docKind(u) === 'invoice') ? { invoice_at: null }
+                        : isList(kind) && !left.some(u => isList(docKind(u))) && !shipment.packing_list?.length ? { packing_at: null } : {}
+                      const lastOne = Object.keys(unmark(excelFiles.filter(u => u !== url))).length > 0
+                      if (!(await confirmDialog(`Удалить «${labels[i]}»?${lastOne ? `\nОтметка «${kind === 'invoice' ? 'Инвойс' : 'Упаковочный лист'}» снимется.` : ''}${sentAt ? '\nПеревозчик этот файл уже получил — сообщите ему, если файл недействителен.' : ''}`))) return
+                      await editList('excel_files', l => l.filter(u => u !== url), unmark)
                     }} className="w-6 h-6 rounded-md flex items-center justify-center text-slate-300 hover:text-red-500 hover:bg-red-50 shrink-0 transition-colors">
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -1041,6 +1056,12 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                       <Upload className="w-3.5 h-3.5" /> Загрузить документ
                     </button>
                   )}
+                </div>
+              )}
+
+              {docNotes.length > 0 && (
+                <div className="mb-2 rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] leading-snug">
+                  {docNotes.map(n => <p key={n} className={n.startsWith('Отправлено') ? 'text-slate-600' : 'font-medium text-red-600'}>{n}</p>)}
                 </div>
               )}
 
@@ -1073,7 +1094,8 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                             if (!files.length || !shipment) return
                             const supabase = createClient()
                             const upload = async (file: File, n: number) => {
-                              const path = `${shipment.id}/files/${Date.now() + n}_${fileDocName}_${safeName(file.name)}`
+                              // «<digit>_» right after the tag is how the client's link once named its files: our own file never starts that way.
+                              const path = `${shipment.id}/files/${Date.now() + n}_${fileDocName}_${safeName(file.name).replace(/^(\d)_/, '$1-')}`
                               const { error } = await supabase.storage.from('shipment-docs').upload(path, file)
                               return error ? null : supabase.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
                             }
@@ -1085,30 +1107,36 @@ export default function ShipmentDetailInline({ id, mode = 'view', onClose, initi
                               if (publicUrl) {
                                 await supabase.from('shipments').update({ contract_pdf: publicUrl }).eq('id', shipment.id)
                                 setShipment({ ...shipment, contract_pdf: publicUrl })
-                              }
+                                notifyShipmentChange('document_added', shipment.container_number || shipment.id, 'Подписанный договор')
+                              } else alert('Файл не загрузился — попробуйте ещё раз')
                             } else {
                               setUploading(true)
+                              setDocNotes([])
                               // Several papers of one type at once (e.g. a few customs declarations): one row each, numbered in the list.
                               const urls = (await Promise.all(files.map(upload))).filter((u): u is string => !!u)
-                              const before = shipment.excel_files || []
-                              const newFiles = [...before, ...urls]
-                              // The file's type ticks its item in the checklist (date = today).
-                              const mark = ({ excel: 'packing_at', invoice: 'invoice_at', bl: 'bl_at', requisites: 'requisites_at' } as Record<string, string>)[fileDocName]
-                              const patch = { excel_files: newFiles, ...(mark && urls.length ? { [mark]: new Date().toLocaleDateString('sv-SE') } : {}) }
-                              await supabase.from('shipments').update(patch).eq('id', shipment.id)
-                              setShipment({ ...shipment, ...patch })
-                              // An invoice or packing list goes to the carrier's Telegram group. If one was already there,
-                              // the carrier is told this one replaces it and the previous file is no longer valid.
-                              if (fileDocName === 'invoice' || fileDocName === 'excel') {
-                                const replaces = before.some(u => /_(invoice|excel)_/i.test(u))
-                                for (const url of urls) await fetch(`/api/shipments/${shipment.id}/carrier-doc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, replaces }) }).catch(() => {})
+                              let saved = false
+                              if (!urls.length) { /* nothing reached the storage: nothing to save or announce */ }
+                              else if (fileDocName === 'invoice' || fileDocName === 'excel') {
+                                // A packing list or an invoice is saved by the server — the same way as from «Списки»: it ticks the paper,
+                                // tells the declarants and sends the file to the carrier's group, then says how that went.
+                                const body = new FormData()
+                                body.set('mode', 'attached'); body.set('kind', fileDocName === 'invoice' ? 'invoice' : 'list'); body.set('urls', JSON.stringify(urls))
+                                const r = await fetch(`/api/shipments/${shipment.id}/packing`, { method: 'POST', body })
+                                  .then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) as { error?: string; patch?: Partial<Shipment>; notes?: string[] } })).catch(() => ({ ok: false, data: {} as { error?: string; patch?: Partial<Shipment>; notes?: string[] } }))
+                                if (r.ok) { setShipment(s => s && { ...s, ...r.data.patch }); setDocNotes(r.data.notes ?? []) }
+                                else alert(r.data.error ?? 'Документ не сохранился — попробуйте ещё раз')
+                              } else {
+                                // The file's type ticks its item in the checklist (date = today); a declaration closes the card on «Таможня».
+                                const mark = ({ bl: 'bl_at', requisites: 'requisites_at', customs: 'declaration_at' } as Record<string, string>)[fileDocName]
+                                saved = !!(await editList('excel_files', l => [...l, ...urls], () => mark ? { [mark]: new Date().toLocaleDateString('sv-SE') } : {}))
                               }
                               if (urls.length < files.length) alert(`Не загрузилось файлов: ${files.length - urls.length} из ${files.length}`)
+                              // The bell for a packing list or invoice is rung by the server; for the rest — here, and only for a saved file.
+                              if (saved) notifyShipmentChange('document_added', shipment.container_number || shipment.id, docKind(urls[0]) && docLabel(urls[0], 0))
                             }
                             setUploading(false)
                             setShowFileUpload(false)
                             setFileDocName('')
-                            notifyShipmentChange('document_added', shipment.container_number || shipment.id)
                           }} />
                         </label>
                       )}

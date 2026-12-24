@@ -1,12 +1,12 @@
 import { AUTO_CHAT } from '@/lib/auto-notify'
-import { generateText, Output } from 'ai'
+import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output } from 'ai'
 import { inflateRawSync } from 'node:zlib'
 import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { openrouter, QUICK, VISION_MODEL } from '@/lib/agent-tools'
 import { createServiceClient } from '@/lib/crm'
 import { loadingLink } from '@/lib/crm-notify'
-import { tg } from '@/lib/telegram'
+import { tg, tgCall, tgText } from '@/lib/telegram'
 import { owned } from '@/lib/cargo-requests'
 import { soonDue } from '@/lib/border-lead'
 
@@ -17,9 +17,10 @@ import { soonDue } from '@/lib/border-lead'
 //    ticket number are read off it, the file goes to the shipment, departure_date = today if empty (pipeline: «Экспорт»).
 
 // Reading a few fields off a photo: the small model is enough; the check digit and the confirm button catch misreads.
-// "request 0022" or "#0022" anywhere, or the bare number at the very start ("0022 MSKU1234567"),
-// so digits of a container number are never taken for the request number.
-const REQUEST = /(?:request\s*#?\s*|#\s*|^\s*)(\d{1,6})(?!\d)/i
+// "request 0022" or "#0022" anywhere. A bare number counts only at the very start, with 3–4 digits and nothing
+// glued to it ("0022 MSKU1234567"): "1. TCNU…" (the daily tracking list), "19.12 …", "40 HC …" and the digits of a
+// container number are never a request number. ponytail: past request #9999 a bare number needs "#".
+const REQUEST = /(?:request\s*#?\s*|#\s*)(\d{1,6})(?!\d)|^\s*(\d{3,4})(?![\d.,)/:-])/i
 const CONTAINER = /\b([A-Z]{4})\s?(\d{6})\s?(\d)\b/
 
 export type TgFile = { file_id: string; mime_type?: string; file_name?: string }
@@ -28,15 +29,18 @@ export function parseProvided(text: string) {
   const m = text.match(REQUEST)
   if (!m) return null
   const c = text.toUpperCase().match(CONTAINER)
-  return { number: Number(m[1]), container: c ? c[1] + c[2] + c[3] : null, said: /provided/i.test(text) }
+  return { number: Number(m[1] ?? m[2]), container: c ? c[1] + c[2] + c[3] : null, said: /provided/i.test(text) }
 }
 
 // "provided" is optional: a request number plus a container number or a file is enough.
 // A bare "request 0022 …" question without either is ordinary chat, not a command.
+// Two or more containers is a tracking list, whatever number it starts with.
 export const isProvided = (text: string, file: boolean) => {
   const p = parseProvided(text)
-  return !!p && (!!p.container || p.said || file)
+  return !!p && (!!p.container || p.said || file) && containersIn(text).length < 2
 }
+// Just the request number ("0040", "#44"): its photo comes as a separate message, before or after (see the webhook).
+export const bareRequest = (text: string) => /^\s*(?:request\s*)?#?\s*\d{1,6}\s*$/i.test(text) && !!parseProvided(text)
 
 // ISO 6346 check digit: catches a misread letter or digit on a photo.
 export function containerValid(c: string) {
@@ -52,22 +56,42 @@ export function containerValid(c: string) {
 
 const normContainer = (c: string | null | undefined) => (c ? parseProvided(`#0 ${c}`)?.container ?? null : null)
 
-export async function download(file: TgFile) {
-  const info = await (await tg('getFile', { file_id: file.file_id })).json()
-  if (!info.result?.file_path) throw new Error('getFile failed')
-  const path: string = info.result.file_path
-  const bytes = new Uint8Array(await (await fetch(`https://api.telegram.org/file/bot${process.env.TELEGRAM_BOT_TOKEN}/${path}`)).arrayBuffer())
-  const mime = file.mime_type ?? (path.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
-  return { bytes, mime, ext: path.split('.').pop() ?? 'jpg' }
+// Telegram drops a connection now and then: one more try before giving up.
+export async function download(file: TgFile, again = true): Promise<{ bytes: Uint8Array; mime: string; ext: string }> {
+  try {
+    const info = await (await tg('getFile', { file_id: file.file_id })).json()
+    if (!info.result?.file_path) throw new Error('getFile failed')
+    const path: string = info.result.file_path
+    const res = await fetch(`https://api.telegram.org/file/bot${process.env.TELEGRAM_BOT_TOKEN}/${path}`)
+    if (!res.ok) throw new Error(`file download ${res.status}`)
+    const mime = file.mime_type ?? (path.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
+    return { bytes: new Uint8Array(await res.arrayBuffer()), mime, ext: path.split('.').pop() ?? 'jpg' }
+  } catch (e) {
+    if (!again) throw e
+    await new Promise(r => setTimeout(r, 1500))
+    return download(file, false)
+  }
 }
 
-async function read<T extends z.ZodType>(file: TgFile, schema: T, prompt: string): Promise<z.infer<T>> {
-  const { bytes, mime } = await download(file)
+// A dropped connection or a model outage is not «could not read the document»: then the sender is asked to send the
+// file again, never to retype what is on it. Only an answer the model could not shape into the fields means unreadable.
+const unreadable = (e: unknown) => NoObjectGeneratedError.isInstance(e) || NoOutputGeneratedError.isInstance(e)
+const TEMP = '⚠️ Temporary failure on our side — the file was not read. Please send it again in a minute.'
+const TEMP_RU = '⚠️ Временный сбой — файл не прочитан. Пришлите его ещё раз через минуту.'
+
+// Replies never throw and leave a trace when Telegram refuses them (tgText → tg_failures); a long one goes in parts.
+const sayTo = (chatId: number, messageId: number) => (t: string, extra: object = {}) =>
+  tgText(chatId, t, { reply_parameters: { message_id: messageId }, ...extra })
+const call = (method: string, body: object) => tgCall(method, body as { chat_id?: unknown; text?: string })
+
+// Several files (an album) are read as one document.
+async function read<T extends z.ZodType>(files: TgFile[], schema: T, prompt: string): Promise<z.infer<T>> {
+  const got = await Promise.all(files.map(f => download(f)))
   const { output } = await generateText({
     model: openrouter.chat(VISION_MODEL, QUICK),
     output: Output.object({ schema }),
     messages: [{ role: 'user', content: [
-      mime === 'application/pdf' ? { type: 'file', data: bytes, mediaType: mime } : { type: 'image', image: bytes },
+      ...got.map(({ bytes, mime }) => mime === 'application/pdf' ? { type: 'file' as const, data: bytes, mediaType: mime } : { type: 'image' as const, image: bytes }),
       { type: 'text', text: prompt },
     ] }],
   })
@@ -80,6 +104,7 @@ const TICKET = z.object({
   netWeightKg: z.number().nullable().describe('NET weight in kg (gross minus tare), not the 1st/2nd weighing'),
   seal: z.string().nullable().describe('seal number (on the document or on a seal in the photo)'),
   ticket: z.string().nullable().describe('ticket / waybill / document number'),
+  tareKg: z.number().nullable().describe('only for a photo of the container door: the TARE weight in kg painted on it ("3.830 KGS" = 3830); null on a ticket or waybill'),
 })
 
 // Ticket NET (2nd − 1st weighing) is cargo + empty container, so cargo = NET − tare.
@@ -124,8 +149,9 @@ async function ensureShipment(db: SupabaseClient, r: Request, container: string)
   return id
 }
 
-export async function provided(chatId: number, messageId: number, fromId: number, text: string, file?: TgFile) {
-  const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
+// more = the other photos of the same album: read together with the first as one document.
+export async function provided(chatId: number, messageId: number, fromId: number, text: string, file?: TgFile, more: TgFile[] = []) {
+  const say = sayTo(chatId, messageId)
   const cmd = parseProvided(text)!
   const db = createServiceClient()
   // Only requests the bot posted to this group: a carrier can't touch another carrier's request.
@@ -134,8 +160,10 @@ export async function provided(chatId: number, messageId: number, fromId: number
   if (!request) return say(`Request #${pad(cmd.number)} not found in this group.`)
   // Container already provided: a file now is the port waybill.
   if (request.carrier_provided_at && request.container_number && !file)
-    return say(`Request #${pad(cmd.number)} already has container ${request.container_number}. It can't be changed from the chat — ask the manager.`)
-  if (request.carrier_provided_at && file) return waybill(chatId, messageId, fromId, cmd.number, request.container_number, request.container_size, request.shipment_id, file)
+    return say(cmd.container && cmd.container !== request.container_number
+      ? `Request #${pad(cmd.number)} already has container ${request.container_number}. It can't be changed from the chat — ask the manager.`
+      : `📷 Request #${pad(cmd.number)} has container ${request.container_number}. Send the weighbridge ticket (photo or PDF) with caption #${pad(cmd.number)}.`)
+  if (request.carrier_provided_at && file) return waybill(chatId, messageId, fromId, cmd.number, request.container_number, request.container_size, request.shipment_id, [file, ...more])
 
   let container = cmd.container
   // Photo first, "provided #0022" after: take this person's photo from the last 15 minutes (the group archive).
@@ -148,14 +176,16 @@ export async function provided(chatId: number, messageId: number, fromId: number
   // The door photo: container number (unless typed) and the TARE painted on it — for the cargo net later.
   let tare: number | null = null
   if (file) {
-    await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
+    await call('sendChatAction', { chat_id: chatId, action: 'typing' })
     try {
-      const r = await read(file, z.object({ container: CONTAINER_FIELD, tareKg: TARE_FIELD }),
+      const r = await read([file, ...more], z.object({ container: CONTAINER_FIELD, tareKg: TARE_FIELD }),
         'Read the shipping container number (ISO 6346: owner code 4 letters, 6 digits, check digit) and the TARE weight in kg painted on the door, on this photo. Do not guess.')
       container ??= normContainer(r.container)
       tare = tareOk(r.tareKg)
     } catch (e) {
       console.error('container photo', e)
+      // The photo is fine, it just did not come through: asking to type the number would be wrong. A typed number goes on without the tare.
+      if (!unreadable(e) && !container) return say(TEMP)
     }
     if (!container) return say(`Couldn't read the container number on the photo. Please type it: #${pad(cmd.number)} MSKU1234567`)
   }
@@ -174,27 +204,37 @@ export async function provided(chatId: number, messageId: number, fromId: number
   ]] } })
 }
 
-async function waybill(chatId: number, messageId: number, fromId: number, number: number, provided: string | null, size: number | null, shipmentId: string | null, file: TgFile) {
-  const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
-  await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
+async function waybill(chatId: number, messageId: number, fromId: number, number: number, provided: string | null, size: number | null, shipmentId: string | null, files: TgFile[]) {
+  const say = sayTo(chatId, messageId)
+  await call('sendChatAction', { chat_id: chatId, action: 'typing' })
   let t: z.infer<typeof TICKET>
   try {
-    t = await read(file, TICKET, 'This is a port waybill or weighbridge ticket for a shipping container. Read the fields. Do not guess: null if not on the document.')
+    t = await read(files, TICKET, 'This should be a port waybill or weighbridge ticket for a shipping container; it may instead be a photo of the container door, a seal or the cargo. Read the fields. Do not guess: null if not on the document.')
   } catch (e) {
     console.error('waybill read', e)
-    return say('⚠️ Could not read the document. Please send it again (photo or PDF).')
+    return say(unreadable(e) ? '⚠️ Could not read the document. Please send it again (photo or PDF).' : TEMP)
   }
   const container = normContainer(t.container) ?? provided
   const net = t.netWeightKg && t.netWeightKg > 0 ? Math.round(t.netWeightKg) : null
   const { data: sh } = shipmentId ? await createServiceClient().from('shipments').select('tare_kg').eq('id', shipmentId).maybeSingle() : { data: null }
   const tare = (sh?.tare_kg as number | null) ?? null
+  // No weight and no ticket number = not a ticket (a door, a seal, the cargo): no card, nothing to confirm. The one
+  // thing kept is the TARE off the door of this very container — the "container provided" card asks for that photo.
+  if (!net && !t.ticket) {
+    const door = tareOk(t.tareKg)
+    if (door && shipmentId && !tare && provided && normContainer(t.container) === provided) {
+      await createServiceClient().from('shipments').update({ tare_kg: door }).eq('id', shipmentId)
+      return say(`⚖️ Request #${pad(number)} — tare saved: ${kg(door)}. Now send the weighbridge ticket with caption #${pad(number)}.`)
+    }
+    return say(`⚠️ No weight or ticket number on this photo — it is not a weighbridge ticket, nothing saved. Send the ticket (photo or PDF) with caption #${pad(number)}.`)
+  }
   const cargo = net ? cargoWeight(net, size, tare) : null
   if (!container) return say(`Couldn't read the container number. Please resend with caption: #${pad(number)} MSKU1234567`)
   // The container number of a provided request is fixed: a different one on the document means a wrong request number.
   if (provided && container !== provided)
     return say(`⚠️ Container on the document is ${container}, but request #${pad(number)} has ${provided}. Check the request number and send again. Nothing saved.`)
   const { data: draft } = await createServiceClient().from('telegram_carrier_drafts')
-    .insert({ from_id: fromId, data: { number, container, grossKg: net, netWeightKg: cargo, seal: t.seal, ticket: t.ticket, file } }).select('id').single()
+    .insert({ from_id: fromId, data: { number, container, grossKg: net, netWeightKg: cargo, seal: t.seal, ticket: t.ticket, file: files[0], more: files.slice(1) } }).select('id').single()
   if (!draft) return say('⚠️ Could not save the draft. Please try again.')
   return say([
     `📄 Request #${pad(number)} — loaded, at port`,
@@ -215,13 +255,13 @@ type Cb = { id: string; data: string; from: { id: number; first_name?: string; l
 
 // Drop the buttons and stamp the outcome so a card can't be pressed twice.
 const stamp = (cb: Cb, footer: string) =>
-  tg('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `${(cb.message.text ?? '').replace(/\n\n(Confirm|Подтвердить)\?$/, '')}\n\n${footer}` })
+  call('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: `${(cb.message.text ?? '').replace(/\n\n(Confirm|Подтвердить)\?$/, '')}\n\n${footer}` })
 
 const REQUEST_COLS = 'id, request_number, shipment_id, carrier_provided_at, container_number, client_id, container_size, container_type, for_sale, origin, destination, carrier_id, sender_id, sender_name, loading_date, created_by, port, transit, station, delivery_cost, price, sender:senders(name)'
 
 export async function providedButton(cb: Cb) {
   const [, action, author, number, container, tare] = cb.data.split(':')
-  const notice = (text: string) => tg('answerCallbackQuery', { callback_query_id: cb.id, text })
+  const notice = (text: string) => call('answerCallbackQuery', { callback_query_id: cb.id, text })
   if (Number(author) !== cb.from.id) return notice('Only the person who sent the command can confirm')
   if (action !== 'ok') return Promise.all([stamp(cb, '✖ Cancelled'), notice('Cancelled')])
   const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
@@ -230,8 +270,12 @@ export async function providedButton(cb: Cb) {
     .update({ container_number: container, carrier_provided_at: new Date().toISOString(), carrier_provided_by: by })
     .eq('request_number', Number(number)).eq('carrier_chat_id', cb.message.chat.id)
     .or(`container_number.is.null,container_number.eq.${container}`) // a set number is never overwritten
+    .is('carrier_provided_at', null) // of two quick presses only the first gets the row and makes the shipment
     .select(REQUEST_COLS).maybeSingle()
-  if (!data) return Promise.all([stamp(cb, '⚠️ Not saved — this request already has another container'), notice('Not saved')])
+  if (!data) {
+    const { data: now } = await db.from('cargo_requests').select('container_number').eq('request_number', Number(number)).eq('carrier_chat_id', cb.message.chat.id).maybeSingle()
+    return now?.container_number === container ? notice('Already saved') : Promise.all([stamp(cb, '⚠️ Not saved — this request already has another container'), notice('Not saved')])
+  }
   try {
     const id = await ensureShipment(db, data as unknown as Request, container)
     if (tareOk(Number(tare))) await db.from('shipments').update({ tare_kg: Number(tare) }).eq('id', id)
@@ -241,49 +285,66 @@ export async function providedButton(cb: Cb) {
   return Promise.all([stamp(cb, `✅ Confirmed by ${by}`), notice('Saved, thank you!')])
 }
 
+// Taking a draft deletes it in the same query, so of two quick presses only one gets the row.
+async function takeDraft(db: SupabaseClient, id: string, fromId: number): Promise<{ data: unknown } | 'gone' | 'other'> {
+  const { data } = await db.from('telegram_carrier_drafts').delete().eq('id', id).eq('from_id', fromId).select('data').maybeSingle()
+  if (data) return data
+  return (await db.from('telegram_carrier_drafts').select('id').eq('id', id).maybeSingle()).data ? 'other' : 'gone'
+}
+
 export async function waybillButton(cb: Cb) {
   const [, action, draftId] = cb.data.split(':')
-  const notice = (text: string) => tg('answerCallbackQuery', { callback_query_id: cb.id, text })
+  const notice = (text: string) => call('answerCallbackQuery', { callback_query_id: cb.id, text })
   const db = createServiceClient()
-  // Taking the draft deletes it: a second press finds nothing.
-  const { data: draft } = await db.from('telegram_carrier_drafts').select('from_id, data').eq('id', draftId).maybeSingle()
-  if (!draft) return notice('Already handled')
-  if (Number(draft.from_id) !== cb.from.id) return notice('Only the person who sent the document can confirm')
-  await db.from('telegram_carrier_drafts').delete().eq('id', draftId)
+  const draft = await takeDraft(db, draftId, cb.from.id)
+  if (typeof draft === 'string') return notice(draft === 'gone' ? 'Already handled' : 'Only the person who sent the document can confirm')
   if (action !== 'ok') return Promise.all([stamp(cb, '✖ Cancelled'), notice('Cancelled')])
 
-  const d = draft.data as { number: number; container: string; grossKg?: number | null; netWeightKg: number | null; seal: string | null; ticket: string | null; file: TgFile }
+  const d = draft.data as { number: number; container: string; grossKg?: number | null; netWeightKg: number | null; seal: string | null; ticket: string | null; file: TgFile; more?: TgFile[] }
   const by = [cb.from.first_name, cb.from.last_name].filter(Boolean).join(' ')
   try {
     const { data: request } = await db.from('cargo_requests').select(REQUEST_COLS)
       .eq('request_number', d.number).eq('carrier_chat_id', cb.message.chat.id).single()
     const r = request as unknown as Request
     const shipmentId = await ensureShipment(db, r, d.container)
-    const { bytes, mime, ext } = await download(d.file)
-    const path = `${shipmentId}/${mime === 'application/pdf' ? 'files' : 'photos'}/${Date.now()}_waybill_${d.number}.${ext}`
-    const up = await db.storage.from('shipment-docs').upload(path, bytes, { contentType: mime })
-    if (up.error) throw up.error
-    const url = db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl
-    const { data: s } = await db.from('shipments').select('container_number, photos, excel_files, notes, departure_date').eq('id', shipmentId).single()
+    // Every photo of the album is kept: PDFs with the documents, images with the photos.
+    const pdfs: string[] = [], photos: string[] = []
+    for (const [i, f] of [d.file, ...(d.more ?? [])].entries()) {
+      const { bytes, mime, ext } = await download(f)
+      const pdf = mime === 'application/pdf'
+      const path = `${shipmentId}/${pdf ? 'files' : 'photos'}/${Date.now()}_waybill_${d.number}${i ? `_${i + 1}` : ''}.${ext}`
+      const up = await db.storage.from('shipment-docs').upload(path, bytes, { contentType: mime })
+      if (up.error) throw up.error
+      ;(pdf ? pdfs : photos).push(db.storage.from('shipment-docs').getPublicUrl(path).data.publicUrl)
+    }
+    const { data: s } = await db.from('shipments').select('container_number, photos, excel_files, notes, departure_date, weight_tons').eq('id', shipmentId).single()
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Almaty' }).format(new Date())
     const line = [`Накладная из порта (${by}, ${today.split('-').reverse().join('.')})`, d.ticket && `№${d.ticket}`, d.grossKg && `брутто с контейнером ${kg(d.grossKg)}`, d.netWeightKg && `груз ≈ ${kg(d.netWeightKg)}`, d.seal && `пломба ${d.seal}`].filter(Boolean).join(', ')
     const { error } = await db.from('shipments').update({
       container_number: s?.container_number || d.container, // an existing number is never overwritten
       // The weighing = loading is over and the container left: «Экспорт» is today unless already set. Only the bot does this, not a hand-typed weight.
-      ...(s?.departure_date ? {} : { departure_date: today }),
+      // Not without the weight: the client's «weighed» WhatsApp is queued by the DB when the weight lands on a shipment that has no departure date yet.
+      ...(s?.departure_date || !d.netWeightKg ? {} : { departure_date: today }),
       ...(d.seal ? { seal_number: d.seal } : {}),
       ...(d.ticket ? { weighbridge_ticket: d.ticket } : {}),
       ...(d.grossKg ? { gross_kg: d.grossKg } : {}),
       ...(d.netWeightKg ? { weight_tons: d.netWeightKg / 1000 } : {}),
-      ...(mime === 'application/pdf' ? { excel_files: [...(s?.excel_files ?? []), url] } : { photos: [...(s?.photos ?? []), url] }),
+      ...(pdfs.length ? { excel_files: [...(s?.excel_files ?? []), ...pdfs] } : {}),
+      ...(photos.length ? { photos: [...(s?.photos ?? []), ...photos] } : {}),
       notes: [s?.notes, line].filter(Boolean).join('\n'),
     }).eq('id', shipmentId)
     if (error) throw error
     if (!r.container_number) await db.from('cargo_requests').update({ container_number: d.container }).eq('id', r.id)
-    await loadingDone(db, shipmentId, d.netWeightKg).catch(e => console.error('loading done', e))
+    // «Контейнер взвешен» goes out once per shipment, with its first weight: a second ticket, or one without a weight, repeats nothing.
+    if (d.netWeightKg && !s?.weight_tons) await loadingDone(db, shipmentId, d.netWeightKg).catch(e => console.error('loading done', e))
   } catch (e) {
     console.error('waybill save', e)
-    return Promise.all([stamp(cb, '⚠️ Not saved — please send the document again'), notice('Error, not saved')])
+    // Nothing above is saved before the last step, so the draft goes back and the same button works again.
+    const back = await db.from('telegram_carrier_drafts').insert({ id: draftId, from_id: cb.from.id, data: draft.data })
+    const { data: admins } = await db.from('profiles').select('telegram_id').eq('role', 'admin').not('telegram_id', 'is', null)
+    for (const a of admins ?? []) await tgText(a.telegram_id, `⚠️ Накладная перевозчика по заявке #${pad(d.number)} (${d.container}) не сохранилась: ${(e as Error)?.message ?? e}.\n${back.error ? 'Перевозчика попросили прислать документ заново.' : 'Перевозчику предложено нажать «Confirm» ещё раз.'}`)
+    return back.error ? Promise.all([stamp(cb, '⚠️ Not saved — please send the document again'), notice('Error, not saved')])
+      : call('answerCallbackQuery', { callback_query_id: cb.id, text: '⚠️ Temporary failure — not saved. Press “Yes, confirm” again in a minute.', show_alert: true })
   }
   return Promise.all([stamp(cb, `✅ Confirmed by ${by}`), notice('Saved, thank you!')])
 }
@@ -312,13 +373,14 @@ type BlRow = z.infer<typeof BL>['rows'][number] & { shipmentId: string | null; o
 
 // staff = a manager / admin in the private chat: any carrier's shipment, texts in Russian.
 export async function billOfLading(chatId: number, messageId: number, fromId: number, file: TgFile, staff = false) {
-  const say = (t: string, extra: object = {}) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: messageId }, ...extra })
-  await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
+  const say = sayTo(chatId, messageId)
+  await call('sendChatAction', { chat_id: chatId, action: 'typing' })
   let got: z.infer<typeof BL>
   try {
-    got = await read(file, BL, 'These are bills of lading for shipping containers, possibly several (one per page). List every bill of lading with its fields. Do not guess: null if not on the document.')
+    got = await read([file], BL, 'These are bills of lading for shipping containers, possibly several (one per page). List every bill of lading with its fields. Do not guess: null if not on the document.')
   } catch (e) {
     console.error('bl read', e)
+    if (!unreadable(e)) return say(staff ? TEMP_RU : TEMP)
     return say(staff ? '⚠️ Не получилось прочитать коносамент. Пришлите ещё раз (PDF или фото) с /BL.' : '⚠️ Could not read the bill of lading. Please send it again (PDF or photo) with /BL.')
   }
   if (!got.rows.length) return say(staff ? '⚠️ В файле нет коносамента.' : '⚠️ No bill of lading found in this file.')
@@ -355,12 +417,11 @@ export async function billOfLading(chatId: number, messageId: number, fromId: nu
 export async function blButton(cb: Cb) {
   const [, action, draftId] = cb.data.split(':')
   const dm = cb.message.chat.id > 0 // a manager in the private chat
-  const notice = (text: string) => tg('answerCallbackQuery', { callback_query_id: cb.id, text })
+  const notice = (text: string) => call('answerCallbackQuery', { callback_query_id: cb.id, text })
   const db = createServiceClient()
-  const { data: draft } = await db.from('telegram_carrier_drafts').select('from_id, data').eq('id', draftId).maybeSingle()
-  if (!draft) return notice(dm ? 'Уже обработано' : 'Already handled')
-  if (Number(draft.from_id) !== cb.from.id) return notice(dm ? 'Подтвердить может только отправивший документ' : 'Only the person who sent the document can confirm')
-  await db.from('telegram_carrier_drafts').delete().eq('id', draftId)
+  const draft = await takeDraft(db, draftId, cb.from.id)
+  if (draft === 'gone') return notice(dm ? 'Уже обработано' : 'Already handled')
+  if (draft === 'other') return notice(dm ? 'Подтвердить может только отправивший документ' : 'Only the person who sent the document can confirm')
   if (action !== 'ok') return Promise.all([stamp(cb, (dm ? '✖ Отменено' : '✖ Cancelled')), notice(dm ? 'Отменено' : 'Cancelled')])
 
   const d = draft.data as { rows: BlRow[]; file: TgFile }
@@ -401,6 +462,9 @@ export async function blButton(cb: Cb) {
     }
   } catch (e) {
     console.error('bl save', e)
+    // The file did not come through, no shipment was touched yet: the draft goes back and the same button works again.
+    if (!(await db.from('telegram_carrier_drafts').insert({ id: draftId, from_id: cb.from.id, data: draft.data })).error)
+      return call('answerCallbackQuery', { callback_query_id: cb.id, text: dm ? '⚠️ Временный сбой — не сохранено. Нажмите «Да, сохранить» ещё раз через минуту.' : '⚠️ Temporary failure — not saved. Press “Yes, confirm” again in a minute.', show_alert: true })
     return Promise.all([stamp(cb, (dm ? '⚠️ Не сохранено — пришлите документ ещё раз' : '⚠️ Not saved — please send the document again')), notice(dm ? 'Ошибка, не сохранено' : 'Error, not saved')])
   }
   await blNotify(db, saved).catch(e => console.error('bl notify', e))
@@ -442,8 +506,7 @@ async function blNotify(db: SupabaseClient, ids: string[]) {
   if (!data?.length) return
   const text = blMessages(data.map(s => ({ ...s, client: (s.clients as unknown as { name: string } | null)?.name ?? null })) as Parameters<typeof blMessages>[0])
   const { data: people } = await db.from('profiles').select('role, telegram_id').in('role', ['declarant', 'auto']).not('telegram_id', 'is', null)
-  // ponytail: one message; past ~25 containers it would hit Telegram's 4096 chars — split then.
-  for (const p of people ?? []) await tg('sendMessage', { chat_id: p.telegram_id, text: p.role === 'auto' ? text.auto : text.declarants }).catch(() => {})
+  for (const p of people ?? []) await tgText(p.telegram_id, p.role === 'auto' ? text.auto : text.declarants)
   await toGroups(text.declarants, text.auto)
 }
 
@@ -451,10 +514,7 @@ async function blNotify(db: SupabaseClient, ids: string[]) {
 const RASTAMOZHKA_CHAT = -1006035003727 // «Растаможка»
 // The «Растаможка» group never sees client names.
 const noClient = (t: string) => t.split('\n').filter(l => !l.startsWith('👤 ')).join('\n')
-const toGroups = (customs: string, auto: string) => Promise.all([
-  tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: noClient(customs) }).catch(e => console.error('tg customs group', e)),
-  tg('sendMessage', { chat_id: AUTO_CHAT, text: auto }).catch(e => console.error('tg auto group', e)),
-])
+const toGroups = (customs: string, auto: string) => Promise.all([tgText(RASTAMOZHKA_CHAT, noClient(customs)), tgText(AUTO_CHAT, auto)])
 
 // The weighbridge photo is confirmed = loading is over. The shipment's / client's manager (no manager with Telegram →
 // every admin) gets the client's packing-list link to forward; every declarant is told the papers are being asked for.
@@ -476,11 +536,13 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
   ]
   const url = await loadingLink(shipmentId, ids[0]).catch(e => { console.error('loading link', e); return null })
   const toManager = [...head, url
-    ? `Перешлите клиенту ссылку — загрузочный лист и инвойс:\n${url}`
-    : 'Нужно: запросить у клиента инвойс и загрузочный лист (ссылку не удалось создать — кнопка «Загрузочный лист» на сайте)'].join('\n')
-  const toDeclarant = [...head, 'Менеджер запрашивает у клиента инвойс и загрузочный лист'].join('\n')
-  for (const p of managers) await tg('sendMessage', { chat_id: p.telegram_id, text: toManager, link_preview_options: { is_disabled: true } }).catch(() => {})
-  for (const p of (staff ?? []).filter(p => p.role === 'declarant')) await tg('sendMessage', { chat_id: p.telegram_id, text: toDeclarant }).catch(() => {})
+    ? `Перешлите клиенту ссылку — загрузочный лист:\n${url}`
+    : 'Нужно: запросить у клиента загрузочный лист (ссылку не удалось создать — кнопка «Загрузочный лист» на сайте)'].join('\n')
+  // The loading sheet is the client's paper; the invoice is ours, made from it after this weighing.
+  const toDeclarant = [...head, 'Менеджер запрашивает у клиента загрузочный лист — инвойс делаем по нему'].join('\n')
+  // tgText never throws and leaves a trace of a refused message (tg_failures), so a lost link is not silent.
+  for (const p of managers) await tgText(p.telegram_id, toManager, { link_preview_options: { is_disabled: true } })
+  for (const p of (staff ?? []).filter(p => p.role === 'declarant')) await tgText(p.telegram_id, toDeclarant)
   // The group message has no client name and looks like the daily papers digest.
   const gross = Number(s.gross_kg) || 0, n = (v: number) => v.toLocaleString('ru-RU')
   const toGroup = [
@@ -493,7 +555,7 @@ async function loadingDone(db: SupabaseClient, shipmentId: string, cargoKg: numb
     '❌ Инвойс',
     ...(url ? [`🔗 Для клиента: ${url}`] : []),
   ].join('\n')
-  await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: toGroup, link_preview_options: { is_disabled: true } }).catch(e => console.error('tg customs group', e))
+  await tgText(RASTAMOZHKA_CHAT, toGroup, { link_preview_options: { is_disabled: true } })
 }
 
 // «Бот, разбери этот снимок» from the director / owner: read a weighbridge ticket and report it, nothing is saved.
@@ -512,14 +574,14 @@ const PARSE = z.object({
 
 export async function parseTicket(chatId: number, replyTo: number, file: TgFile, context: string, lang: 'ru' | 'en') {
   const en = lang === 'en'
-  const say = (t: string) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: replyTo } })
-  await tg('sendChatAction', { chat_id: chatId, action: 'typing' })
+  const say = sayTo(chatId, replyTo)
+  await call('sendChatAction', { chat_id: chatId, action: 'typing' })
   let t: z.infer<typeof PARSE>
   try {
-    t = await read(file, PARSE, `This should be a weighbridge ticket or waybill for a shipping container. Read the fields. Do not guess: null if not found.\nText sent with the photo:\n${context.slice(0, 2000) || '—'}`)
+    t = await read([file], PARSE, `This should be a weighbridge ticket or waybill for a shipping container. Read the fields. Do not guess: null if not found.\nText sent with the photo:\n${context.slice(0, 2000) || '—'}`)
   } catch (e) {
     console.error('ticket parse', e)
-    return say(en ? '⚠️ Could not read the photo. Please send it again.' : '⚠️ Не получилось прочитать снимок. Пришлите ещё раз.')
+    return say(!unreadable(e) ? (en ? TEMP : TEMP_RU) : en ? '⚠️ Could not read the photo. Please send it again.' : '⚠️ Не получилось прочитать снимок. Пришлите ещё раз.')
   }
   const container = normContainer(t.container)
   const db = createServiceClient()
@@ -652,20 +714,51 @@ export function xlsxText(bytes: Uint8Array) {
       }).join('\t')).join('\n')).join('\n\n')
 }
 
+// A long list (text or spreadsheet) is read in parts of `per` containers, so nothing is cut and no part is too long
+// for the model to finish. Every part starts with the list's opening lines (its title and date) and the heading of
+// the section it continues («✅ Arrived (18)»); lines glued under a container stay with it.
+export function trackingParts(text: string, per = 15): string[] {
+  if (containersIn(text).length <= per) return [text]
+  const parts: string[] = []
+  let cur: string[] = [], n = 0, cut = 0, head: string[] | null = null, title: string[] = []
+  for (const l of text.split('\n')) {
+    const c = containersIn(l).length
+    if (!c) {
+      cur.push(l)
+      // Right under a container, no blank line between: its own line (seal, weight, note).
+      if (n && l.trim() && cut === cur.length - 1) cut = cur.length
+      continue
+    }
+    const above = cur.slice(cut) // what stands between the previous container and this one
+    if (!head) head = title = above.join('\n').slice(-800).split('\n')
+    else if (above.some(x => x.trim())) title = above
+    if (n && n + c > per) {
+      parts.push(cur.slice(0, cut).join('\n'))
+      cur = title === head ? [...head] : [...head, ...title]
+      n = 0
+    }
+    cur.push(l); n += c; cut = cur.length
+  }
+  parts.push(cur.join('\n'))
+  return parts
+}
+
 export async function readTracking(text: string, file?: TgFile): Promise<TrackRow[]> {
   const got = file ? await download(file) : null
   const sheet = got && isXlsx(file) ? xlsxText(got.bytes) : ''
   const media = got && !sheet ? got : null
-  const { output } = await generateText({
+  const one = async (body: string) => (await generateText({
     model: openrouter.chat(VISION_MODEL), // a small model guessed at tables without headers (called a train a vessel)
     output: Output.object({ schema: TRACK }),
     messages: [{ role: 'user', content: [
       ...(media ? [media.mime === 'application/pdf' ? { type: 'file' as const, data: media.bytes, mediaType: media.mime } : { type: 'image' as const, image: media.bytes }] : []),
-      { type: 'text', text: `Is this a tracking / status update for shipping containers (container number → where it is now / what happened)? If yes, list every container. Read every column of its row, in any language, and translate to English. Today is ${new Date().toISOString().slice(0, 10)}: a date written without a year is the latest such date that is not in the future. Keep the legs apart: a ship's sailing / port-arrival dates are the sea leg, a train is the rail leg — never give one leg's date to the other. A value with no label goes to note as written, without a guessed meaning. If it is anything else (a cargo photo, a weighbridge ticket, another document, ordinary chat), return no rows. Do not guess.\n${text.slice(0, 2000)}\n${sheet.slice(0, 20000)}` },
+      { type: 'text', text: `Is this a tracking / status update for shipping containers (container number → where it is now / what happened)? If yes, list every container. Read every column of its row, in any language, and translate to English. Today is ${new Date().toISOString().slice(0, 10)}: a date written without a year is the latest such date that is not in the future. Keep the legs apart: a ship's sailing / port-arrival dates are the sea leg, a train is the rail leg — never give one leg's date to the other. A value with no label goes to note as written, without a guessed meaning. If it is anything else (a cargo photo, a weighbridge ticket, another document, ordinary chat), return no rows. Do not guess.\n${body}` },
     ] }],
-  })
+  })).output as z.infer<typeof TRACK>
+  // With a photo / PDF the text is only its caption. ponytail: all parts at once; a queue if a 300-row sheet ever hits the model's rate limit.
+  const outs = await Promise.all((media ? [text] : trackingParts(sheet ? `${text}\n${sheet}` : text)).map(one))
   const seen = new Set<string>()
-  return (output as z.infer<typeof TRACK>).rows
+  return outs.flatMap(o => o.rows)
     .map(r => ({ container: normContainer(r.container) ?? r.container.toUpperCase().replace(/\s/g, ''), status: trackStatus(r), ru: trackRu(r), before_kz: r.before_kz, milestone: r.milestone, date: r.date, stop: r.stop }))
     .filter(r => !seen.has(r.container) && seen.add(r.container))
 }
@@ -674,28 +767,36 @@ export async function readTracking(text: string, file?: TgFile): Promise<TrackRo
 // filled: container → what this tracking set in the shipment («Port Бандар-Аббас 02.12.2026»).
 // ru = staff in the private chat: Russian texts.
 const RU_FIELD: Record<string, string> = { Departure: 'Отправка', Port: 'Порт', Transit: 'Транзит', 'KZ border': 'Граница КЗ', Customs: 'Таможня' }
-export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean, filled = new Map<string, string>(), ru = false) {
+// named = container numbers typed in the message itself: one that did not come back from the reading is said out loud,
+// and the «N of M» in the first line counts it.
+export function trackingText(rows: TrackRow[], owner: Map<string, 'ours' | 'other'>, saved: boolean, filled = new Map<string, string>(), ru = false, named: string[] = []) {
   const ok = rows.filter(r => owner.get(r.container) === 'ours')
+  const missed = named.filter(c => !rows.some(r => r.container === c)), total = rows.length + missed.length
   const list = (title: string, items: TrackRow[]) => (items.length ? ['', `${title} (${items.length}):`, ...items.map(r => `${r.container} — ${(ru && r.ru) || r.status}`)] : [])
   const upd = (l: string) => ru ? `записано в перевозку: ${l.replace(/^(Departure|Port|Transit|KZ border|Customs)/, w => RU_FIELD[w])}` : `shipment updated: ${l}`
   return [
-    saved ? (ru ? `✅ Трекинг обновлён — ${ok.length} из ${rows.length} конт.` : `✅ Tracking updated — ${ok.length} of ${rows.length} containers`) : `📍 Tracking — ${rows.length} containers (not saved: this group is not linked to a carrier)`,
+    saved ? (ru ? `✅ Трекинг обновлён — ${ok.length} из ${total} конт.` : `✅ Tracking updated — ${ok.length} of ${total} containers`) : `📍 Tracking — ${rows.length} containers (not saved: this group is not linked to a carrier)`,
     '', ...(saved ? ok : rows).map(r => `${r.container} — ${(ru && r.ru) || r.status}${filled.has(r.container) ? `\n   ↳ ${upd(filled.get(r.container)!)}` : ''}`),
     ...(saved ? [
       ...list('⛔ Another carrier’s shipment — not updated', rows.filter(r => owner.get(r.container) === 'other')),
       ...list(ru ? '⚠️ Проверьте номер — не обновлено' : '⚠️ Check the number — not updated', rows.filter(r => !owner.has(r.container) && !containerValid(r.container))),
       ...list(ru ? '❓ Нет в базе — не обновлено' : '❓ Not in our system — not updated', rows.filter(r => !owner.has(r.container) && containerValid(r.container))),
     ] : []),
+    ...(missed.length ? ['', ru
+      ? `⚠️ В сообщении ${named.length} номеров контейнеров, прочитано ${named.length - missed.length}. Не прочитаны — не обновлены (${missed.length}):`
+      : `⚠️ ${named.length} container numbers in the message, ${named.length - missed.length} read. Not read — not updated (${missed.length}):`, missed.join(', ')] : []),
   ].join('\n')
 }
 
 // force = the message asked for it («tracking», «статусы»…): then the bot also answers when it found nothing.
 // staff = a manager / admin in the private chat (carrier with no group): any carrier's shipment, texts in Russian.
 export async function tracking(chatId: number, replyTo: number, text: string, file: TgFile | undefined, force: boolean, staff = false) {
-  const say = (t: string) => tg('sendMessage', { chat_id: chatId, text: t, reply_parameters: { message_id: replyTo } })
+  const say = sayTo(chatId, replyTo)
   let rows: TrackRow[]
   try { rows = await readTracking(text, file) } catch (e) {
     console.error('tracking read', e)
+    // A file that did not come through is said out loud even without the command word: silence here lost whole tracking lists.
+    if (!unreadable(e)) return say(staff ? '⚠️ Временный сбой — трекинг не прочитан, ничего не записано. Пришлите ещё раз через минуту.' : '⚠️ Temporary failure on our side — this message was not read, nothing saved. If it is a tracking list, please send it again in a minute.')
     return force ? say(staff ? '⚠️ Не удалось прочитать трекинг. Пришлите фото, PDF, .xlsx или текст.' : '⚠️ Could not read the tracking. Please send it as a photo, PDF, .xlsx or text.') : undefined
   }
   // ponytail: without the command word one container is ordinary chat, not a tracking list.
@@ -731,7 +832,7 @@ export async function tracking(chatId: number, replyTo: number, text: string, fi
     owner.set(r.container, ours ? 'ours' : 'other')
   }
   if (near.length) await nearKz(db, near).catch(e => console.error('near kz', e))
-  return say(trackingText(rows, owner, staff || !!carrier, filled, staff))
+  return say(trackingText(rows, owner, staff || !!carrier, filled, staff, containersIn(text)))
 }
 
 // The container is one point away from Kazakhstan: the client's manager gets tasks (truck after customs, client's
@@ -770,8 +871,7 @@ export const nearKzText = (rows: Near[], client = true) => [
 // One message for the whole tracking to every admin / manager with Telegram, and to the «Растаможка» and «Авто перевозка» groups.
 async function nearKz(db: SupabaseClient, rows: Near[]) {
   const { data: staff } = await db.from('profiles').select('telegram_id').in('role', ['admin', 'manager']).not('telegram_id', 'is', null)
-  // ponytail: past ~30 containers it would hit Telegram's 4096 chars — split then.
-  for (const p of staff ?? []) await tg('sendMessage', { chat_id: p.telegram_id, text: nearKzText(rows) }).catch(() => {})
+  for (const p of staff ?? []) await tgText(p.telegram_id, nearKzText(rows))
   await toGroups(nearKzText(rows, false), nearKzText(rows))
 }
 
@@ -805,5 +905,5 @@ export async function requestList(chatId: number, replyTo: number) {
   const { data } = await createServiceClient().from('cargo_requests')
     .select('request_number, container_size, loading_date, container_number, carrier_accepted_at, carrier_provided_at, sender_name, station, sender:senders(name), shipments(container_number, weight_tons, bl_at, departure_date, arrival_date, delivery_date, is_completed)')
     .eq('carrier_chat_id', chatId).not('carrier_message_id', 'is', null).order('created_at', { ascending: false }).limit(10)
-  await tg('sendMessage', { chat_id: chatId, text: requestListText((data ?? []) as unknown as ListRow[]), reply_parameters: { message_id: replyTo } })
+  await sayTo(chatId, replyTo)(requestListText((data ?? []) as unknown as ListRow[]))
 }

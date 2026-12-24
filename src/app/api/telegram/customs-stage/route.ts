@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/crm'
-import { tg } from '@/lib/telegram'
+import { tgText } from '@/lib/telegram'
 import { releaseButton, releaseCardText, toShip } from '@/lib/release-ok'
 import { fmtDate } from '@/lib/utils'
 
@@ -8,7 +8,7 @@ const RASTAMOZHKA_CHAT = -1006035003727
 const CORRIDOR: Record<string, string> = { green: '🟢 зелёный', yellow: '🟡 жёлтый', red: '🔴 красный' }
 
 type Row = {
-  id: string; shipment_id: string; stage: string; changed_at: string; author: { full_name: string | null; email: string | null } | null
+  id: string; shipment_id: string; stage: string; changed_at: string; error: string | null; author: { full_name: string | null; email: string | null } | null
   shipment: {
     container_number: string | null; container_size: number | null; container_type: string | null; destination_station: string | null; destination_city: string | null
     customs_corridor: string | null; gross_kg: number | null; arrival_date: string | null; customs_date: string | null; release_date: string | null; truck_date: string | null; truck_number: string | null; truck_driver: string | null; delivery_date: string | null; photos: string[] | null
@@ -40,25 +40,59 @@ const stageText = (r: Row) => {
   ].join('\n')
 }
 
+const MAX_TRIES = 10 // a minute apart; after that the row keeps its error and is left alone
+
 // Called every minute by pg_cron while the queue has unsent rows. Takes no input: it can only drain the queue,
-// and each row is claimed before sending, so extra calls are harmless.
+// and each row is claimed before sending, so extra calls are harmless. A row Telegram did not take goes back into
+// the queue with the error and the try count («3× …»); a row not worth a message is closed with «skip: …».
+// ponytail: a crash between the claim and the send leaves the row claimed; add a «claimed_at» sweep if it ever happens.
 export async function POST() {
   const db = createServiceClient()
+  // «На таможне» and a corridor wait 5 minutes: a date and a corridor set one after another make one message, and a
+  // date typed by mistake and taken back makes none. «Выпущен» goes at once.
+  const settled = new Date(Date.now() - 5 * 60e3).toISOString()
   const { data } = await db.from('tg_stage_queue')
-    .select('id, shipment_id, stage, changed_at, author:profiles(full_name, email), shipment:shipments(container_number, container_size, container_type, destination_station, destination_city, customs_corridor, gross_kg, arrival_date, customs_date, release_date, truck_date, truck_number, truck_driver, delivery_date, photos, client:clients(name, is_test), recipient:recipients(name))')
-    .is('sent_at', null).order('changed_at').limit(20)
+    .select('id, shipment_id, stage, changed_at, error, author:profiles(full_name, email), shipment:shipments(container_number, container_size, container_type, destination_station, destination_city, customs_corridor, gross_kg, arrival_date, customs_date, release_date, truck_date, truck_number, truck_driver, delivery_date, photos, client:clients(name, is_test), recipient:recipients(name))')
+    .is('sent_at', null).or(`stage.eq.released,changed_at.lt.${settled}`).order('changed_at').limit(20)
+  // «На таможне» first: it already carries the corridor line.
+  const rows = ((data ?? []) as unknown as Row[]).sort((a, b) => Number(b.stage === 'customs') - Number(a.stage === 'customs'))
 
   let sent = 0
-  for (const r of (data ?? []) as unknown as Row[]) {
-    const { data: claimed } = await db.from('tg_stage_queue').update({ sent_at: new Date().toISOString() }).eq('id', r.id).is('sent_at', null).select('id')
+  for (const r of rows) {
+    const claimedAt = new Date().toISOString()
+    const { data: claimed } = await db.from('tg_stage_queue').update({ sent_at: claimedAt }).eq('id', r.id).is('sent_at', null).select('id')
     if (!claimed?.length) continue
-    // Released: the card waits for «Добро» from Ерлан or Алтынай (button). «Авто перевозка» hears only after that.
     const s = r.shipment
-    const res = r.stage === 'released' && s
-      ? await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: releaseCardText(toShip(s)), reply_markup: releaseButton(r.shipment_id) })
-      : await tg('sendMessage', { chat_id: RASTAMOZHKA_CHAT, text: stageText(r) })
-    if (res.ok) sent++
-    else await db.from('tg_stage_queue').update({ error: (await res.text()).slice(0, 500) }).eq('id', r.id)
+    let skip = !s ? 'перевозки нет' : s.client?.is_test ? 'тестовый клиент' : null
+    if (!skip && r.stage === 'corridor') {
+      if (s!.release_date || !CORRIDOR[s!.customs_corridor ?? '']) skip = 'коридор снят или контейнер выпущен'
+      else {
+        // «На таможне» sent after the corridor was set already says which corridor; one still waiting in the queue will.
+        const { data: told } = await db.from('tg_stage_queue').select('id').eq('shipment_id', r.shipment_id).eq('stage', 'customs')
+          .or(`sent_at.is.null,and(error.is.null,sent_at.gt."${r.changed_at}")`).limit(1)
+        if (told?.length) skip = 'коридор в сообщении «На таможне»'
+      }
+    }
+    if (!skip && r.stage === 'customs' && (!s!.customs_date || s!.release_date)) skip = 'дату таможни сняли или контейнер уже выпущен'
+    if (!skip && r.stage === 'released' && !s!.release_date) skip = 'дату выпуска сняли'
+    if (!skip && r.stage !== 'corridor') {
+      // One container is announced «На таможне» / «Выпущен» once: a date taken off and put back is not news.
+      const { data: before } = await db.from('tg_stage_queue').select('id').eq('shipment_id', r.shipment_id).eq('stage', r.stage).not('sent_at', 'is', null).is('error', null).neq('id', r.id).limit(1)
+      if (before?.length) skip = 'уже сообщали'
+    }
+    if (skip) { await db.from('tg_stage_queue').update({ error: `skip: ${skip}` }).eq('id', r.id); continue }
+
+    // Released: the card waits for «Добро» from Ерлан, Алтынай or Ерасыл (button). «Авто перевозка» hears only after that.
+    const res = r.stage === 'released'
+      ? await tgText(RASTAMOZHKA_CHAT, releaseCardText(toShip(s!)), { reply_markup: releaseButton(r.shipment_id) })
+      : await tgText(RASTAMOZHKA_CHAT, stageText(r))
+    if (res.ok) {
+      sent++
+      if (r.error) await db.from('tg_stage_queue').update({ error: null }).eq('id', r.id)
+    } else {
+      const tries = (parseInt(r.error ?? '') || 0) + 1
+      await db.from('tg_stage_queue').update({ sent_at: tries < MAX_TRIES ? null : claimedAt, error: `${tries}× ${res.error}`.slice(0, 500) }).eq('id', r.id)
+    }
   }
   return Response.json({ sent })
 }

@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { carrierRequestText, type CargoRequest } from '@/lib/cargo-requests'
-import { tg } from '@/lib/telegram'
+import { tgCall } from '@/lib/telegram'
 
 // Called after a request is created: if its carrier has a Telegram group,
 // the bot posts the request there (once per group).
@@ -29,13 +29,14 @@ export async function POST(req: Request) {
     maps_url: ref?.maps_url,
   })
 
-  const sent = await (await tg('sendMessage', { chat_id: carrier.telegram_chat_id, text, link_preview_options: { is_disabled: true },
+  // tgCall: one more try after a dropped connection, and a refusal is recorded (tg_failures) instead of a bare 500.
+  const sent = await tgCall('sendMessage', { chat_id: carrier.telegram_chat_id, text, link_preview_options: { is_disabled: true },
     // Pressed by the carrier to confirm; handled in the Telegram webhook.
     reply_markup: { inline_keyboard: [[{ text: '✅ Accepted', callback_data: 'accept' }]] },
-  })).json()
+  } as { chat_id: number; text: string })
   if (!sent.ok) return new Response('telegram error', { status: 502 })
 
-  const carrier_message_id: number = sent.result.message_id
+  const carrier_message_id = (sent.result as { message_id: number }).message_id
   await supabase.from('cargo_requests').update({ carrier_chat_id: carrier.telegram_chat_id, carrier_message_id }).eq('id', id)
   return Response.json({ carrier_message_id })
 }
