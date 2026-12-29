@@ -29,7 +29,10 @@ type Row = {
   paid: number // client payments tied to this shipment, USD
 }
 // A client payment tied to a shipment; `usd` = dollars it closes.
+// Who paid: the client written on the operation itself; the shipment's client only when the operation names none.
+const payClient = (p: Pay) => p.client?.name || p.shipment?.client?.name
 type Pay = {
+  client: { name: string } | null
   id: string; date: string; amount: number; currency: string; shipment_id: string; shipment_usd: number | null; usd: number
   shipment: { container_number: string | null; client: { name: string } | null } | null; account: { name: string } | null
 }
@@ -60,7 +63,7 @@ async function loadShipments(): Promise<{ rows: Row[]; pays: Pay[] }> {
     if (!data || data.length < 1000) break
   }
   // One payment belongs to one shipment; dollars it closes are typed in, a plain USD payment counts as is.
-  const { data } = await createClient().from('transactions').select('id, date, amount, currency, shipment_id, shipment_usd, shipment:shipments(container_number, client:clients(name)), account:accounts(name)')
+  const { data } = await createClient().from('transactions').select('id, date, amount, currency, shipment_id, shipment_usd, client:clients(name), shipment:shipments(container_number, client:clients(name)), account:accounts(name)')
     .eq('type', 'income').not('shipment_id', 'is', null).order('date', { ascending: false }).order('created_at', { ascending: false })
   const pays = ((data as unknown as Pay[]) ?? []).map(t => ({ ...t, usd: Number(t.shipment_usd ?? (t.currency === 'USD' ? t.amount : 0)) }))
   const paid = new Map<string, number>()
@@ -283,7 +286,7 @@ function PaysTable({ pays, onOpen }: { pays: Pay[]; onOpen: (id: string) => void
       </thead>
       <tbody className="divide-y divide-slate-100">
         {pays.map(p => {
-          const client = p.shipment?.client?.name || 'Без клиента'
+          const client = payClient(p) || 'Без клиента'
           return (
             <tr key={p.id} onClick={() => onOpen(p.id)} className="h-11 cursor-pointer hover:bg-slate-50/70">
               <td className="hidden whitespace-nowrap pl-4 pr-3 tabular-nums text-slate-600 md:table-cell">{fmtDate(p.date)}</td>
@@ -338,7 +341,7 @@ export default function FinanceShipmentsPage() {
 
   const q = search.trim().toLowerCase()
   const found = (rows ?? []).filter(s => !q || [s.container_number, s.client?.name, s.contract_no ?? pdfNo(s.contract_pdf)].some(v => v?.toLowerCase().includes(q)))
-  const foundPays = pays.filter(p => !q || [p.shipment?.container_number, p.shipment?.client?.name].some(v => v?.toLowerCase().includes(q)))
+  const foundPays = pays.filter(p => !q || [p.shipment?.container_number, payClient(p)].some(v => v?.toLowerCase().includes(q)))
   const priced = found.filter(s => s.price != null)
   const owing = priced.filter(s => debt(s)! > 0)
   const shown = show === 'debt' ? owing : STATES[show] ? found.filter(s => payState(s) === STATES[show]) : show === 'unpriced' ? found.filter(s => s.price == null) : found

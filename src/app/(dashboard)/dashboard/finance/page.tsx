@@ -53,7 +53,7 @@ export default function FinancePage() {
     return Promise.all([
       query,
       supabase.from('clients').select('id, name').order('name').limit(300),
-      supabase.from('shipments').select('id, container_number').order('container_number', { ascending: false }).limit(500),
+      supabase.from('shipments').select('id, container_number').not('container_number', 'is', null).neq('container_number', '').order('container_number', { ascending: false }).limit(500),
       supabase.from('accounts').select('*').is('archived_at', null).order('name'),
       supabase.from('transactions').select('account_id, type, amount, account_amount').not('account_id', 'is', null),
       supabase.from('account_types').select('name, icon'),
@@ -122,7 +122,7 @@ export default function FinancePage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="sm:col-span-2"><span className={moneyLabelCls}>Категория</span><SearchableSelect placeholder="Не выбрана" options={TRANSACTION_CATEGORIES.map(c => ({ value: c, label: c }))} value={form.category} onChange={set('category')} /></div>
                   <div><span className={moneyLabelCls}>Клиент</span><SearchableSelect placeholder="Не выбран" options={clients.map(c => ({ value: c.id, label: c.name }))} value={form.client_id} onChange={set('client_id')} /></div>
-                  <div><span className={moneyLabelCls}>Контейнер</span><SearchableSelect placeholder="Не выбран" options={shipments.map(c => ({ value: c.id, label: c.container_number || 'Без номера' }))} value={form.shipment_id} onChange={set('shipment_id')} /></div>
+                  <div><span className={moneyLabelCls}>Контейнер</span><SearchableSelect placeholder="Не выбран" options={shipments.map(c => ({ value: c.id, label: c.container_number! }))} value={form.shipment_id} onChange={set('shipment_id')} /></div>
                 </div>
                 <MoneyDetails date={form.date} onDate={set('date')} files={files} onFiles={setFiles}>
                   <MoneyTextRow label="За что" value={form.description} onChange={set('description')} placeholder="необязательно" />
