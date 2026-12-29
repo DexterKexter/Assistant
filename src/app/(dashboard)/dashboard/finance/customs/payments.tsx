@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { bookedAmount } from '@/lib/income'
 import { money } from '@/lib/accounts'
@@ -9,10 +10,10 @@ import { CUSTOMS_CATEGORY } from '@/lib/customs-debt'
 import { Chip } from '@/components/chip'
 import { AccountPicker, MoneyAmount, MoneyCurrencyTag, MoneyDetails, MoneyFooter, MoneyItems, MoneyLeftNote, MoneyTextRow, type MoneyItem, moneyInputCls, moneyLabelCls, uploadReceipts } from '@/components/money-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { fmtDate } from '@/lib/utils'
+import { cn, fmtDate } from '@/lib/utils'
 
 export type Payment = {
-  id: string; date: string; amount: number; currency: string; rate: number | null; account_amount: number | null; description: string | null; shipment_id: string | null
+  id: string; created_at: string; date: string; amount: number; currency: string; rate: number | null; account_amount: number | null; description: string | null; shipment_id: string | null
   shipment: { container_number: string | null } | null; account: { name: string; currency: string } | null; author: { full_name: string | null } | null
 }
 
@@ -21,7 +22,7 @@ const usd = (n: number) => `$${n.toLocaleString('ru-RU', { maximumFractionDigits
 // Payments for customs = expense operations with the «Растаможка» category, newest first.
 export async function loadPayments(): Promise<Payment[]> {
   const { data } = await createClient().from('transactions')
-    .select('id, date, amount, currency, rate, account_amount, description, shipment_id, shipment:shipments(container_number), account:accounts(name, currency), author:profiles(full_name)')
+    .select('id, created_at, date, amount, currency, rate, account_amount, description, shipment_id, shipment:shipments(container_number), account:accounts(name, currency), author:profiles(full_name)')
     .eq('type', 'expense').eq('category', CUSTOMS_CATEGORY).order('date', { ascending: false }).order('created_at', { ascending: false })
   return (data as unknown as Payment[]) ?? []
 }
@@ -39,8 +40,24 @@ function How({ p }: { p: Payment }) {
 }
 
 // «Взаиморасчёты»: what we paid for, when, how and how much. A row opens the operation (edit, delete).
+// One «Оплатить» for several containers writes an operation per container in a single insert, so they share `created_at`:
+// such a batch is shown as one row, and opening it lists how much went to each container.
+export function batches(payments: Payment[]): Payment[][] {
+  const out: Payment[][] = []
+  for (const p of payments) {
+    const last = out[out.length - 1]
+    if (last && last[0].created_at === p.created_at && last[0].account?.name === p.account?.name) last.push(p)
+    else out.push([p])
+  }
+  return out
+}
+const containersWord = (n: number) => n % 10 === 1 && n % 100 !== 11 ? 'контейнер' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'контейнера' : 'контейнеров'
+
 export function PaymentsTable({ payments, onOpen }: { payments: Payment[]; onOpen: (id: string) => void }) {
+  const [open, setOpen] = useState<string | null>(null) // the batch whose containers are listed
   if (!payments.length) return <p className="px-6 py-14 text-center text-[14px] font-medium text-slate-500">Оплат пока нет. Запишите первую кнопкой «Оплатить».</p>
+  // Written elsewhere in tenge or dirhams, with no dollar figure: not counted until it is corrected in the operation.
+  const sum = (paid: number, p: Payment) => paid > 0 ? usd(paid) : <Chip tone="amber" className="align-middle" title={`${money(p.amount, p.currency)} — в долг не засчитано, нет суммы в долларах`}>не в $</Chip>
   return (
     // On phones the account moves under «За что» and the author is hidden.
     <table className="w-full table-fixed text-[13px]">
@@ -54,24 +71,40 @@ export function PaymentsTable({ payments, onOpen }: { payments: Payment[]; onOpe
         </tr>
       </thead>
       <tbody className="divide-y divide-slate-100">
-        {payments.map(p => {
-          const paid = paidUsd(p)
+        {batches(payments).map(g => {
+          const batch = g.length > 1, first = g[0], isOpen = batch && open === first.id
+          // The batch as one payment: the sums of its parts.
+          const p = batch ? { ...first, amount: g.reduce((t, x) => t + Number(x.amount), 0), account_amount: g.reduce((t, x) => t + Number(x.account_amount ?? 0), 0) } : first
+          const toggle = () => batch ? setOpen(isOpen ? null : first.id) : onOpen(first.id)
           return (
-            <tr key={p.id} onClick={() => onOpen(p.id)} className="h-11 cursor-pointer hover:bg-slate-50/70">
-              <td className="whitespace-nowrap py-2 pl-4 pr-3 tabular-nums text-slate-600">
-                <button type="button" onClick={e => { e.stopPropagation(); onOpen(p.id) }} aria-label={`Открыть оплату от ${fmtDate(p.date)}`}>{fmtDate(p.date)}</button>
-              </td>
-              <td className="py-2 pr-3">
-                <p className="truncate font-semibold text-slate-900">{p.description || [CUSTOMS_CATEGORY, p.shipment?.container_number].filter(Boolean).join(' ')}</p>
-                <div className="text-[12px] text-slate-400 md:hidden"><How p={p} /></div>
-              </td>
-              <td className="hidden py-2 pr-3 text-slate-600 md:table-cell"><How p={p} /></td>
-              <td className="hidden truncate pr-3 text-slate-600 lg:table-cell">{p.author?.full_name || '—'}</td>
-              {/* Written elsewhere in tenge or dirhams, with no dollar figure: not counted until it is corrected in the operation. */}
-              <td className="whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-slate-900">
-                {paid > 0 ? usd(paid) : <Chip tone="amber" className="align-middle" title={`${money(p.amount, p.currency)} — в долг не засчитано, нет суммы в долларах`}>не в $</Chip>}
-              </td>
-            </tr>
+            <Fragment key={first.id}>
+              <tr onClick={toggle} className="h-11 cursor-pointer hover:bg-slate-50/70">
+                <td className="whitespace-nowrap py-2 pl-4 pr-3 tabular-nums text-slate-600">
+                  <button type="button" onClick={e => { e.stopPropagation(); toggle() }} aria-expanded={batch ? isOpen : undefined}
+                    aria-label={batch ? `Оплата от ${fmtDate(p.date)} за ${g.length} ${containersWord(g.length)}: показать контейнеры` : `Открыть оплату от ${fmtDate(p.date)}`}>{fmtDate(p.date)}</button>
+                </td>
+                <td className="py-2 pr-3">
+                  <p className="flex items-center gap-1 font-semibold text-slate-900">
+                    <span className="truncate">{batch ? `${g.length} ${containersWord(g.length)}` : p.description || [CUSTOMS_CATEGORY, p.shipment?.container_number].filter(Boolean).join(' ')}</span>
+                    {batch && <ChevronDown className={cn('size-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />}
+                  </p>
+                  <div className="text-[12px] text-slate-400 md:hidden"><How p={p} /></div>
+                </td>
+                <td className="hidden py-2 pr-3 text-slate-600 md:table-cell"><How p={p} /></td>
+                <td className="hidden truncate pr-3 text-slate-600 lg:table-cell">{p.author?.full_name || '—'}</td>
+                <td className="whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-slate-900">{sum(g.reduce((t, x) => t + paidUsd(x), 0), p)}</td>
+              </tr>
+              {isOpen && g.map(x => (
+                <tr key={x.id} onClick={() => onOpen(x.id)} className="h-9 cursor-pointer bg-slate-50/70 hover:bg-slate-100/70">
+                  <td />
+                  <td className="whitespace-nowrap pr-3 text-slate-700">
+                    <button type="button" onClick={e => { e.stopPropagation(); onOpen(x.id) }} aria-label={`Открыть оплату за ${x.shipment?.container_number ?? 'контейнер'}`} className="tabular-nums">{x.shipment?.container_number || x.description || 'Без контейнера'}</button>
+                  </td>
+                  <td className="hidden md:table-cell" /><td className="hidden lg:table-cell" />
+                  <td className="whitespace-nowrap pr-4 text-right tabular-nums text-slate-700">{sum(paidUsd(x), x)}</td>
+                </tr>
+              ))}
+            </Fragment>
           )
         })}
       </tbody>
