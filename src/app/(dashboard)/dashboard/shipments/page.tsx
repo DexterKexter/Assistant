@@ -9,8 +9,6 @@ import { createClient } from '@/lib/supabase/client'
 import { Ship, X, Filter, Plus, BookOpen, Check, Save, DollarSign, User, Building2, Truck, Send, Container, MapPin, LoaderCircle, ClipboardList, Clock, Calendar, Anchor, ArrowRight, Copy } from 'lucide-react'
 import { Place } from '@/components/place'
 import { SaleSwitch } from '@/components/sale-switch'
-import { RoutePoint } from '@/components/shipment-route-point'
-import { shipmentDateBounds, shipmentDateError, type ShipmentDateField } from '@/lib/shipment-dates'
 import { CONTAINER_NUMBER_PATTERN, editContainerNumber } from '@/lib/container-number'
 import { ReferencesModal } from '@/components/references-modal'
 import { ContainerArt, containerTypeColor } from '@/components/container-art'
@@ -97,6 +95,16 @@ const CITY_FLAGS: Record<string, string> = {
   'Актау Порт': '🇰🇿', 'Алтынколь': '🇰🇿', 'Алтынкол': '🇰🇿', 'Достык': '🇰🇿',
   'Сары-агаш': '🇰🇿', 'Темир-Баба': '🇹🇲', 'Калжат': '🇰🇿',
 }
+// A stop of the route in the table: the place (may be cut) and its date (never cut).
+function Stop({ label, flag, date }: { label: string; flag?: string; date: string | null }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-[13px] leading-5">
+      <span title={label} className="min-w-0 flex-1 truncate text-slate-700">{flag && <span aria-hidden="true">{flag} </span>}{label}</span>
+      {date && <span className="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-slate-500">{fmtDate(date)}</span>}
+    </div>
+  )
+}
+
 function getFlag(city: string | null): string {
   if (!city) return ''
   if (CITY_FLAGS[city.trim()]) return CITY_FLAGS[city.trim()]
@@ -365,20 +373,6 @@ export default function ShipmentsPage() {
     })
   }
 
-  const updateDate = useCallback(async (id: string, field: ShipmentDateField, value: string) => {
-    const shipment = shipments.find(s => s.id === id)
-    if (!canEdit || !shipment) throw new Error('Перевозка недоступна для редактирования.')
-    const validation = shipmentDateError(value, shipmentDateBounds(field, shipment))
-    if (validation) throw new Error(validation)
-    const update: Record<string, string | boolean> = { [field]: value }
-    if (field === 'delivery_date') update.is_completed = true
-    const { data, error } = await supabase.from('shipments').update(update).eq('id', id)
-      .select('id, departure_date, arrival_date, delivery_date, is_completed').single()
-    if (error || !data) throw new Error('Не удалось сохранить дату.')
-    setShipments(prev => prev.map(s => s.id === id ? { ...s, ...data } : s))
-    if (field === 'departure_date') void fetchPage(0, false)
-  }, [canEdit, fetchPage, shipments, supabase])
-
   const startAddNew = async () => {
     await fetchLookups()
     const today = new Date().toISOString().split('T')[0]
@@ -509,14 +503,14 @@ export default function ShipmentsPage() {
                           <Hl text={s.carrier?.name || '—'} q={search} />
                         </p>
                       </td>
-                      <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
-                        <RoutePoint label={s.origin || '—'} flag={getFlag(s.origin)} stage="Отправление" field="departure_date" dates={s} containerNumber={s.container_number} canEdit={canEdit} onChange={d => updateDate(s.id, 'departure_date', d)} />
+                      <td className="px-3 py-2">
+                        <Stop label={s.origin || '—'} flag={getFlag(s.origin)} date={s.departure_date} />
                       </td>
-                      <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
-                        <RoutePoint label={s.destination_station || '—'} stage="Граница" field="arrival_date" dates={s} containerNumber={s.container_number} canEdit={canEdit} onChange={d => updateDate(s.id, 'arrival_date', d)} />
+                      <td className="px-3 py-2">
+                        <Stop label={s.destination_station || '—'} date={s.arrival_date} />
                       </td>
-                      <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
-                        <RoutePoint label={s.destination_city || '—'} flag={getFlag(s.destination_city)} stage="Доставка" field="delivery_date" dates={s} containerNumber={s.container_number} canEdit={canEdit} onChange={d => updateDate(s.id, 'delivery_date', d)} />
+                      <td className="px-3 py-2">
+                        <Stop label={s.destination_city || '—'} flag={getFlag(s.destination_city)} date={s.delivery_date} />
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex min-w-0 items-center gap-2">
@@ -619,7 +613,7 @@ export default function ShipmentsPage() {
         })()}
       </div>}
     </>
-  ), [addingNew, canEdit, isMobile, loadError, loading, openShipment, search, shipments, shownRequests, updateDate])
+  ), [addingNew, isMobile, loadError, loading, openShipment, search, shipments, shownRequests])
 
   return (
     <div className="space-y-4">
