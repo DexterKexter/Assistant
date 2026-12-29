@@ -10,18 +10,16 @@ import { SharePie } from '@/components/share-pie'
 import { flowUsd } from '@/lib/profit'
 import { createClient } from '@/lib/supabase/client'
 import { FinanceTabs } from '@/components/finance-tabs'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { AccountPicker, MoneyAmount, MoneyCurrencyTag, MoneyDetails, MoneyFooter, MoneyTextRow, moneyLabelCls, uploadReceipts } from '@/components/money-dialog'
+import { SearchableSelect } from '@/components/searchable-select'
 import Link from 'next/link'
 import { Plus, Users } from 'lucide-react'
 import { TRANSACTION_CATEGORIES, type Client, type Shipment } from '@/types/database'
 import { StatCard } from '@/components/stat-card'
 import { PageHeader, PageAction, PageActionLink } from '@/components/page-header'
 import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
-import { CURRENCIES, money, withMovements, type Account } from '@/lib/accounts'
+import { money, withMovements, type Account } from '@/lib/accounts'
 import { accountIcon } from '@/lib/account-icons'
 
 export default function FinancePage() {
@@ -35,10 +33,12 @@ export default function FinancePage() {
   const [shipments, setShipments] = useState<Pick<Shipment, 'id' | 'container_number'>[]>([])
   const [filter, setFilter] = useState<'all' | 'income' | 'expense'>('all')
   const [addOpen, setAddOpen] = useState(false)
-  const [form, setForm] = useState({
-    type: 'income' as string, amount: '', currency: 'USD', description: '',
-    category: '', client_id: '', shipment_id: '', date: new Date().toISOString().split('T')[0],
-  })
+  const blank = { type: 'income' as 'income' | 'expense', amount: '', account_id: '', description: '', category: '', client_id: '', shipment_id: '', date: new Date().toLocaleDateString('sv-SE') }
+  const [form, setForm] = useState(blank)
+  const [files, setFiles] = useState<File[]>([])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const set = (k: keyof typeof blank) => (v: string) => { setError(''); setForm(f => ({ ...f, [k]: v })) }
 
   const supabase = createClient()
 
@@ -77,15 +77,24 @@ export default function FinancePage() {
     (!q || [t.counterparty, t.client?.name, t.account?.name, t.description, t.category].some(v => v?.toLowerCase().includes(q))))
   const count = (type: string) => transactions.filter(t => t.type === type).length
 
+  // The amount is typed in the account's own currency, so no rate is asked here.
+  const account = accounts.find(a => a.id === form.account_id), amount = Number(form.amount)
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault()
-    await supabase.from('transactions').insert({
-      ...form,
-      amount: parseFloat(form.amount),
-      client_id: form.client_id || null,
-      shipment_id: form.shipment_id || null,
+    if (saving) return
+    if (!account) return setError(form.type === 'income' ? 'Выберите, на какой счёт пришли деньги' : 'Выберите, с какого счёта ушли деньги')
+    setSaving(true)
+    const urls = await uploadReceipts(supabase, 'operations', files)
+    if (typeof urls === 'string') { setSaving(false); return setError(urls) }
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('transactions').insert({
+      type: form.type, amount, currency: account.currency, account_id: account.id, account_amount: amount, date: form.date,
+      description: form.description.trim() || null, category: form.category || null,
+      client_id: form.client_id || null, shipment_id: form.shipment_id || null, files: urls, created_by: user?.id ?? null,
     })
-    setForm({ type: 'income', amount: '', currency: 'USD', description: '', category: '', client_id: '', shipment_id: '', date: new Date().toISOString().split('T')[0] })
+    setSaving(false)
+    if (error) return setError('Не удалось записать: ' + error.message)
+    setForm(blank); setFiles([])
     setAddOpen(false)
     load()
   }
@@ -97,45 +106,30 @@ export default function FinancePage() {
         <PageActionLink href="/dashboard/finance/counterparties" icon={Users}>Контрагенты</PageActionLink>
         <Dialog open={addOpen} onOpenChange={setAddOpen}>
           <DialogTrigger render={<PageAction icon={Plus}>Новая операция</PageAction>} />
-          <DialogContent>
-            <DialogHeader><DialogTitle>Новая транзакция</DialogTitle></DialogHeader>
-            <form onSubmit={handleAdd} className="space-y-3">
-              <div><Label>Тип</Label>
-                <Select value={form.type} onValueChange={(v: string | null) => v && setForm({ ...form, type: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="income">Доход</SelectItem><SelectItem value="expense">Расход</SelectItem></SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div><Label>Сумма *</Label><Input type="number" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div>
-                <div><Label>Валюта</Label>
-                  <Select value={form.currency} onValueChange={(v: string | null) => v && setForm({ ...form, currency: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>{CURRENCIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
-                  </Select>
+          <DialogContent className="gap-0 p-0 sm:max-w-[460px]">
+            <DialogHeader className="gap-1 px-5 pb-4 pt-5">
+              <DialogTitle className="font-heading text-[18px] font-bold leading-tight text-slate-900">Новая операция</DialogTitle>
+              <DialogDescription className="text-[13px] text-slate-500">Приход или расход по счёту</DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleAdd} className="min-w-0">
+              <div className="max-h-[70vh] space-y-5 overflow-y-auto px-5 pb-5">
+                <div className="[&>div]:w-full [&_button]:flex-1 [&_button]:justify-center">
+                  <FilterTabs label="Тип" value={form.type} onChange={set('type')} options={[{ key: 'income', label: 'Приход' }, { key: 'expense', label: 'Расход' }]} />
                 </div>
+                <MoneyAmount label="Сумма" value={form.amount} onChange={set('amount')} currency={<MoneyCurrencyTag code={account?.currency ?? '—'} />}
+                  side={account && <>на счёте <span className="font-semibold tabular-nums text-slate-900">{money(account.balance, account.currency)}</span></>} />
+                <AccountPicker label={form.type === 'income' ? 'На какой счёт' : 'С какого счёта'} accounts={accounts} value={form.account_id} onChange={set('account_id')} />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="sm:col-span-2"><span className={moneyLabelCls}>Категория</span><SearchableSelect placeholder="Не выбрана" options={TRANSACTION_CATEGORIES.map(c => ({ value: c, label: c }))} value={form.category} onChange={set('category')} /></div>
+                  <div><span className={moneyLabelCls}>Клиент</span><SearchableSelect placeholder="Не выбран" options={clients.map(c => ({ value: c.id, label: c.name }))} value={form.client_id} onChange={set('client_id')} /></div>
+                  <div><span className={moneyLabelCls}>Контейнер</span><SearchableSelect placeholder="Не выбран" options={shipments.map(c => ({ value: c.id, label: c.container_number || 'Без номера' }))} value={form.shipment_id} onChange={set('shipment_id')} /></div>
+                </div>
+                <MoneyDetails date={form.date} onDate={set('date')} files={files} onFiles={setFiles}>
+                  <MoneyTextRow label="За что" value={form.description} onChange={set('description')} placeholder="необязательно" />
+                </MoneyDetails>
+                {error && <p role="alert" className="text-[13px] text-red-600">{error}</p>}
               </div>
-              <div><Label>Описание</Label><Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
-              <div><Label>Категория</Label>
-                <Select value={form.category} onValueChange={(v: string | null) => v && setForm({ ...form, category: v })}>
-                  <SelectTrigger><SelectValue placeholder="Выберите" /></SelectTrigger>
-                  <SelectContent>{TRANSACTION_CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              <div><Label>Клиент</Label>
-                <Select value={form.client_id} onValueChange={(v: string | null) => v && setForm({ ...form, client_id: v })}>
-                  <SelectTrigger><SelectValue placeholder="Выберите" /></SelectTrigger>
-                  <SelectContent>{clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              <div><Label>Контейнер</Label>
-                <Select value={form.shipment_id} onValueChange={(v: string | null) => v && setForm({ ...form, shipment_id: v })}>
-                  <SelectTrigger><SelectValue placeholder="Выберите" /></SelectTrigger>
-                  <SelectContent>{shipments.map((c) => <SelectItem key={c.id} value={c.id}>{c.container_number}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              <div><Label>Дата</Label><Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></div>
-              <Button type="submit" className="w-full">Создать</Button>
+              <MoneyFooter onCancel={() => setAddOpen(false)} saving={saving} label={`${form.type === 'income' ? 'Записать приход' : 'Записать расход'}${amount > 0 && account ? ' ' + money(amount, account.currency) : ''}`} />
             </form>
           </DialogContent>
         </Dialog>
