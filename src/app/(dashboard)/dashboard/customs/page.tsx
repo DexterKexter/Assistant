@@ -53,7 +53,7 @@ const num = (v: string) => (v.trim() ? Number(v.replace(',', '.').replace(/\s/g,
 // and finance work for it as well; the list here shows only these jobs, by stage.
 export default function CustomsJobsPage() {
   const [jobs, setJobs] = useState<Job[] | null>(null)
-  const [stage, setStage] = useState<'all' | CustomsStage>('all')
+  const [stage, setStage] = useState<'all' | CustomsStage>('customs')
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState<typeof emptyDraft | null>(null) // null = window closed
   const [saving, setSaving] = useState(false)
@@ -206,7 +206,7 @@ export default function CustomsJobsPage() {
       <Stamp aria-hidden="true" className="size-3.5 text-slate-400" />На таможне
     </button>
   ) : j.release_date && <span className="text-[12px] text-slate-500">Выпуск {fmtDate(j.release_date)}</span>
-  const corridorControl = (j: Job, st: CustomsStage) => canDeclare && st !== 'soon' && st !== 'border' ? (
+  const corridorControl = (j: Job, st: CustomsStage) => canDeclare && st === 'customs' ? ( // once released the corridor is history: a chip, not a control
     // A control, not a label: bordered button with a chevron; the native select on top does the picking.
     <label title="Выбрать коридор" className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-indigo-500/30">
       <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', j.customs_corridor ? CORRIDOR_DOT[j.customs_corridor] : 'border border-dashed border-slate-400')} />
