@@ -6,7 +6,7 @@ import { Banknote, Check, Container, Plus, Stamp, Clock } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { StatCard } from '@/components/stat-card'
 import { Chip, containerTypeTone } from '@/components/chip'
-import { FilterBar, FilterTabs } from '@/components/filter-bar'
+import { FilterBar, FilterTabs, SearchInput } from '@/components/filter-bar'
 import { OperationPopup } from '@/components/operation-popup'
 import { cn, fmtDate } from '@/lib/utils'
 import { paidUsd } from '@/lib/supplier-debt'
@@ -80,6 +80,7 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
   const [tab, setTab] = useState<'all' | 'sum' | 'none'>('all')
   // Lazy rendering: 50 rows at first, 50 more each time the bottom comes near (as on «Договоры»).
   const [shown, setShown] = useState(50)
+  const [search, setSearch] = useState('')
   const more = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     const el = more.current
@@ -110,7 +111,9 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
   const { debt, noAmount } = customsDebt(all, counted)
   const paidFor = paidByShipment(counted)
   const unpaid = all.filter(s => customsLeft(customsAmount(s), paidFor.get(s.id) ?? 0) !== 0).length
-  const filtered = tab === 'all' ? all : all.filter(s => (customsAmount(s) == null) === (tab === 'none'))
+  const q = search.trim().toLowerCase()
+  const filtered = all.filter(s => (tab === 'all' || (customsAmount(s) == null) === (tab === 'none')) &&
+    (!q || [s.container_number, s.client?.name, s.recipient?.name].some(v => v?.toLowerCase().includes(q))))
   const visible = filtered.slice(0, shown)
 
   return (
@@ -129,19 +132,22 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
       </div>
 
       {section === 'payments' ? (
-        <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
+        <div className="rounded-2xl bg-slate-100 p-3"><div className="overflow-hidden rounded-xl bg-white">
           {payments === null ? <div className="skeleton m-4 h-10 rounded-lg" /> : <PaymentsTable payments={payments} onOpen={setOpenId} />}
-        </div>
+        </div></div>
       ) : (
-      <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white">
-        <FilterBar className="border-b border-slate-100 px-4 py-3">
-          <FilterTabs label="Выпущенные контейнеры" value={tab} onChange={t => { setTab(t); setShown(50) }}
-            options={[{ key: 'all', label: 'Все', count: all.length }, { key: 'sum', label: 'С ценой', count: all.length - noAmount }, { key: 'none', label: 'Нет цены', count: noAmount }]} />
+      // Gray panel, white table inside — never a white card on the white page.
+      <div className="rounded-2xl bg-slate-100 pb-3">
+        <FilterBar className="px-4 py-3">
+          <div className="[&>div]:bg-slate-200/70"><FilterTabs label="Выпущенные контейнеры" value={tab} onChange={t => { setTab(t); setShown(50) }}
+            options={[{ key: 'all', label: 'Все', count: all.length }, { key: 'sum', label: 'С ценой', count: all.length - noAmount }, { key: 'none', label: 'Нет цены', count: noAmount }]} /></div>
+          <SearchInput value={search} onChange={v => { setSearch(v); setShown(50) }} placeholder="Номер, клиент" />
         </FilterBar>
+        <div className="mx-3 overflow-hidden rounded-xl bg-white">
         {rows === null ? (
           <div className="space-y-2 p-4">{[...Array(3)].map((_, i) => <div key={i} className="skeleton h-10 w-full rounded-lg" />)}</div>
         ) : visible.length === 0 ? (
-          <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">{{ all: 'Выпущенных контейнеров пока нет', sum: 'Выпущенных контейнеров с ценой нет', none: 'У всех выпущенных есть цена' }[tab]}</p>
+          <p className="px-6 py-10 text-center text-[14px] font-medium text-slate-500">{q ? 'Ничего не найдено' : { all: 'Выпущенных контейнеров пока нет', sum: 'Выпущенных контейнеров с ценой нет', none: 'У всех выпущенных есть цена' }[tab]}</p>
         ) : (
           // On narrow screens the date moves under the container number (on phones the client too) and the weight is hidden; «+ Вес» takes the place of the price.
           // Text: one size (13 px), two styles — number and price semibold slate-900, everything else regular slate-600.
@@ -217,6 +223,7 @@ export function CustomsDebt({ paying, onPayClose }: { paying: boolean; onPayClos
           {shown < filtered.length && <div ref={more} className="py-3 text-center text-[12px] text-slate-400">Загрузка…</div>}
           </>
         )}
+        </div>
       </div>
       )}
 
