@@ -221,7 +221,7 @@ export default function ShipmentsPage() {
     try {
       let query = supabase
         .from('shipments')
-        .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, loading_date, departure_date, export_date, via_date, port, via, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, tracking_status, tracking_at, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients(), search_request:cargo_requests()', { count: 'exact' })
+        .select('id, container_number, container_size, container_type, origin, destination_station, destination_city, loading_date, departure_date, export_date, via_date, port, via, arrival_date, customs_date, release_date, truck_date, delivery_date, is_completed, client_id, carrier_id, sender_name, recipient:recipients(name), client:clients(name, is_russia), carrier:carriers(name), sender:senders(name), search_client:clients(), search_carrier:carriers(), search_recipient:recipients(), search_request:cargo_requests()', { count: 'exact' })
 
       if (search.trim()) {
         // «TCNU 732962-6» is the same number as «TCNU7329626».
@@ -522,8 +522,6 @@ export default function ShipmentsPage() {
                             {days}д
                           </span>}
                         </div>
-                        {/* Latest status from the carrier's Telegram group, while the container is on the way. */}
-                        {s.tracking_status && !s.delivery_date && !s.is_completed && <span className="mt-0.5 block truncate text-[11px] leading-4 text-slate-500" title={`Слежение${s.tracking_at ? ` от ${fmtDate(s.tracking_at.slice(0, 10))}` : ''}: ${s.tracking_status}`}>📍 {s.tracking_status}</span>}
                       </td>
                     </tr>
                 )
@@ -596,7 +594,6 @@ export default function ShipmentsPage() {
                     <p className="mt-1.5 flex items-center gap-1.5 text-[12px]">
                       <span className={`shrink-0 font-semibold ${STAGE[status.key]?.text ?? 'text-slate-600'}`}>{status.label}</span>
                       <span className="shrink-0 text-slate-500">{STAGE[status.key]?.since} {fmtDate(statusDate(s, status.key))}</span>
-                      {s.tracking_status && !s.delivery_date && !s.is_completed && <span className="ml-auto min-w-0 truncate text-slate-500" title={s.tracking_status}>📍 {s.tracking_status}</span>}
                     </p>
                   </div>
 

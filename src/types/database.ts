@@ -157,7 +157,7 @@ export function getShipmentStatus(s: Shipment, isRussia?: boolean): { key: strin
   // Same stages as the pipeline and the timeline, plus the truck; latest filled date wins.
   if (s.delivery_date || s.is_completed) return { key: 'delivered', label: 'Доставлен', color: '#22c55e', tone: 'green' }
   if (s.truck_date) return { key: 'truck', label: 'Авто в пути', color: '#6366f1', tone: 'indigo' }
-  if (s.customs_date) return { key: 'customs', label: 'Таможня', color: '#f59e0b', tone: 'amber' }
+  if (s.customs_date) return { key: 'customs', label: 'На таможне', color: '#f59e0b', tone: 'amber' }
   if (s.arrival_date) {
     if (isRussia) return { key: 'transit_kz', label: 'Транзит КЗ', color: '#f59e0b', tone: 'amber' }
     return { key: 'border', label: 'На границе', color: '#f59e0b', tone: 'amber' }
