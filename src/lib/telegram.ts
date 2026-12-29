@@ -3,17 +3,53 @@ import { createServiceClient } from './crm'
 
 export const BOT_USERNAME = 'sti_log_bot'
 
-export function tg(method: string, body: object) {
-  return fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, {
+// Category of a bot message = its first line without emoji, numbers and container numbers:
+// «📋 Нет документов — 18» → «Нет документов», «📦 TCNU1234567 · выпущен» → «выпущен».
+export const tgKind = (text: string) =>
+  (text.trim().split('\n')[0] ?? '').replace(/\b[A-Z]{4}\d{7}\b/g, '').split(' — ')[0]
+    .replace(/[^\p{L}\s«»/-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Без заголовка'
+
+type Sent = { message_id?: number; chat?: { id: number; title?: string; type?: string; first_name?: string }; text?: string; caption?: string }
+
+// Journal of everything the bot says (tg_sent): which chat, which message, what category, the text — so a message can
+// be found and deleted later. Edits rewrite the row, deletions mark it. Best effort: a journal failure never blocks a send.
+async function journal(method: string, res: Response, body?: { chat_id?: unknown; message_id?: unknown; message_ids?: unknown }, kind?: string) {
+  if (!res.ok || !/^(send|edit|forward|delete)/.test(method)) return
+  try {
+    const db = createServiceClient()
+    if (method.startsWith('delete')) {
+      const ids = [body?.message_ids ?? body?.message_id].flat().filter(Boolean)
+      if (ids.length) await db.from('tg_sent').update({ deleted_at: new Date().toISOString() }).eq('chat_id', body?.chat_id).in('message_id', ids)
+      return
+    }
+    const result = ((await res.clone().json()) as { result?: Sent | Sent[] }).result
+    const rows = [result].flat().filter((m): m is Sent => !!m?.message_id && !!m.chat).map(m => {
+      const text = m.text ?? m.caption ?? ''
+      const row = { chat_id: m.chat!.id, message_id: m.message_id, chat_title: m.chat!.title ?? m.chat!.first_name ?? null, chat_type: m.chat!.type ?? null, text: text.slice(0, 4096) }
+      // An edit keeps the category and the time of the first send.
+      return method.startsWith('edit') ? { ...row, edited_at: new Date().toISOString() } : { ...row, method, kind: kind ?? tgKind(text) }
+    })
+    if (rows.length) await db.from('tg_sent').upsert(rows, { onConflict: 'chat_id,message_id' })
+  } catch (e) { console.error('tg journal', method, e) }
+}
+
+// `kind` overrides the category taken from the first line (the later parts of a long digest have no title).
+export async function tg(method: string, body: object, kind?: string) {
+  const res = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
+  await journal(method, res, body, kind)
+  return res
 }
 
 // Same, with files attached.
-export const tgForm = (method: string, form: FormData) =>
-  fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', body: form })
+export async function tgForm(method: string, form: FormData) {
+  const res = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', body: form })
+  await journal(method, res)
+  return res
+}
 
 // Telegram caps a message at 4096 chars. A longer text is cut into several messages at line breaks only — at a blank
 // line when there is one in the second half, so a container's block stays whole.
@@ -42,12 +78,12 @@ export async function tgFail(method: string, chatId: unknown, error: string, tex
 
 // A Bot API call that never throws and says whether Telegram accepted it. One more try after a network error,
 // 429 or 5xx; a final failure is recorded by tgFail.
-export async function tgCall(method: string, body: { chat_id?: unknown; text?: string; [k: string]: unknown }): Promise<{ ok: boolean; error?: string; result?: unknown }> {
+export async function tgCall(method: string, body: { chat_id?: unknown; text?: string; [k: string]: unknown }, kind?: string): Promise<{ ok: boolean; error?: string; result?: unknown }> {
   let error = '', wait = 1.5
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await new Promise(r => setTimeout(r, wait * 1000))
     try {
-      const res = await tg(method, body)
+      const res = await tg(method, body, kind)
       const json = (await res.json().catch(() => null)) as { result?: unknown; description?: string; parameters?: { retry_after?: number } } | null
       if (res.ok) return { ok: true, result: json?.result }
       error = `${res.status} ${json?.description ?? ''}`.trim()
@@ -63,7 +99,7 @@ export async function tgCall(method: string, body: { chat_id?: unknown; text?: s
 export async function tgText(chatId: number, text: string, extra: object = {}) {
   const message_ids: number[] = []
   for (const part of tgParts(text)) {
-    const res = await tgCall('sendMessage', { chat_id: chatId, text: part, ...extra })
+    const res = await tgCall('sendMessage', { chat_id: chatId, text: part, ...extra }, tgKind(text))
     if (!res.ok) return { ok: false, error: res.error, message_ids }
     message_ids.push((res.result as { message_id: number }).message_id)
   }

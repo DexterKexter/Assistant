@@ -1,6 +1,6 @@
 // Run: TELEGRAM_WEBHOOK_SECRET=x npx tsx src/lib/telegram.test.ts
 import assert from 'node:assert'
-import { linkToken, tgParts, userIdFromLinkToken } from './telegram'
+import { linkToken, tgKind, tgParts, userIdFromLinkToken } from './telegram'
 
 const id = '0e5d5c1b-1b52-4b6f-9288-dc01297ca472'
 const token = linkToken(id)
@@ -19,4 +19,10 @@ assert.equal(parts.join('\n\n'), long, 'every block survives whole')
 assert.deepEqual(tgParts('short'), ['short'])
 assert.deepEqual(tgParts('intro\n\n' + 'x'.repeat(8) + '\n' + 'y'.repeat(8), 12), ['intro', 'x'.repeat(8), 'y'.repeat(8)], 'no blank line near the end: cut at a line break')
 assert.deepEqual(tgParts('z'.repeat(25), 10).map(p => p.length), [10, 10, 5])
+
+// Journal category: the first line without emoji, counts and container numbers.
+assert.equal(tgKind('📋 Нет документов — 18\nЖдём лист'), 'Нет документов')
+assert.equal(tgKind('✅ Выпущен с таможни — ждём добро\n\n📦 TCNU1234567'), 'Выпущен с таможни')
+assert.equal(tgKind('🛃 На таможне'), 'На таможне')
+assert.equal(tgKind('📦 TCNU1234567 40\''), 'Без заголовка')
 console.log('ok')
