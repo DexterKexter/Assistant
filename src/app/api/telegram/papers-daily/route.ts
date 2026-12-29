@@ -4,7 +4,6 @@ import { lateDays, packingNeeds } from '@/lib/packing-status'
 import { FINANCE_CHAT } from '@/lib/finance-notify'
 import { NOT_RF } from '@/lib/contract'
 import { owned } from '@/lib/cargo-requests'
-import { fmtDate } from '@/lib/utils'
 
 type Ship = {
   id: string; container_number: string | null; container_size: number | null; container_type: string | null; weight_tons: number | null; departure_date: string | null
@@ -43,7 +42,8 @@ async function contractsDue(db: ReturnType<typeof createServiceClient>, today: s
 
 // Daily 10:00 and 18:00 Almaty (pg_cron): the containers «Списки» shows as open (dashboard/packing/page.tsx) — not
 // delivered, weighed or with the loading sheet, no invoice yet. The loading sheet comes from the client, the invoice
-// is made by us from it. Those at the border or at customs go first: their papers are needed now.
+// is made by us from it. Only until the border: once the container has arrived there (or is at customs / released)
+// these papers are no longer needed, so it drops out of the digest.
 // The «Растаможка» group gets the whole list both times. In the morning also in private: every admin (director
 // included) the whole list, each manager their own still without the client's sheet, each declarant those whose sheet
 // is in and the invoice is ours to make. Takes no input; each half of the day is claimed in tg_daily_sent before
@@ -58,11 +58,11 @@ export async function POST() {
     .or('weight_tons.gt.0,packing_list.not.is.null,packing_at.not.is.null,invoice_at.not.is.null,declarant_request_at.not.is.null').limit(1000)
   const ships = ((data ?? []) as unknown as Ship[]).filter(s => !s.clients?.is_test)
   const { data: links } = await db.from('loading_links').select('shipment_id, submitted_at, expires_at, token').in('shipment_id', ships.map(s => s.id))
-  const atBorder = (s: Ship) => !s.release_date && !!(s.customs_date || s.arrival_date)
+  const arrived = (s: Ship) => !!(s.arrival_date || s.customs_date || s.release_date)
   const late = (s: Ship) => lateDays(s.departure_date, false, today)
   const rows = ships.map(s => ({ s, n: packingNeeds(s, (links ?? []).filter(l => l.shipment_id === s.id)) }))
-    .filter(r => !r.n.done && (Number(r.s.weight_tons) > 0 || r.n.list === 'have'))
-    .sort((a, b) => Number(atBorder(b.s)) - Number(atBorder(a.s)) || late(b.s) - late(a.s))
+    .filter(r => !r.n.done && !arrived(r.s) && (Number(r.s.weight_tons) > 0 || r.n.list === 'have'))
+    .sort((a, b) => late(b.s) - late(a.s))
   if (!rows.length) return Response.json({ sent: 0, contracts })
 
   const evening = Number(new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Almaty', hour: '2-digit' })) >= 14
@@ -82,7 +82,6 @@ export async function POST() {
     ...list.map(({ s, n }) => [
       '',
       `📦 ${s.container_number ?? 'без номера'}${owned(s.container_type)} · ${s.clients?.name ?? '—'}`,
-      ...(atBorder(s) ? [s.customs_date ? `🛃 На таможне с ${fmtDate(s.customs_date)}` : `🇰🇿 На границе с ${fmtDate(s.arrival_date)}`] : []),
       ...(n.list === 'have'
         ? ['✅ Загрузочный лист от клиента есть', '❌ Инвойс — делаем мы']
         : ['❌ Загрузочный лист — ждём от клиента', '⏳ Инвойс — сделаем после листа']),
