@@ -4,6 +4,7 @@ import { FINANCE_CHAT, FINOP_CHAT } from '@/lib/finance-notify'
 import { AUTO_CHAT } from '@/lib/auto-notify'
 import { createServiceClient } from '@/lib/crm'
 import { ask, telegramHtml, type Turn } from '@/lib/telegram-assistant'
+import { support, supportButton } from '@/lib/support'
 import { tgCall, tgHtml, tgSendFile, tgText, userIdFromLinkToken } from '@/lib/telegram'
 import { INCOME, income, incomeButton } from '@/lib/telegram-income'
 import { BL_CMD, bareRequest, billOfLading, blButton, containersIn, download, isProvided, isXlsx, parseProvided, parseTicket, provided, providedButton, requestList, tracking, waybillButton } from '@/lib/telegram-carrier'
@@ -14,8 +15,8 @@ type TgFile = { file_id: string; mime_type?: string; file_name?: string }
 type TgMessage = {
   message_id: number
   date: number
-  chat: { id: number; type: string }
-  from?: { id: number; first_name?: string; last_name?: string }
+  chat: { id: number; type: string; title?: string }
+  from?: { id: number; is_bot?: boolean; first_name?: string; last_name?: string }
   text?: string
   caption?: string
   media_group_id?: string
@@ -152,6 +153,11 @@ export async function POST(req: Request) {
   // … and under a bill of lading card.
   if (cb?.message && cb.data?.startsWith('bl:')) {
     await blButton({ ...cb, data: cb.data, message: cb.message })
+    return Response.json({ ok: true })
+  }
+  // «Да, отправить» / «Нет» under a support question: the author of the message only.
+  if (cb?.message && cb.data?.startsWith('sup:')) {
+    await supportButton({ ...cb, data: cb.data, message: cb.message })
     return Response.json({ ok: true })
   }
   // «Confirm» under a supplier's draft: our staff only, the first press wins.
@@ -419,7 +425,7 @@ export async function POST(req: Request) {
         for (const p of to.length ? to : staff.filter(p => p.role === 'admin'))
           await tgText(Number(p.telegram_id), `💬 Перевозчик ответил по заявке #${String(request.request_number).padStart(4, '0')}${request.container_number ? ` (${request.container_number})` : ''}\n${author}: ${m.text}`)
       }
-    }
-  }
+    } else after(() => support(m))
+  } else after(() => support(m)) // nobody's command: maybe a complaint about the site or the bot
   return Response.json({ ok: true })
 }
