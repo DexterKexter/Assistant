@@ -4,13 +4,15 @@ import { createServiceClient } from '@/lib/crm'
 import { TEXTS, type Lang } from '@/lib/support'
 import { tgCall } from '@/lib/telegram'
 
-// Support tickets for the service that fixes them. Server to server: «Authorization: Bearer <SUPPORT_TICKETS_SECRET>».
+// Support tickets for the service that fixes them. Server to server: «Authorization: Bearer <secret>».
 // Shows and changes only tickets their author confirmed, nothing else.
 
-const sha = (s: string) => createHash('sha256').update(s).digest() // equal lengths for timingSafeEqual
+// The environment holds only the SHA-256 of the secret, so reading the settings does not open this route.
+const sha = (s: string) => createHash('sha256').update(s).digest()
 function allowed(req: Request) {
-  const secret = process.env.SUPPORT_TICKETS_SECRET
-  return !!secret && timingSafeEqual(sha(req.headers.get('authorization') ?? ''), sha(`Bearer ${secret}`))
+  const expected = process.env.SUPPORT_TICKETS_SECRET_SHA256 ?? ''
+  const given = req.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1]
+  return /^[0-9a-f]{64}$/.test(expected) && !!given && timingSafeEqual(sha(given), Buffer.from(expected, 'hex'))
 }
 const fail = (status: number, error: string) => Response.json({ error }, { status })
 

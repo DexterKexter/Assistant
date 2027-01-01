@@ -14,7 +14,7 @@ registerHooks({
 })
 Object.assign(process.env, {
   NEXT_PUBLIC_SUPABASE_URL: 'http://db.test', SUPABASE_SERVICE_ROLE_KEY: 'x', OPENROUTER_API_KEY: 'x',
-  TELEGRAM_BOT_TOKEN: '999:x', TELEGRAM_WEBHOOK_SECRET: 'hook', SUPPORT_TICKETS_SECRET: 'sesame',
+  TELEGRAM_BOT_TOKEN: '999:x', TELEGRAM_WEBHOOK_SECRET: 'hook', SUPPORT_TICKETS_SECRET_SHA256: 'd0c04f4b1951e4aeaaec8223ed2039e542f3aae805a6fa7f6d794e5afff5d272',
 })
 
 const RASTAMOZHKA = -1006035003727, FINOP = -1005608470219, FINANCE = -1005628303757, CARRIER = -1001
@@ -204,10 +204,10 @@ test('tickets route: closed without the secret', async () => {
     assert.equal((await call('GET', undefined, auth)).status, 401)
     assert.equal((await call('PATCH', { id: 1, status: 'done' }, auth)).status, 401)
   }
-  delete process.env.SUPPORT_TICKETS_SECRET
+  delete process.env.SUPPORT_TICKETS_SECRET_SHA256
   assert.equal((await call('GET', undefined, 'Bearer undefined')).status, 401)
   assert.equal((await call('GET', undefined, 'Bearer ')).status, 401)
-  process.env.SUPPORT_TICKETS_SECRET = 'sesame'
+  process.env.SUPPORT_TICKETS_SECRET_SHA256 = 'd0c04f4b1951e4aeaaec8223ed2039e542f3aae805a6fa7f6d794e5afff5d272'
 })
 
 test('tickets route: confirmed new tickets only; «Исправлено» once, to the original message', async () => {
